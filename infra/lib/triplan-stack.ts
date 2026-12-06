@@ -43,12 +43,6 @@ export interface TriplanStackProps extends StackProps {
   dailyJobCap?: number;
   /** WAF web ACL ARN (from WafStack in us-east-1) to attach to the CloudFront distribution. */
   webAclArn?: string;
-  /** Reserved concurrency for the api Lambda. Default 20. Needs unreserved account concurrency >= 10 left over. */
-  apiReservedConcurrency?: number;
-  /** Reserved concurrency for the research Lambda. Default 2. Keep >= 2 or SQS polling throttles. */
-  researchReservedConcurrency?: number;
-  /** false: no reserved concurrency at all (new accounts with a concurrency limit of 10 cannot reserve any). Default true. */
-  reserveConcurrency?: boolean;
 }
 
 export const DEFAULT_BEDROCK_MODEL_ID = "us.amazon.ergo-1.0";
@@ -198,14 +192,12 @@ export class TriplanStack extends Stack {
       enforceSSL: true,
     });
 
-    const reserve = props.reserveConcurrency !== false;
     const apiFn = new lambda.Function(this, "ApiFn", {
       ...commonFn,
       functionName: `triplan-${stage}-api`,
       code: code("api"),
       memorySize: 512,
       timeout: Duration.seconds(29),
-      reservedConcurrentExecutions: reserve ? props.apiReservedConcurrency ?? 20 : undefined,
       environment: {
         TABLE_NAME: this.table.tableName,
         QUEUE_URL: queue.queueUrl,
@@ -222,7 +214,6 @@ export class TriplanStack extends Stack {
       code: code("research"),
       memorySize: 1024,
       timeout: researchTimeout,
-      reservedConcurrentExecutions: reserve ? props.researchReservedConcurrency ?? 2 : undefined,
       environment: {
         TABLE_NAME: this.table.tableName,
         BEDROCK_MODEL_ID: modelId,
@@ -235,8 +226,8 @@ export class TriplanStack extends Stack {
     researchFn.addToRolePolicy(
       new iam.PolicyStatement({ actions: ["bedrock-agentcore:InvokeGateway"], resources: [searchGateway.attrGatewayArn] }),
     );
-    // maxConcurrency caps parallel research runs (Bedrock cost) even when no concurrency is reserved.
-    researchFn.addEventSource(new SqsEventSource(queue, { batchSize: 1, maxConcurrency: Math.max(2, props.researchReservedConcurrency ?? 2) }));
+    // No reserved concurrency (owner decision); maxConcurrency caps parallel research runs (Bedrock cost).
+    researchFn.addEventSource(new SqsEventSource(queue, { batchSize: 1, maxConcurrency: 2 }));
     // Bedrock: the inference profile plus the underlying foundation model in every region the profile routes to.
     // A full ARN override is used as is; the foundation id comes from its last path segment.
     const profileRef = modelId.startsWith("arn:") ? modelId : `arn:${this.partition}:bedrock:${this.region}:${this.account}:inference-profile/${modelId}`;

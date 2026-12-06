@@ -39,7 +39,7 @@ Cognito login, Google OAuth, Bedrock and AgentCore web search cannot run locally
 
 Useful commands (in `infra/`): `npm test`, `npx cdk synth`. Synth works without Lambda builds (a stub asset is used). Deploys use `-c requireLambdas=true`, which fails if any Lambda zip is missing.
 
-Optional environment variables for synth/deploy: `ALARM_EMAIL` (alarm emails + Bedrock budget), `BEDROCK_MODEL_ID` (inference profile, default `us.amazon.ergo-1.0`), `GITHUB_OIDC_PROVIDER_ARN` (reuse an existing provider), `LAMBDA_RESERVED_CONCURRENCY=off` (reserve no Lambda concurrency; needed while the account's Lambda concurrency limit is 10; in CI the variable of the GitHub environment). Required: `STAGE` (`dev` or `prod`) and `ACCOUNT_ID` (12 digits). The app builds one stage per run.
+Optional environment variables for synth/deploy: `ALARM_EMAIL` (alarm emails + Bedrock budget), `BEDROCK_MODEL_ID` (inference profile, default `us.amazon.ergo-1.0`), `GITHUB_OIDC_PROVIDER_ARN` (reuse an existing provider). Required: `STAGE` (`dev` or `prod`) and `ACCOUNT_ID` (12 digits). The app builds one stage per run.
 
 ## Deploy runbook (first deploy to dev, us-east-2)
 

@@ -15,7 +15,7 @@ Workflows cannot enforce these. Apply them in the repository settings.
 ## Repository
 - Actions > General > Workflow permissions: read-only by default.
 - Branch protection on `main`: require PR and the CI checks.
-- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional). Environment variable `LAMBDA_RESERVED_CONCURRENCY=off` (optional, per environment): reserve no Lambda concurrency, for an account whose concurrency limit is still the new-account 10 (CloudFormation then fails with "decreases account's UnreservedConcurrentExecution below its minimum value of [10]"). Remove it after a quota increase.
+- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional).
 - Environment secrets: each of the environments `dev` and `prod` has its own secret `ACCOUNT_ID` (that stage's AWS account id). Only the gated deploy job reads it (for prod, after the approval) and fails early while it is unset. It must stay inside that one job: GitHub drops masked values passed through job outputs. No account id is stored in the repo.
 
 ## Pinned actions
