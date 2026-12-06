@@ -43,7 +43,7 @@ Optional environment variables for synth/deploy: `ALARM_EMAIL` (alarm emails + B
 
 ## Deploy runbook (first deploy to dev, us-east-2)
 
-Dev account: `<DEV_ACCOUNT_ID>` (no account ids are stored in this repo; `<DEV_ACCOUNT_ID>` and `<PROD_ACCOUNT_ID>` below stand for the `ACCOUNT_ID` of each stage; in a dev-account shell run `export STAGE=dev ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)`, and set the same value as the variable `ACCOUNT_ID` of the GitHub environment `dev`). Nothing below is run by CI except the last deploy step. Run steps 1 to 3 once, from an admin shell (`aws sts get-caller-identity` must show the dev account).
+Dev account: `<DEV_ACCOUNT_ID>` (no account ids are stored in this repo; `<DEV_ACCOUNT_ID>` and `<PROD_ACCOUNT_ID>` below stand for the `ACCOUNT_ID` of each stage; in a dev-account shell run `export STAGE=dev ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)`, and set the same value as the secret `ACCOUNT_ID` of the GitHub environment `dev`). Nothing below is run by CI except the last deploy step. Run steps 1 to 3 once, from an admin shell (`aws sts get-caller-identity` must show the dev account).
 
 ### 1. Bootstrap CDK in two regions
 ```
@@ -61,7 +61,7 @@ Create environments `dev` and `prod` and apply this checklist (same as [.github/
 - Environment `prod`: required reviewer = the owner; prevent self-review = **off**; deployment branches = `main` only. A prod release needs one approval.
 - Repository > Actions > General > Workflow permissions: read-only by default.
 - Branch protection on `main`: require a PR and the CI checks.
-- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional), Environment variables (Settings > Environments > `dev` / `prod` > Environment variables): `ACCOUNT_ID`, the account id of that stage (not a secret). Each environment has its own. The deploy job fails early while it is unset.
+- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional). Environment secrets (Settings > Environments > `dev` / `prod` > Environment secrets): `ACCOUNT_ID`, the account id of that stage. Each environment has its own. The deploy job fails early while it is unset.
  Optional repository variables: `ALARM_EMAIL` (alarm emails and a 20 USD Bedrock budget), `BEDROCK_MODEL_ID`. No AWS keys are stored in GitHub: the role ARN is built from the account id in `deploy.yml`.
 
 ### 4. Google OAuth client
@@ -95,7 +95,7 @@ Take the URLs from the `TriplanDev` stack outputs (CloudFormation console, or `a
 6. Check the Lambda log groups for errors and that the alarm emails (if `ALARM_EMAIL` is set) are confirmed.
 
 ### Prod and the prod account id
-1. Set the variable `ACCOUNT_ID` of the GitHub environment `prod` to the prod account id (Settings > Environments > prod > Environment variables). The deploy job reads it (role ARN, `cdk deploy`) after the approval. Locally: `export STAGE=prod ACCOUNT_ID=<PROD_ACCOUNT_ID>`; `infra/bin/triplan.ts` then builds `TriplanProd`, `TriplanProdWaf`, `TriplanOidcProd`.
+1. Set the secret `ACCOUNT_ID` of the GitHub environment `prod` to the prod account id (Settings > Environments > prod > Environment secrets). The deploy job reads it (role ARN, `cdk deploy`) after the approval. Locally: `export STAGE=prod ACCOUNT_ID=<PROD_ACCOUNT_ID>`; `infra/bin/triplan.ts` then builds `TriplanProd`, `TriplanProdWaf`, `TriplanOidcProd`.
 2. In the prod account, repeat steps 1, 2, 4 (redirect URI uses the prod Cognito domain `triplan-prod-<account>`), 5 and 6. Secrets are named `triplan/prod/...`.
 3. The `prod` job waits for approval on the `prod` environment. It fails early if `ACCOUNT_ID` of that environment is unset. One approval per release (only the `deploy` job is bound to the environment).
 

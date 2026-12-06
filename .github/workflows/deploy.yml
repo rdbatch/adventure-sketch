@@ -1,7 +1,7 @@
 name: Deploy
 
 # Runs after CI succeeds on main. dev deploys automatically.
-# The account id is the variable ACCOUNT_ID of the GitHub environment `dev` / `prod` (read inside the gated deploy job).
+# The account id is the environment secret ACCOUNT_ID of the GitHub environment `dev` / `prod` (read inside the gated deploy job).
 # prod runs only after approval on the protected "prod" environment.
 on:
   workflow_run:

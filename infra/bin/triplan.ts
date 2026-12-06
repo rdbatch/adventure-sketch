@@ -6,11 +6,11 @@ import { WafStack } from "../lib/waf-stack";
 const app = new App();
 const region = "us-east-2";
 // One stage and one account per invocation: STAGE (dev|prod) and ACCOUNT_ID (12 digits). In CI both come from the
-// GitHub environment of the same name (vars.ACCOUNT_ID); locally from your shell.
+// GitHub environment of the same name (secrets.ACCOUNT_ID); locally from your shell.
 const stage = process.env.STAGE ?? "";
 if (stage !== "dev" && stage !== "prod") throw new Error("STAGE must be 'dev' or 'prod'");
 const account = process.env.ACCOUNT_ID ?? "";
-if (!/^\d{12}$/.test(account)) throw new Error("ACCOUNT_ID must be set to the 12-digit AWS account id of the stage (env var; in CI the ACCOUNT_ID variable of the GitHub environment)");
+if (!/^\d{12}$/.test(account)) throw new Error("ACCOUNT_ID must be set to the 12-digit AWS account id of the stage (env var; in CI the ACCOUNT_ID secret of the GitHub environment)");
 const Stage = stage === "dev" ? "Dev" : "Prod";
 const requireLambdas = app.node.tryGetContext("requireLambdas") === "true";
 const alarmEmail = process.env.ALARM_EMAIL || undefined;
