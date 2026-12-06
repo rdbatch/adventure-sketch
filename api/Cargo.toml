@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/domain", "crates/lambda", "crates/local"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "UNLICENSED"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+axum = "0.7"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+lambda_http = "0.13"
+tower = "0.5"
+triplan-domain = { path = "crates/domain" }
+triplan-lambda = { path = "crates/lambda" }

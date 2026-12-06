@@ -1,0 +1,12 @@
+{
+  "name": "triplan-infra",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "synth": "cdk synth --quiet",
+    "test": "echo \"no infra tests yet\""
+  },
+  "dependencies": { "aws-cdk-lib": "^2.170.0", "constructs": "^10.4.0" },
+  "devDependencies": { "@types/node": "^22.0.0", "aws-cdk": "^2.170.0", "ts-node": "^10.9.0", "typescript": "^5.6.0" }
+}

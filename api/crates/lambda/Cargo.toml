@@ -1,0 +1,20 @@
+[package]
+name = "triplan-lambda"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "triplan_lambda"
+
+[[bin]]
+name = "bootstrap"
+path = "src/main.rs"
+
+[dependencies]
+triplan-domain.workspace = true
+axum.workspace = true
+tokio.workspace = true
+lambda_http.workspace = true
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }

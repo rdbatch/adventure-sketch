@@ -1,0 +1,811 @@
+openapi: 3.1.0
+info:
+  title: TriPlan API
+  version: 0.1.0
+  description: >
+    Source of truth for backend and frontend. Clients: web now, mobile later.
+    All bodies are JSON. IDs are ULIDs. Dates are ISO 8601 (YYYY-MM-DD), times are local HH:MM,
+    timestamps are RFC 3339 UTC. Only Trip.name is required anywhere; every other field is optional.
+servers:
+  - url: http://localhost:3001
+    description: Local
+  - url: https://api.dev.triplan.example
+    description: Dev (placeholder)
+security:
+  - bearerAuth: []
+tags:
+  - name: system
+  - name: me
+  - name: trips
+  - name: itinerary
+  - name: members
+  - name: sharing
+  - name: shared
+  - name: destination
+paths:
+  /health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      security: []
+      summary: Liveness check
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+  /me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: Current user profile
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [me]
+      operationId: updateMe
+      summary: Update profile (display name, home country and currency)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UserUpdate" } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /me/companions:
+    get:
+      tags: [me]
+      operationId: listCompanions
+      summary: My Travel Companions (active and pending)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Companion" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [me]
+      operationId: addCompanion
+      summary: Add a companion by email. If no account exists, the companion is pending until first login.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CompanionInput" } } } }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/Companion" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /me/companions/{email}:
+    parameters: [{ name: email, in: path, required: true, schema: { type: string, format: email } }]
+    delete:
+      tags: [me]
+      operationId: removeCompanion
+      summary: Remove a companion. Existing trips keep their collaborators.
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /trips:
+    get:
+      tags: [trips]
+      operationId: listTrips
+      summary: Trips the user owns or collaborates on
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/TripSummary" } }
+                  nextCursor: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [trips]
+      operationId: createTrip
+      summary: Create a trip. Adds all Travel Companions as editors unless private=true. Starts async destination research for each foreign country.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TripCreate" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Trip" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /trips/{tripId}:
+    parameters: [{ $ref: "#/components/parameters/TripId" }]
+    get:
+      tags: [trips]
+      operationId: getTrip
+      summary: Full trip (all sections) for members
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TripDetail" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [trips]
+      operationId: updateTrip
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TripUpdate" } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Trip" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [trips]
+      operationId: deleteTrip
+      summary: Delete trip (owner only)
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /trips/{tripId}/today:
+    parameters: [{ $ref: "#/components/parameters/TripId" }]
+    get:
+      tags: [trips]
+      operationId: getToday
+      summary: The "today" view for a trip in progress
+      description: Resolves today in the timezone of the current city (falls back to UTC).
+      parameters:
+        - { name: date, in: query, description: "Override date (testing or preview)", schema: { type: string, format: date } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TodayView" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /trips/{tripId}/stops:
+    parameters: [{ $ref: "#/components/parameters/TripId" }]
+    get:
+      tags: [itinerary]
+      operationId: listStops
+      summary: Cities/places visited, in order
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Stop" } } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [itinerary]
+      operationId: createStop
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/StopInput" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Stop" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /trips/{tripId}/stops/{stopId}:
+    parameters: [{ $ref: "#/components/parameters/TripId" }, { $ref: "#/components/parameters/StopId" }]
+    put:
+      tags: [itinerary]
+      operationId: updateStop
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/StopInput" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Stop" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [itinerary]
+      operationId: deleteStop
+      summary: Delete a stop and its list items
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /trips/{tripId}/stops/{stopId}/items:
+    parameters: [{ $ref: "#/components/parameters/TripId" }, { $ref: "#/components/parameters/StopId" }]
+    get:
+      tags: [itinerary]
+      operationId: listItems
+      summary: Per-city list items (places, activities, food/drink, transit, other)
+      parameters:
+        - { name: category, in: query, schema: { $ref: "#/components/schemas/ItemCategory" } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/ItemStatus" } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Item" } } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [itinerary]
+      operationId: createItem
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ItemInput" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Item" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /trips/{tripId}/stops/{stopId}/items/{itemId}:
+    parameters: [{ $ref: "#/components/parameters/TripId" }, { $ref: "#/components/parameters/StopId" }, { $ref: "#/components/parameters/ItemId" }]
+    put:
+      tags: [itinerary]
+      operationId: updateItem
+      summary: Update item. Set status=skipped (with skipReason) to move it to the skipped list.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ItemInput" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Item" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [itinerary]
+      operationId: deleteItem
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /trips/{tripId}/lodgings:
+    parameters: [{ $ref: "#/components/parameters/TripId" }]
+    get:
+      tags: [itinerary]
+      operationId: listLodgings
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Lodging" } } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [itinerary]
+      operationId: createLodging
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LodgingInput" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Lodging" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /trips/{tripId}/lodgings/{lodgingId}:
+    parameters: [{ $ref: "#/components/parameters/TripId" }, { name: lodgingId, in: path, required: true, schema: { type: string } }]
+    put:
+      tags: [itinerary]
+      operationId: updateLodging
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LodgingInput" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Lodging" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [itinerary]
+      operationId: deleteLodging
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /trips/{tripId}/legs:
+    parameters: [{ $ref: "#/components/parameters/TripId" }]
+    get:
+      tags: [itinerary]
+      operationId: listLegs
+      summary: Travel legs (flight, train, ferry, ...)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Leg" } } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [itinerary]
+      operationId: createLeg
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LegInput" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Leg" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /trips/{tripId}/legs/{legId}:
+    parameters: [{ $ref: "#/components/parameters/TripId" }, { name: legId, in: path, required: true, schema: { type: string } }]
+    put:
+      tags: [itinerary]
+      operationId: updateLeg
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LegInput" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Leg" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [itinerary]
+      operationId: deleteLeg
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /trips/{tripId}/days:
+    parameters: [{ $ref: "#/components/parameters/TripId" }]
+    get:
+      tags: [itinerary]
+      operationId: listDays
+      summary: Day-by-day plan. Only days that have content or a note exist.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Day" } } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /trips/{tripId}/days/{date}:
+    parameters: [{ $ref: "#/components/parameters/TripId" }, { name: date, in: path, required: true, schema: { type: string, format: date } }]
+    put:
+      tags: [itinerary]
+      operationId: putDay
+      summary: Replace a day (note and ordered entries). Creates it if missing.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DayInput" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Day" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [itinerary]
+      operationId: deleteDay
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /trips/{tripId}/members:
+    parameters: [{ $ref: "#/components/parameters/TripId" }]
+    get:
+      tags: [members]
+      operationId: listMembers
+      responses:
+        "200": { description: OK (active and pending), content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Member" } } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [members]
+      operationId: addMember
+      summary: Add a collaborator by email (owner only). Existing user is added at once. Unknown email becomes a pending member, resolved at that person's first login.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/InviteCreate" } } } }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/Member" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /trips/{tripId}/invites:
+    parameters: [{ $ref: "#/components/parameters/TripId" }]
+    post:
+      tags: [members]
+      operationId: createInvite
+      summary: Create an invite link token for sharing outside email (owner only). Email-based adds use POST /trips/{tripId}/members.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/InviteCreate" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Invite" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /invites/{token}/accept:
+    parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [members]
+      operationId: acceptInvite
+      responses:
+        "200": { description: Joined, content: { application/json: { schema: { $ref: "#/components/schemas/Member" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { description: Invite expired or used }
+  /trips/{tripId}/members/{userId}:
+    parameters: [{ $ref: "#/components/parameters/TripId" }, { name: userId, in: path, required: true, schema: { type: string } }]
+    patch:
+      tags: [members]
+      operationId: updateMember
+      summary: Change role (owner only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [role], properties: { role: { $ref: "#/components/schemas/Role" } } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Member" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [members]
+      operationId: removeMember
+      summary: Remove a member (owner) or leave (self). userId may be a pending member's email.
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /trips/{tripId}/share-links:
+    parameters: [{ $ref: "#/components/parameters/TripId" }]
+    get:
+      tags: [sharing]
+      operationId: listShareLinks
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ShareLink" } } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [sharing]
+      operationId: createShareLink
+      summary: Create a read-only link exposing chosen sections (owner/editor)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ShareLinkInput" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ShareLink" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /trips/{tripId}/share-links/{linkId}:
+    parameters: [{ $ref: "#/components/parameters/TripId" }, { name: linkId, in: path, required: true, schema: { type: string } }]
+    patch:
+      tags: [sharing]
+      operationId: updateShareLink
+      summary: Change visible sections or expiry
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ShareLinkInput" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/ShareLink" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [sharing]
+      operationId: revokeShareLink
+      responses:
+        "204": { description: Revoked }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /shared/{token}:
+    parameters: [{ $ref: "#/components/parameters/ShareToken" }]
+    get:
+      tags: [shared]
+      operationId: getSharedTrip
+      security: []
+      summary: Read-only trip, filtered to the link's sections. No auth.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SharedTrip" } } } }
+        "404": { description: "Unknown, revoked or expired token" }
+  /shared/{token}/today:
+    parameters: [{ $ref: "#/components/parameters/ShareToken" }]
+    get:
+      tags: [shared]
+      operationId: getSharedToday
+      security: []
+      summary: Read-only today view. 404 unless the link includes the days section.
+      parameters:
+        - { name: date, in: query, schema: { type: string, format: date } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TodayView" } } } }
+        "404": { description: Unknown token or section hidden }
+  /trips/{tripId}/destinations:
+    parameters: [{ $ref: "#/components/parameters/TripId" }]
+    get:
+      tags: [destination]
+      operationId: listDestinationInfo
+      summary: Per-country info for the trip's foreign countries (FX, payment research, advisory link)
+      description: >
+        One entry per distinct foreign country among the stops. Empty when no stop is foreign
+        or the user has no home country. payments.status shows async research progress.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DestinationInfo" } } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /shared/{token}/destinations:
+    parameters: [{ $ref: "#/components/parameters/ShareToken" }]
+    get:
+      tags: [shared]
+      operationId: getSharedDestinations
+      security: []
+      summary: Same as listDestinationInfo; 404 unless the link includes destinations.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DestinationInfo" } } } } }
+        "404": { description: Unknown token or section hidden }
+  /trips/{tripId}/destinations/{country}/refresh:
+    parameters:
+      - { $ref: "#/components/parameters/TripId" }
+      - { name: country, in: path, required: true, description: ISO 3166-1 alpha-2, schema: { type: string, pattern: "^[A-Z]{2}$" } }
+    post:
+      tags: [destination]
+      operationId: refreshPaymentResearch
+      summary: Re-run payment research for a country (editor+, rate limited)
+      responses:
+        "202": { description: Queued, content: { application/json: { schema: { $ref: "#/components/schemas/PaymentInfo" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { description: Refreshed too recently }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "Cognito access token (social login only: Google, later Apple/Facebook). Local dev (AUTH_MODE=dev) accepts `Bearer dev:<userId>`."
+  parameters:
+    TripId: { name: tripId, in: path, required: true, schema: { type: string } }
+    StopId: { name: stopId, in: path, required: true, schema: { type: string } }
+    ItemId: { name: itemId, in: path, required: true, schema: { type: string } }
+    ShareToken: { name: token, in: path, required: true, schema: { type: string, minLength: 32 } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+    Cursor: { name: cursor, in: query, schema: { type: string } }
+  responses:
+    BadRequest: { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Unauthorized: { description: Missing or invalid token, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Forbidden: { description: Not a member or role too low, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    NotFound: { description: Not found, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Conflict: { description: "Version conflict (stale version)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, examples: [not_found] }
+        message: { type: string }
+    Health:
+      type: object
+      required: [status, version]
+      properties: { status: { type: string, const: ok }, version: { type: string } }
+    Country: { type: string, pattern: "^[A-Z]{2}$", description: ISO 3166-1 alpha-2 }
+    Currency: { type: string, pattern: "^[A-Z]{3}$", description: ISO 4217 }
+    Role: { type: string, enum: [owner, editor, viewer] }
+    Section:
+      type: string
+      enum: [summary, lists, lodging, legs, days, skipped, destinations]
+      description: Units of visibility for share links.
+    ItemCategory: { type: string, enum: [place, activity, food_drink, transit, other] }
+    ItemStatus: { type: string, enum: [idea, planned, skipped, done] }
+    LegMode: { type: string, enum: [flight, train, ferry, bus, car, other] }
+    User:
+      type: object
+      required: [id, email]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        homeCountry: { $ref: "#/components/schemas/Country" }
+        homeCurrency: { $ref: "#/components/schemas/Currency" }
+    UserUpdate:
+      type: object
+      properties:
+        displayName: { type: string, maxLength: 100 }
+        homeCountry: { $ref: "#/components/schemas/Country" }
+        homeCurrency: { $ref: "#/components/schemas/Currency" }
+    TripCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        description: { type: string }
+        private: { type: boolean, default: false, description: "If true, Travel Companions are NOT auto-added" }
+        stops: { type: array, items: { $ref: "#/components/schemas/StopInput" }, description: Optional initial stops }
+    TripUpdate:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, description: "Current version, for optimistic locking" }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        startDate: { type: [string, "null"], format: date }
+        endDate: { type: [string, "null"], format: date }
+        description: { type: [string, "null"] }
+    Trip:
+      type: object
+      required: [id, name, version, createdAt, updatedAt, role]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        description: { type: string }
+        version: { type: integer }
+        private: { type: boolean }
+        role: { $ref: "#/components/schemas/Role" }
+        ownerId: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TripSummary:
+      type: object
+      required: [id, name, role]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        role: { $ref: "#/components/schemas/Role" }
+        cities: { type: array, items: { type: string } }
+    TripDetail:
+      allOf:
+        - { $ref: "#/components/schemas/Trip" }
+        - type: object
+          properties:
+            stops: { type: array, items: { $ref: "#/components/schemas/Stop" } }
+            items: { type: array, items: { $ref: "#/components/schemas/Item" } }
+            lodgings: { type: array, items: { $ref: "#/components/schemas/Lodging" } }
+            legs: { type: array, items: { $ref: "#/components/schemas/Leg" } }
+            days: { type: array, items: { $ref: "#/components/schemas/Day" } }
+    Stop:
+      allOf:
+        - { $ref: "#/components/schemas/StopInput" }
+        - type: object
+          required: [id]
+          properties: { id: { type: string } }
+    StopInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, examples: [Sydney] }
+        region: { type: string, description: "State/province", examples: [NSW] }
+        country: { $ref: "#/components/schemas/Country" }
+        timezone: { type: string, description: IANA zone, examples: [Australia/Sydney] }
+        arrivalDate: { type: string, format: date }
+        departureDate: { type: string, format: date }
+        order: { type: integer }
+        notes: { type: string }
+    Item:
+      allOf:
+        - { $ref: "#/components/schemas/ItemInput" }
+        - type: object
+          required: [id, stopId]
+          properties: { id: { type: string }, stopId: { type: string } }
+    ItemInput:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+        category: { $ref: "#/components/schemas/ItemCategory" }
+        status: { $ref: "#/components/schemas/ItemStatus" }
+        notes: { type: string }
+        url: { type: string, format: uri }
+        address: { type: string }
+        skipReason: { type: string, examples: [Skipped for timing] }
+        parentId: { type: string, description: "Nest an item under another (e.g. a neighbourhood's sub-places)" }
+        order: { type: integer }
+    Lodging:
+      allOf:
+        - { $ref: "#/components/schemas/LodgingInput" }
+        - type: object
+          required: [id]
+          properties: { id: { type: string } }
+    LodgingInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, examples: [W Brisbane] }
+        stopId: { type: string }
+        address: { type: string }
+        checkInDate: { type: string, format: date }
+        checkInTime: { type: string, pattern: "^\\d{2}:\\d{2}$" }
+        checkOutDate: { type: string, format: date }
+        checkOutTime: { type: string, pattern: "^\\d{2}:\\d{2}$" }
+        confirmation: { type: string }
+        url: { type: string, format: uri }
+        notes: { type: string }
+    Leg:
+      allOf:
+        - { $ref: "#/components/schemas/LegInput" }
+        - type: object
+          required: [id]
+          properties: { id: { type: string } }
+    LegInput:
+      type: object
+      properties:
+        mode: { $ref: "#/components/schemas/LegMode" }
+        fromName: { type: string, examples: [BOS] }
+        toName: { type: string, examples: [LAX] }
+        fromStopId: { type: string }
+        toStopId: { type: string }
+        departAt: { type: string, description: Local date-time without offset, examples: ["2026-03-16T13:55"] }
+        arriveAt: { type: string }
+        carrier: { type: string, examples: [Delta] }
+        number: { type: string, examples: [DL318] }
+        confirmation: { type: string }
+        notes: { type: string }
+    Day:
+      allOf:
+        - { $ref: "#/components/schemas/DayInput" }
+        - type: object
+          required: [date]
+          properties:
+            date: { type: string, format: date }
+            stopId: { type: string, description: Derived city for the date, readOnly: true }
+    DayInput:
+      type: object
+      properties:
+        title: { type: string }
+        note: { type: string }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/DayEntry" }
+    DayEntry:
+      type: object
+      required: [title]
+      properties:
+        id: { type: string }
+        time: { type: string, pattern: "^\\d{2}:\\d{2}$" }
+        durationMin: { type: integer }
+        title: { type: string }
+        notes: { type: string }
+        url: { type: string, format: uri }
+        itemId: { type: string, description: Link to a list item }
+        legId: { type: string }
+    TodayView:
+      type: object
+      required: [date, state]
+      properties:
+        date: { type: string, format: date }
+        state: { type: string, enum: [before, during, after], description: "Where date falls relative to the trip" }
+        dayNumber: { type: integer }
+        stop: { $ref: "#/components/schemas/Stop" }
+        lodging: { $ref: "#/components/schemas/Lodging" }
+        day: { $ref: "#/components/schemas/Day" }
+        legs: { type: array, items: { $ref: "#/components/schemas/Leg" }, description: Legs departing or arriving today }
+        destination: { $ref: "#/components/schemas/DestinationInfo" }
+    Companion:
+      type: object
+      required: [email, status]
+      properties:
+        email: { type: string, format: email }
+        userId: { type: string, description: Set once the person has signed in }
+        displayName: { type: string }
+        status: { type: string, enum: [active, pending] }
+        addedAt: { type: string, format: date-time }
+    CompanionInput:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+    Member:
+      type: object
+      required: [role]
+      properties:
+        status: { type: string, enum: [active, pending], default: active }
+        userId: { type: string, description: Absent while pending }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        joinedAt: { type: string, format: date-time }
+    InviteCreate:
+      type: object
+      required: [email, role]
+      properties:
+        email: { type: string, format: email }
+        role: { type: string, enum: [editor, viewer] }
+    Invite:
+      type: object
+      required: [token, email, role, expiresAt]
+      properties:
+        token: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [editor, viewer] }
+        expiresAt: { type: string, format: date-time }
+    ShareLinkInput:
+      type: object
+      required: [sections]
+      properties:
+        label: { type: string }
+        sections:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/Section" }
+        expiresAt: { type: [string, "null"], format: date-time }
+    ShareLink:
+      allOf:
+        - { $ref: "#/components/schemas/ShareLinkInput" }
+        - type: object
+          required: [id, token, createdAt]
+          properties:
+            id: { type: string }
+            token: { type: string, description: "256-bit random, base64url" }
+            url: { type: string, format: uri }
+            createdAt: { type: string, format: date-time }
+    SharedTrip:
+      type: object
+      required: [name, sections]
+      description: Same data as TripDetail but only the keys for visible sections. No user ids, no emails.
+      properties:
+        name: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        sections: { type: array, items: { $ref: "#/components/schemas/Section" } }
+        stops: { type: array, items: { $ref: "#/components/schemas/Stop" } }
+        items: { type: array, items: { $ref: "#/components/schemas/Item" } }
+        lodgings: { type: array, items: { $ref: "#/components/schemas/Lodging" } }
+        legs: { type: array, items: { $ref: "#/components/schemas/Leg" } }
+        days: { type: array, items: { $ref: "#/components/schemas/Day" } }
+        destinations: { type: array, items: { $ref: "#/components/schemas/DestinationInfo" } }
+    DestinationInfo:
+      type: object
+      required: [country, currency]
+      properties:
+        country: { $ref: "#/components/schemas/Country" }
+        countryName: { type: string }
+        currency: { $ref: "#/components/schemas/Currency" }
+        fx: { $ref: "#/components/schemas/FxRate" }
+        payments: { $ref: "#/components/schemas/PaymentInfo" }
+        advisoryUrl: { type: string, format: uri, description: "Home-country State Department advisory for this country" }
+    FxRate:
+      type: object
+      required: [base, quote, rate, asOf]
+      properties:
+        base: { $ref: "#/components/schemas/Currency", description: Destination currency }
+        quote: { $ref: "#/components/schemas/Currency", description: "User's home currency" }
+        rate: { type: number, description: "1 base = rate quote" }
+        asOf: { type: string, format: date }
+        source: { type: string }
+    PaymentInfo:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [pending, ready, failed] }
+        cashUsage: { type: string, description: How much cash is used }
+        cardAcceptance:
+          type: object
+          properties:
+            visa: { $ref: "#/components/schemas/Acceptance" }
+            mastercard: { $ref: "#/components/schemas/Acceptance" }
+            amex: { $ref: "#/components/schemas/Acceptance" }
+            notes: { type: string }
+        tips: { type: string }
+        sources:
+          type: array
+          items: { type: object, required: [url], properties: { url: { type: string, format: uri }, title: { type: string } } }
+        researchedAt: { type: string, format: date-time }
+    Acceptance: { type: string, enum: [widespread, common, limited, rare, unknown] }

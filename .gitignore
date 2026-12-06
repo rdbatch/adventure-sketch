@@ -1,0 +1,9 @@
+target/
+node_modules/
+dist/
+cdk.out/
+.env
+.env.local
+.dynamodb/
+*.log
+.DS_Store

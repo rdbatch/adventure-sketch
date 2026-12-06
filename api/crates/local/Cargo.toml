@@ -1,0 +1,9 @@
+[package]
+name = "triplan-local"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+triplan-lambda.workspace = true
+axum.workspace = true
+tokio.workspace = true
