@@ -29,6 +29,7 @@ jobs:
     with:
       stage: dev
       ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+    secrets: inherit
     permissions:
       id-token: write
       contents: read
@@ -39,6 +40,7 @@ jobs:
     with:
       stage: prod
       ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+    secrets: inherit
     permissions:
       id-token: write
       contents: read
