@@ -2,15 +2,16 @@
 
 TriPlan replaces the shared Google Doc a group uses to plan a trip: per-city lists (places, activities, food/drink, transit), a summary (cities and dates, lodging, travel legs, day-by-day plan, skipped list), plus foreign-country help (currency, FX, payment tips, travel advisory).
 
-API contract: [openapi.yaml](openapi.yaml) is the single source of truth. Code follows it, not the other way round.
+API contract: [openapi.yaml](openapi.yaml) is the single source of truth. Code follows it, not the other way round. Review decisions are tracked in [REVIEW-RESPONSE.md](REVIEW-RESPONSE.md).
 
 ## 1. Principles
 
 - Flexible: only `Trip.name` is required. Every section is optional and can be empty.
-- Collaborative: all members with role owner or editor can edit everything.
+- Collaborative: members with role owner or editor can edit everything. Edits merge per row and are version-checked.
 - One API for every client (web now, mobile later). No web-only endpoints.
 - Runs fully local (DynamoDB Local, local API server, Vite).
 - Shared caches (FX, payment research) are global, not per user.
+- Non-members get 404 for any trip resource. 403 only means "member, role too low".
 
 ## 2. Architecture
 
@@ -21,101 +22,118 @@ Web (React) / Mobile ──HTTPS──> API Gateway (HTTP API, Cognito JWT autho
                           Lambda "api" (Rust, axum via lambda_http)
                            │        │               │
                            ▼        ▼               ▼
-                       DynamoDB   SQS research   FX API (daily)
+                       DynamoDB   SQS research   (FX read from FX#latest)
                        (1 table)   queue
                                    │
                                    ▼
-                          Lambda "research" (Rust)
-                           │             │
-                           ▼             ▼
-                       Bedrock       DynamoDB
-                    (web-grounded)   (cache, TTL)
+Lambda "research" (Rust) ──> Bedrock + search/fetch tools ──> DynamoDB (cache)
+EventBridge daily ──> Lambda "fx-refresh" ──> open.er-api.com ──> DynamoDB
 ```
 
-- Web hosting: S3 + CloudFront. `/api/*` can be routed to the API on the same domain.
-- Public routes (`/health`, `/shared/*`) skip the authorizer. Everything else needs a JWT.
-- A scheduled EventBridge rule runs the `fx-refresh` function daily. The API also fetches on demand when a rate is stale (see 7).
+- Web hosting: S3 + CloudFront. `/api/*` is routed to the API on the same domain (see 14).
+- Routing and auth: API Gateway has `ANY /{proxy+}` with the JWT authorizer, plus explicit unauthenticated routes `GET /health`, `GET /meta/countries` and `GET /shared/{proxy+}`. These match `security: []` in openapi (infra tests that the lists agree). The Lambda also rejects a missing claim on every non-public path.
+- `/shared/*` has API Gateway throttling (and optionally a WAF rate rule). Shared responses are `Cache-Control: private, no-store`. Request paths of `/shared/*` are never logged (the token is in the URL). The web `/s/*` page sends `Referrer-Policy: no-referrer`.
 
 ## 3. Entity model
 
 | Entity | Key fields |
 |---|---|
 | User | id (Cognito sub), email, displayName, homeCountry, homeCurrency |
-| Trip | id, name, startDate?, endDate?, description?, ownerId, version |
-| Member | tripId, userId, role (owner/editor/viewer) |
-| Invite | token, tripId, email, role, expiresAt (link invites) |
-| Companion | ownerId, email, userId? (set after first login), status active/pending |
-| Pending member | tripId, email, role (a Member row with no userId yet) |
-| Stop (city) | id, name, region? (state), country?, timezone?, arrival/departure dates?, order |
-| Item | id, stopId, title, category (place/activity/food_drink/transit/other), status (idea/planned/skipped/done), notes, url, skipReason, parentId? |
-| Lodging | id, stopId?, name, check-in/out date and time, confirmation |
-| Leg | id, mode (flight/train/ferry/bus/car/other), from/to, departAt, arriveAt, carrier, number |
-| Day | date, note, entries[] (time, title, links to item or leg) |
-| ShareLink | id, token, tripId, sections[], expiresAt?, label |
-| FxRate (global) | base, quote, date, rate |
-| PaymentInfo (global) | country, cashUsage, cardAcceptance (Visa/MC/Amex), tips, sources[], researchedAt |
+| Trip | id, name, startDate?, endDate?, description?, private, ownerId, version |
+| Member | tripId, userId, role (owner/editor/viewer), denormalized trip name, dates, cities, private |
+| Pending member | tripId, id `pend_<ulid>`, email, role |
+| Invite | id, token, tripId, email, role, expiresAt (single use, bound to one verified email) |
+| Companion | ownerId, id `cmp_<ulid>`, email, userId? (set after first login), status active/pending |
+| AutoAddOptOut | userId, ownerId (the user stopped being auto-added by that owner) |
+| Stop (city) | id, version, name, region?, country?, timezone?, arrival/departure dates?, rank |
+| Item | id, version, stopId, title, category, status, notes, url, skipReason, parentId?, rank |
+| Lodging | id, version, stopId?, name, check-in/out date and time, confirmation |
+| Leg | id, version, mode, from/to, departAt, departTz, arriveAt, arriveTz, carrier, number |
+| Day | date, version, title, note |
+| DayEntry | id, version, date, rank, time, title, links to item or leg |
+| ShareLink | id, token hash, tripId, sections[], expiresAt?, label |
+| FX latest (global) | one item: base, asOf, rates map |
+| PaymentInfo (global) | country, status, data, researchedAt, expiresAt, lockUntil |
+
+Defaults: `Item.status=idea`, `Item.category=other`, `Leg.mode=other`, `Trip.private=false`.
 
 Notes on the example doc (Australia.docx):
 - "Skipped for timing" is an Item with `status=skipped` and a `skipReason`. The skipped section is a view, not a separate list.
-- Nested bullets (Fitzroy > lane ways) use `Item.parentId`.
+- Nested bullets (Fitzroy > lane ways) use `Item.parentId`. The parent must be an item of the same stop and trip.
 - "W Brisbane // 3 nights // 3pm in, 12pm out" is a Lodging. Nights are derived from dates.
 - "DL318 BOS → LAX" is a Leg.
 - A Day's city is derived from the stop date ranges. It is not stored.
 - Multi-country trips work because country, region and timezone live on each Stop.
 
+Cross-trip references: every `stopId`, `parentId`, `itemId`, `legId`, `fromStopId`, `toStopId` in a request is checked to belong to the same trip. Otherwise 400.
+
+Size caps (also in openapi as `maxLength`/`maxItems`): name/title 200, notes and description 5000, URL 2048, stops per trip 50, day entries per day 100, companions per user 25, members per trip 100, share links per trip 20. A trip stays far under the 1 MB query page and the 400 KB item limit.
+
+Ordering: stops and items use `rank`, a lowercase base-36 string. Moving a row writes only that row, with a rank between its neighbours. A create without a rank appends. Clients never rewrite other rows. If two ranks collide, the server breaks ties by id.
+
 ## 4. DynamoDB single-table design
 
-Table `triplan` (on-demand billing). Keys: `PK`, `SK`. GSI1: `GSI1PK`, `GSI1SK`. GSI2: `GSI2PK` (token lookup). GSI3: `GSI3PK`, `GSI3SK` (by email). Emails are lower-cased. TTL attribute: `ttl`.
+Table `triplan` (on-demand billing). Keys: `PK`, `SK`. GSI1: `GSI1PK`, `GSI1SK` (my trips). GSI2: `GSI2PK`, `GSI2SK` (one generic lookup index: tokens and emails). Both project keys plus only the attributes listed below. Emails are lower-cased. TTL attribute: `ttl` (cleanup only; logic never depends on it).
 
 | Item | PK | SK | Other |
 |---|---|---|---|
 | User | `USER#<uid>` | `PROFILE` | |
-| Trip meta | `TRIP#<tid>` | `META` | version |
-| Member | `TRIP#<tid>` | `MEMBER#<uid>` | GSI1PK=`USER#<uid>`, GSI1SK=`TRIP#<tid>` |
-| Invite | `TRIP#<tid>` | `INVITE#<token-hash>` | GSI2PK=`INVITE#<token-hash>`, ttl |
-| Companion | `USER#<uid>` | `COMPANION#<email>` | userId?, status; GSI3PK=`EMAIL#<email>`, GSI3SK=`COMPANION#<uid>` |
-| Pending member | `TRIP#<tid>` | `PENDING#<email>` | role; GSI3PK=`EMAIL#<email>`, GSI3SK=`TRIP#<tid>` |
-| Email index | `EMAIL#<email>` | `USER` | userId (written at first login; conditional put) |
-| Stop | `TRIP#<tid>` | `STOP#<sid>` | order |
-| Item | `TRIP#<tid>` | `ITEM#<sid>#<iid>` | |
-| Lodging | `TRIP#<tid>` | `LODGING#<lid>` | |
-| Leg | `TRIP#<tid>` | `LEG#<lid>` | |
-| Day | `TRIP#<tid>` | `DAY#<yyyy-mm-dd>` | |
-| ShareLink | `TRIP#<tid>` | `SHARE#<id>` | GSI2PK=`SHARE#<token-hash>` |
-| FX rate (global) | `FX#<base>` | `<quote>#<yyyy-mm-dd>` | rate, ttl = 7 days |
-| Payment info (global) | `PAY#<country>` | `INFO` | status, data, researchedAt, ttl = 1 year |
+| Trip meta | `TRIP#<tid>` | `META` | version, private, ownerId |
+| Member | `TRIP#<tid>` | `MEMBER#<uid>` | role, tripName, startDate, endDate, cities[], private; GSI1PK=`USER#<uid>`, GSI1SK=`<startDate or 9999>#<tid>` |
+| Invite | `TRIP#<tid>` | `INVITE#<id>` | tokenHash, email, role, expiresAt, usedAt; GSI2PK=`INVITE#<token-hash>`, GSI2SK=`INVITE`; ttl |
+| Companion | `USER#<uid>` | `COMPANION#<cid>` | email, userId?, status; GSI2PK=`EMAIL#<email>`, GSI2SK=`COMPANION#<uid>` |
+| Pending member | `TRIP#<tid>` | `PENDING#<pid>` | email, role; GSI2PK=`EMAIL#<email>`, GSI2SK=`TRIP#<tid>` |
+| Opt-out | `USER#<uid>` | `OPTOUT#<ownerId>` | |
+| Email index | `EMAIL#<email>` | `USER` | userId (conditional put at first login) |
+| Stop | `TRIP#<tid>` | `STOP#<sid>` | version, rank |
+| Item | `TRIP#<tid>` | `ITEM#<sid>#<iid>` | version, rank |
+| Lodging | `TRIP#<tid>` | `LODGING#<lid>` | version |
+| Leg | `TRIP#<tid>` | `LEG#<lid>` | version |
+| Day | `TRIP#<tid>` | `DAY#<yyyy-mm-dd>` | version, title, note |
+| Day entry | `TRIP#<tid>` | `DAY#<yyyy-mm-dd>#ENTRY#<eid>` | version, rank |
+| ShareLink | `TRIP#<tid>` | `SHARE#<id>` | GSI2PK=`SHARE#<token-hash>`, GSI2SK=`SHARE` |
+| FX latest (global) | `FX` | `LATEST` | base, asOf, rates (map, about 5 KB) |
+| Payment info (global) | `PAY#<country>` | `INFO` | status, data, researchedAt, expiresAt, lockUntil, ttl |
 
-IDs are ULIDs, so lists sort by creation time. Tokens are stored as SHA-256 hashes; the raw token is shown once.
+IDs are ULIDs, so lists sort by creation time. Tokens are stored as SHA-256 hashes; the raw token is shown once (invites) or to owner/editors (share links).
+
+Note on the Day sort: `DAY#<date>` sorts before `DAY#<date>#ENTRY#...`, so one `begins_with("DAY#")` query returns days with their entries in order.
 
 Access patterns:
 
 | # | Pattern | Query |
 |---|---|---|
-| 1 | List my trips | GSI1: `GSI1PK=USER#uid`, then BatchGet `TRIP#tid/META` |
-| 2 | Whole trip (members, stops, items, lodging, legs, days) | Query `PK=TRIP#tid` (one call) |
+| 1 | List my trips | GSI1: `GSI1PK=USER#uid`, paged. The Member row holds name, dates, cities, private, role. No BatchGet. Order is upcoming first by start date. |
+| 2 | Whole trip | Query `PK=TRIP#tid`, loop on `LastEvaluatedKey` |
 | 3 | One section | Query `PK=TRIP#tid` with `begins_with(SK, "LEG#")` etc. |
 | 4 | Items of one city | `begins_with(SK, "ITEM#<sid>#")` |
-| 5 | Check role | GetItem `TRIP#tid/MEMBER#uid` |
-| 6 | Resolve share link | GSI2: `GSI2PK=SHARE#hash`, then filter sections |
+| 5 | Check role | GetItem `TRIP#tid/MEMBER#uid`. Missing means 404 |
+| 6 | Resolve share link | GSI2: `GSI2PK=SHARE#hash` |
 | 7 | Accept invite | GSI2: `GSI2PK=INVITE#hash` |
-| 8 | FX for a day | GetItem `FX#base/quote#date` |
+| 8 | FX | GetItem `FX/LATEST`, cross-compute any pair |
 | 9 | Payment info | GetItem `PAY#country/INFO` |
+| 10 | Delete trip | Page through `PK=TRIP#tid`. Delete SHARE and INVITE rows first, META last, so a half-deleted trip serves no links |
 | 11 | List my companions | Query `PK=USER#uid`, `begins_with(SK, "COMPANION#")` |
-| 12 | Companions to add on trip create | same as 11 (all rows, active and pending) |
-| 13 | First login: find pending trips and companion rows for my email | GSI3: `GSI3PK=EMAIL#<email>` |
+| 12 | Companions to add on trip create | same as 11, minus those with an `OPTOUT#<owner>` row |
+| 13 | Rows waiting for my email | GSI2: `GSI2PK=EMAIL#<email>` (eventually consistent, so repeat, see 5) |
 | 14 | Trip members including pending | Query `PK=TRIP#tid`, `begins_with(SK, "MEMBER#")` and `"PENDING#"` |
-| 10 | Delete trip | Query `PK=TRIP#tid`, BatchWrite delete |
+| 15 | Who has me as companion | GSI2: `GSI2PK=EMAIL#<my email>`, `begins_with(GSI2SK, "COMPANION#")` |
 
-Concurrency: Trip meta uses a `version` counter with a conditional write (409 on mismatch). Child rows are last-write-wins. A trip is small enough that one Query (under 1 MB) returns all of it.
+Denormalization: stop writes update `cities[]` on all Member rows of the trip, and trip name/date/private edits update them too. Fan-out is at most 100 rows, written in chunks. A failed fan-out is repaired by a retry (the write is idempotent) and a daily check is not needed for v1.
+
+Concurrency: every mutable row has `version`. Update requests carry the version they read. The write is conditional on it, increments it, and returns 409 on mismatch. Day entries are their own rows, so two editors on one day only conflict if they edit the same entry. List and trip responses include versions.
 
 ## 5. Auth
 
-- Cognito user pool with **social login only**: Google first; Apple and Facebook can be added later as federated IdPs. The pool has no password sign-up (self sign-up and native username/password disabled), so we store and manage no credentials. Sign-in goes through the hosted UI with PKCE. Mobile uses the same pool later. The API gets an access token as `Authorization: Bearer`.
-- API Gateway checks the JWT. The Lambda reads `sub` and `email` from claims and creates the User row on first call.
-- Authorization is in the Lambda: look up the Member row (pattern 5) and compare to the role the route needs.
-- First login (user row missing): create User, write `EMAIL#<email>/USER`, then query GSI3 for that email. For each `PENDING#` row, write a real `MEMBER#<uid>` row (with its GSI1 keys) and delete the pending row. For each `COMPANION#` row held by others, set `userId` and `status=active`. Do this in transactions; it is safe to repeat.
-- Only verified emails count. The Google IdP gives `email_verified`; a token without it does not resolve pending invites.
-- Local dev bypass: `AUTH_MODE=dev` (local server only, refused when running in Lambda) accepts `Authorization: Bearer dev:<userId>`. The web app has `VITE_AUTH_MODE=dev` to show a user picker. No Cognito is needed locally.
+- Cognito user pool with **social login only**: Google first; Apple and Facebook later. No password sign-up. Sign-in uses the hosted UI with PKCE. Mobile uses the same pool.
+- Clients send the Cognito **ID token** as `Authorization: Bearer`. The ID token holds `sub`, `email` and `email_verified`; the access token does not. The API Gateway JWT authorizer checks the issuer and sets the audience to the app client id (an ID token's `aud` is the client id).
+- The Lambda reads `sub`, `email`, `email_verified` from the claims and creates the User row on first call.
+- Authorization is in the Lambda: GetItem the Member row (pattern 5) and compare to the role the route needs. No row means 404. A row with too low a role means 403.
+- Pre-sign-up trigger (owner: infra). When a federated user signs in with an email that already belongs to another Cognito user and `email_verified=true`, the trigger links the new identity to the existing user (`AdminLinkProviderForUser`), so one person has one `sub`. This keeps the `EMAIL#<email>/USER` conditional put from failing. Unverified emails are never linked.
+- Backend rule: pending members, pending companions and invites resolve only when `email_verified=true`. Apple private-relay and unverified Facebook addresses never match. Gmail dots and plus aliases do not match each other (documented limit).
+- First login or `GET /me` with a verified email: write `EMAIL#<email>/USER`, then query GSI2 by email. For each `PENDING#` row write a real `MEMBER#<uid>` row (with GSI1 keys and denormalized trip fields) and delete the pending row. For each `COMPANION#` row held by others set `userId` and `status=active`. Work is chunked (at most 25 rows per transaction) and idempotent. GSI2 is eventually consistent, so the resolve also runs on every `GET /me`, not only the first login.
+- Account deletion: `DELETE /me` removes the user, memberships, companion rows and opt-outs, and deletes every trip the user owns. Required by Apple sign-in rules.
+- Local dev bypass: the `local` crate injects a dev auth layer into the router; it accepts `Bearer dev:<userId>` and auto-creates the User. The shared router and the Lambda build contain no dev check and no `AUTH_MODE` env read. The web app has `VITE_AUTH_MODE=dev` to show a free-text user id input, since there is no user list endpoint.
 
 Role matrix:
 
@@ -124,93 +142,122 @@ Role matrix:
 | Read trip | yes | yes | yes |
 | Edit any section | yes | yes | no |
 | Create/revoke share links | yes | yes | no |
-| Invite, change roles, delete trip | yes | no | no |
+| Invite, change roles (editor or viewer), remove members, delete trip, change `private` | yes | no | no |
+| Leave trip | no (delete instead) | yes | yes |
+
+The owner role cannot be granted, changed or removed through the API. Ownership transfer is not supported yet.
 
 ## 6. Sharing
 
 ### Travel Companions
-- A user's profile holds a list of companions, keyed by email (`/me/companions`). Adding someone who has no account stores a `pending` companion. No email is required to be sent for the data model to work; the web app can show a copy-able sign-in link and an email can be added later.
-- Creating a trip (`POST /trips`) adds every companion as an `editor` member (full edit), unless `private: true`. Companions without an account become `PENDING#` members and turn into real members at their first login (see 5). The write is one transaction with the trip rows (up to 100 items; more companions than 90 are rejected at add time).
-- Adding a companion later does not change existing trips. Removing a companion also leaves existing trips as they are.
-- Collaborators on any trip can be added and removed ad hoc: `POST /trips/{id}/members` (email, role), `PATCH` and `DELETE /trips/{id}/members/{userId}` (owner only; `userId` can be a pending email). A private trip can still get collaborators this way.
-- Link invites (`/invites/{token}/accept`) stay for sharing outside email. They also require sign-in.
+- A user's profile holds a list of companions keyed by email, with an opaque id (`cmp_<ulid>`) used in paths (`/me/companions`). Max 25.
+- `addCompanion` returns only `{id, email, status:'added'}` whether or not an account exists. It never returns a name or account status, so it cannot be used to find accounts.
+- Creating a trip adds every companion as an `editor` member, unless `private: true`. This auto-add is a product choice by the owner. Companions without an account become `PENDING#` members and turn real at first verified login. The write is chunked; the trip create itself is one transaction of at most 100 items (50 stops cap, 25 companions cap).
+- A person can see who auto-adds them (`GET /me/added-by`) and opt out (`DELETE /me/added-by/{ownerId}`). The owner's list does not change and shows no signal. A person can leave any trip they joined (`POST /trips/{id}/leave`); the owner cannot leave.
+- Adding a companion later does not change existing trips. Removing one also leaves existing trips as they are.
+- Collaborators can be added ad hoc: `POST /trips/{id}/members` (email, role editor or viewer, owner only). `PATCH` changes role to editor or viewer. `DELETE /trips/{id}/members/{memberId}` removes. `memberId` is the user id, or `pend_<ulid>` for a pending member. No emails appear in paths.
+- Link invites: `POST /trips/{id}/invites` creates a single-use token bound to one email, 7-day expiry. `GET /trips/{id}/invites` lists them and `DELETE .../{inviteId}` revokes. `POST /invites/{token}/accept` requires sign-in and the caller's verified email to equal the invite email, else 403. Expired or used: 410.
 
-### Collaborators and links
-- Roles for added collaborators: editor or viewer. Companions are editors.
-- Share link: a read-only URL `https://<web>/s/<token>`. The token is 256 random bits, base64url. No login.
-- Each link lists `sections`: `summary`, `lists`, `lodging`, `legs`, `days`, `skipped`, `destinations`. The server filters the response to only those sections. A hidden section is absent from the JSON, not just hidden in the UI. Hidden sections return 404 on their endpoints (for example `/shared/{token}/today` needs `days`).
-- Shared responses never include user ids or emails, and never confirmation numbers when `lodging` or `legs` are shared (stripped server-side; confirmed with owners before the first release).
-- Links can expire and can be revoked. A revoked token returns 404. Responses have `Cache-Control: private, no-store`.
-- The "today" view: `GET /trips/{id}/today` (members) and `GET /shared/{token}/today` (read-only). The web app highlights today in the day list during the trip. "Today" uses the timezone of the current stop, else UTC.
+### Share links
+- A read-only URL `https://<web>/s/<token>`. The token is 256 random bits, base64url. No login. Max 20 per trip.
+- Each link lists `sections`. The server builds the response from section-to-data rules and only emits shared keys. A hidden section is absent from the JSON and its endpoints return 404.
+- Shared responses use their own types (`SharedStop`, `SharedItem`, `SharedLodging`, `SharedLeg`, `SharedDay`, `SharedDayEntry`, `SharedTrip`, `SharedTodayView`). They never contain user ids, emails, versions or `confirmation`.
+
+Section-to-data map:
+
+| Section | Data exposed |
+|---|---|
+| `summary` | trip name, dates, stops (`SharedStop`). |
+| `lists` | items with status other than skipped, plus the stops they belong to (stop name, country, dates only) so they can be grouped. |
+| `skipped` | items with status skipped, with `skipReason`. If `lists` is shared without `skipped`, skipped items are dropped and `skipReason` is removed. |
+| `lodging` | lodgings without `confirmation`. |
+| `legs` | legs without `confirmation`. |
+| `days` | days and entries. `DayEntry.itemId` is kept only when `lists` or `skipped` is shared, `legId` only when `legs` is shared. |
+| `destinations` | `/shared/{token}/destinations`, using the owner's home currency. |
+
+Stops are exposed by `summary`, and also by `lists` or `days` in the reduced form needed to label them. Free-text `notes` fields are shared as written. The web app warns the owner of this when creating a link.
+
+- `GET /shared/{token}/today` needs `days`. Every other field of `SharedTodayView` appears only when its section is shared (`stop`=summary, `lodging`=lodging, `legs`=legs, `destination`=destinations).
+- Links can expire and can be revoked. A revoked token returns 404.
+- The "today" view algorithm: take now in UTC (or `date`). Candidate stops have `arrival <= d+1day` and `departure >= d-1day`. Convert now to a candidate's timezone and pick the stop whose `[arrival, departure)` holds that local date; on a tie pick the later stop. A `tz` query parameter (from the client) overrides the stop zone. With no match, use the UTC date and no stop. Legs carry `departTz` and `arriveTz`, defaulting to the from/to stop's zone.
 
 ## 7. Caching
 
-Both caches are global rows in the same table, shared by all users and trips.
+Both caches are global rows in the same table.
 
 FX:
-- Source: a free no-key API (default: [Frankfurter](https://frankfurter.dev), ECB data, daily). Fallback: [open.er-api.com](https://open.er-api.com). Not AI.
-- Row `FX#<base>/<quote>#<date>`, TTL 7 days. The `fx-refresh` Lambda runs daily and stores rates for every currency in use. On a read miss, the API fetches once and writes (conditional put, so two requests do not both fetch).
-- Rate is "1 destination unit = x home units", with `asOf` date.
+- Source: [open.er-api.com](https://open.er-api.com) (about 160 currencies, free, no key). It is the only source; Frankfurter covers too few currencies. Its terms require attribution, so `FxRate.source` carries the text and web shows it.
+- One item `FX/LATEST` holds a map of rates against one base (USD) and `asOf`. The `fx-refresh` Lambda runs daily, does one call and overwrites the item. Any pair is cross-computed: `rate(base→quote) = rates[quote] / rates[base]`.
+- If the item is missing (first deploy, local), the API fetches once and writes it. A conditional write on `asOf` prevents two writers from racing. No per-pair rows, no scan.
+- Rate means "1 destination unit = x home units", with `asOf`.
 
 Payment research:
-- Row `PAY#<country>/INFO` with TTL about 1 year (`ttl = researchedAt + 365d`). DynamoDB TTL deletion can lag up to 48 hours, so readers also check `researchedAt` and treat older than 1 year as stale.
-- Content is about the destination only, so it is shared across users and trips. The answer does not depend on the user's home country.
-- A `pending` row with a short TTL (15 min) acts as a lock so only one research job runs per country.
-- Advisory link: built, not researched. `https://travel.state.gov/...` plus country slug, from a static country table in the domain crate. Only shown when home country is US. Other home countries are a later extension.
+- Row `PAY#<country>/INFO`. Logic uses explicit fields, not DynamoDB TTL (TTL deletion can lag 48 hours and DynamoDB Local does not run it). `ttl` is only for cleanup.
+- `ready`: `expiresAt = researchedAt + 365d`. Readers treat a row past `expiresAt` as stale.
+- `failed`: `expiresAt = now + 1h` so a failure does not block the country for a year.
+- `pending`: `lockUntil = now + 15min`. Starting research is a conditional put: `attribute_not_exists OR lockUntil < now` (and not a fresh ready row). Only one job per country runs.
+- Content is about the destination only, shared across users and trips.
+- Advisory link: built from a static table in the domain crate (country slug). Only shown when the home country is US. Other home countries are an open item.
+- Foreign means `stop.country != user.homeCountry`. Without a homeCountry, `GET destinations` returns `needsHomeCountry: true` and no items, so web can prompt.
+- Share viewers are anonymous: shared destinations use the trip owner's home country and currency. Members see their own.
 
-Foreign means `stop.country != user.homeCountry`. The profile has homeCountry and homeCurrency. Without them, the destination section is empty.
+Country data: the backend owns a static table (code, name, currencies, IANA timezones) in the domain crate. `GET /meta/countries` serves it (public, cacheable). It is the one source for country validation, `DestinationInfo.countryName` and `currency`, and the web pickers. Web picks a stop's `timezone` from `timezones` of the chosen country (fallback `Intl.supportedValuesOf('timeZone')`). A multi-currency country uses its first currency.
 
 ## 8. AI research
 
 - Choice: Amazon Bedrock. It stays inside the AWS accounts, uses IAM (no API keys to store), and bills to the same account.
-- Web grounding: the research Lambda must not answer from model memory. It uses an agent loop with two tools: `search(query)` and `fetch(url)`. Search runs on a search API (default: Brave Search API, key in Secrets Manager). The model reads the fetched pages and returns JSON that matches `PaymentInfo`, with `sources[]` listing URLs it used. A result with no sources is rejected and retried once, then stored as `failed`.
-- Model: a Claude model on Bedrock with tool use via the Converse API. Model ID is config, not code.
-- Output is validated against the schema before it is stored. Card acceptance values are enums (widespread to rare, unknown). The prompt asks specifically about cash use and Visa, Mastercard and Amex.
-- Cost control: one job per country per year, `refresh` endpoint rate limited (1 per 24h per country), and a per-account daily job cap.
+- Web grounding: the research Lambda must not answer from model memory. It runs an agent loop with two tools: `search(query)` (Brave Search API, key in Secrets Manager) and `fetch(url)`. The model returns JSON that matches `PaymentInfo`, with `sources[]`. A result with no sources is rejected and retried once, then stored as `failed`.
+- Model: a Claude model on Bedrock, tool use via the Converse API. Model ID is config.
+- Inputs and abuse: `country` must be in the country table and the trip must have a stop in it (`refresh` and stop writes both check). Unknown codes never start a job.
+- `fetch` tool rules (SSRF): http and https only, ports 80 and 443 only. Resolve DNS first and refuse private, loopback, link-local and metadata addresses (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, ::1, fc00::/7, fe80::/10), including after redirects (follow at most 3, re-check each). Also refuse the Lambda runtime API on 127.0.0.1:9001. Response size cap 1 MB, timeout 10 s, text content types only.
+- Poisoning: fetched pages are untrusted and the result is cached for all users. Output is validated against a strict schema: enums for acceptance, length-limited strings (see openapi), unknown fields dropped, at most 10 sources. Web renders all text as plain text, never HTML or markdown.
+- Cost control: one job per country per year, `refresh` limited to 1 per 24h per country, a cap on tool calls (at most 10) and output tokens per job, a per-account daily job cap in code, and a CloudWatch/Budgets alarm. The Lambda fails soft (status `failed`) when the search key or Bedrock access is missing.
 
 ## 9. Async flow
 
-1. `POST /trips` writes the trip (and companion members unless private), then for each distinct foreign country in the stops with no fresh `PAY#` row, writes a `pending` lock row and sends an SQS message `{country}`. It returns 201 at once.
+1. `POST /trips` writes the trip (and companion members unless private), then for each distinct foreign country in the stops with no fresh `PAY#` row, takes the lock (see 7) and sends an SQS message `{country}`. It returns 201 at once.
 2. Adding or changing a stop's country does the same check.
-3. The research Lambda (SQS trigger, batch size 1, DLQ after 3 tries) runs the grounded research and writes `PAY#<country>/INFO` with `status=ready` and TTL.
-4. The client polls `GET /trips/{id}/destinations`. `payments.status` is `pending`, `ready` or `failed`. Polling every few seconds while pending is enough; no websockets.
+3. The research Lambda (SQS trigger, batch size 1, DLQ after 3 tries) runs the research and writes `PAY#<country>/INFO` with `status=ready` or `failed`.
+4. The client polls `GET /trips/{id}/destinations`. `payments.status` is `pending`, `ready` or `failed`. Polling every few seconds while pending is enough.
 
 ## 10. Local development
 
 - `docker-compose.yml` runs DynamoDB Local on `:8000`.
-- `cargo run -p triplan-local` serves the same axum router as Lambda on `:3001`. Env: `DYNAMODB_ENDPOINT=http://localhost:8000`, `AUTH_MODE=dev`.
+- `cargo run -p triplan-local` serves the same axum router as Lambda on `:3001`, with the dev auth layer injected (see 5). Env: `DYNAMODB_ENDPOINT=http://localhost:8000`.
 - The local server creates the table on start if it is missing.
-- Research locally: an in-process queue replaces SQS. `RESEARCH_MODE=stub` returns canned data; `RESEARCH_MODE=bedrock` uses real AWS credentials.
-- `npm run dev` in `web/` serves `:5173` and proxies `/api/*` to `:3001`.
+- Research locally: an in-process queue replaces SQS. `RESEARCH_MODE=stub` returns canned data; `RESEARCH_MODE=bedrock` uses real AWS credentials. FX needs internet or a stub item.
+- `npm run dev` in `web/` serves `:5173` and proxies `/api/*` to `:3001`, stripping `/api`. The API has no prefix.
 - `make setup`, `make dev`, `make test`, `make build` at the root.
+- Not testable locally: Cognito hosted UI and PKCE callback, Google OAuth client creation (a human puts id and secret in Secrets Manager before the first deploy), Brave key, Bedrock model access. One manual login smoke test on `dev` covers Cognito.
 
 ## 11. Repo layout and ownership
 
 ```
 api/                  Rust workspace              owner: backend worker
-  crates/domain/        models, validation, shared logic (no AWS, no HTTP)
-  crates/lambda/        axum router (lib) + Lambda entrypoint (bootstrap bin)
-  crates/local/         local server (binds the router to a port)
+  crates/domain/        models, validation, country table (no AWS, no HTTP)
+  crates/lambda/        axum router (lib) + bins api, research, fx-refresh
+  crates/local/         local server + dev auth layer
 web/                  Vite + React + TypeScript   owner: frontend worker
 infra/                CDK app (TypeScript)        owner: infra worker
 .github/workflows/    CI/CD                       owner: infra worker
-docs/                 DESIGN.md, openapi.yaml     change by PR with both sides' review
-docker-compose.yml, Makefile, README.md           change by PR, small edits
+Makefile, docker-compose.yml, README.md           owner: infra worker
+docs/                 DESIGN.md, openapi.yaml     owner: one contract owner per round
 ```
 
 Rules:
 - Each worker edits only their directory. Cross-boundary needs go through `docs/openapi.yaml` first.
-- API changes: edit `openapi.yaml` in a PR, then implement in `api/` and `web/` separately.
-- Backend crates: the research and fx code live in new crates added under `api/crates/` (for example `research`, `fx`). The Lambda crate may have several `[[bin]]` targets.
-- Web generates its API types from `openapi.yaml` (for example `openapi-typescript`) into `web/src/api/`. It never hand-copies types.
-- Infra consumes the built Lambda zip from `api/target/lambda/...` (built by `cargo lambda` in CI). It does not build Rust itself.
+- Shared files: the infra worker owns `Makefile`, `docker-compose.yml` and `README.md`. Others request changes with a comment on the infra worker's PR (or an issue); they do not edit these files.
+- `docs/openapi.yaml` and `docs/DESIGN.md` have a single writer per round (the contract owner). Others request changes the same way.
+- Backend crates: research and fx code can live in new crates under `api/crates/`. The Lambda crate has the `[[bin]]` targets listed in 14.
+- Web generates API types from `openapi.yaml` (see 14). It never hand-copies types.
+- Backend contract checks: see 14.
 
 ## 12. CI/CD
 
-- `ci.yml`: on pull request and push to main. Runs `make setup`, `make test`, `make build`.
-- `deploy.yml`: after CI passes on main, deploy `dev` (account 111111111111) automatically. Prod (account TBD) deploys by manual approval through a GitHub `prod` environment.
+- `ci.yml`: on pull request and push to main. Runs `make setup`, builds the Lambdas (see 14), then `make test` and `make build`. It also runs `redocly lint docs/openapi.yaml` and the web `npm run gen` diff check.
+- `deploy.yml` (infra owns it): after CI passes on main, deploy `dev` (account 111111111111) automatically. Steps: build Lambdas, `cdk deploy`, read CDK outputs, build web with the `VITE_*` values, sync to S3, invalidate CloudFront. Prod (account TBD) deploys by manual approval through a GitHub `prod` environment.
 - AWS access uses GitHub OIDC: an IAM role per account trusts `token.actions.githubusercontent.com` for `repo:rdbatch/triplan` and the matching environment. No long-lived keys.
-- The CDK stack has a `stage` (`dev` or `prod`). Prod account ID comes from `PROD_ACCOUNT_ID` until it is known.
+- The CDK stack has a `stage` (`dev` or `prod`). Prod account ID comes from `PROD_ACCOUNT_ID` until it is known. All stages deploy to us-east-2 (see 15).
 
 ## 13. Open items
 
@@ -218,3 +265,49 @@ Rules:
 - Search API for grounding (Brave default, needs a key in each account).
 - Advisory links for non-US home countries.
 - Offline support for the mobile "today" view.
+- Soft delete (`deletedAt`, 30-day window) for stops and trips, so an auto-added editor cannot destroy a trip permanently. Parked by the owner for now; adding it later needs a `deletedAt` filter on every read.
+- Ownership transfer, and what happens to a trip when its owner deletes the account (v1: the trip is deleted).
+- Email notifications for invites and companions.
+
+## 14. Build contracts
+
+These are the hand-off points between the backend, web and infra workers.
+
+### Lambda artifacts
+| Bin | Purpose | Env vars |
+|---|---|---|
+| `api` | HTTP API (axum via `lambda_http`) | `TABLE_NAME`, `QUEUE_URL`, `FX_BASE_URL` (default `https://open.er-api.com/v6`), `STAGE` |
+| `research` | SQS consumer, Bedrock research | `TABLE_NAME`, `BEDROCK_MODEL_ID`, `SEARCH_SECRET_ARN`, `DAILY_JOB_CAP` |
+| `fx-refresh` | daily FX refresh | `TABLE_NAME`, `FX_BASE_URL` |
+
+- Build: `cargo lambda build --release --arm64` in `api/`. Output: `api/target/lambda/<bin>/bootstrap` for each bin (`api`, `research`, `fx-refresh`).
+- Runtime: `provided.al2023`, architecture arm64, handler `bootstrap`.
+- Infra uses `Code.fromAsset('../api/target/lambda/<bin>')`. When that directory is absent, `cdk synth` uses a stub asset (an empty directory with a placeholder `bootstrap` file), so `make build` passes before the Lambdas exist. `deploy.yml` and CI build the Lambdas before synth, and `deploy.yml` fails if a stub would be deployed.
+- The `api` Lambda reads no `AUTH_MODE`. Dev auth exists only in the `local` crate.
+
+### Web
+- Build-time variables: `VITE_API_BASE_URL` (default `/api`), `VITE_COGNITO_DOMAIN`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_REDIRECT_URI`, `VITE_COGNITO_LOGOUT_URI`, `VITE_AUTH_MODE` (`dev` or `cognito`). `deploy.yml` fills them from CDK outputs.
+- Types: `npm run gen` runs `openapi-typescript ../docs/openapi.yaml -o src/api/schema.d.ts`. CI runs it and fails on a git diff.
+- Mocks: dev and tests use MSW (or Prism) built from `openapi.yaml`, so web works without the backend. `make test` runs web tests.
+- The token sent is the Cognito ID token (see 5).
+
+### Backend
+- Contract tests: validate real responses of the local server against `openapi.yaml` (for example schemathesis or a Rust OpenAPI validator) in `cargo test` or CI, plus `redocly lint` in CI.
+- `GET /meta/countries` and the country table live in the domain crate.
+
+### CloudFront and API Gateway (infra)
+- `/api/*` behavior: a CloudFront Function (viewer request) strips the `/api` prefix. Caching disabled. The origin request policy forwards `Authorization`. Allowed methods all.
+- SPA fallback: a viewer-request function on the **default** (S3) behavior rewrites paths without a file extension to `/index.html`. Distribution-wide custom error responses (403/404 to index.html) are not used, so API 404s stay API 404s.
+- API Gateway: `ANY /{proxy+}` with the JWT authorizer (audience = app client id), plus unauthenticated `GET /health`, `GET /meta/countries`, `GET /shared/{proxy+}` with throttling on `/shared/*`.
+- Cognito: pre-sign-up trigger for linking by verified email (see 5).
+
+## 15. Region
+
+Owner decision: every deployment (dev and prod) runs in **us-east-2**.
+
+- CDK: the stack `env.region` is `us-east-2` for both stages. Account comes from the stage (dev `111111111111`, prod `PROD_ACCOUNT_ID`).
+- GitHub OIDC: the IAM role in each account is created in us-east-2 context (IAM is global; the role trust and session use region us-east-2). `deploy.yml` sets `aws-region: us-east-2` in `configure-aws-credentials` and `AWS_REGION=us-east-2` / `AWS_DEFAULT_REGION=us-east-2`.
+- Cognito: the user pool, hosted-UI domain and app client live in us-east-2. The domain is `https://<prefix>.auth.us-east-2.amazoncognito.com`, the issuer is `https://cognito-idp.us-east-2.amazonaws.com/<poolId>`. Callback and logout URLs are the CloudFront URL (and `http://localhost:5173` for dev). They feed `VITE_COGNITO_*` (see 14).
+- Lambda, DynamoDB, SQS, API Gateway, Secrets Manager, EventBridge: all us-east-2. The local server uses `AWS_REGION=us-east-2` too.
+- CloudFront is global. If a **custom domain** is used on CloudFront, its ACM certificate must be requested in **us-east-1** (a CloudFront rule), so the stack then needs a second, us-east-1 stack or a cross-region certificate construct. The default `*.cloudfront.net` domain needs none. No custom domain is planned yet; flag it if one is added. An API Gateway custom domain would use a us-east-2 certificate.
+- Bedrock: the model is called through an **inference profile** available in us-east-2 (for example a `us.` cross-region profile), not a bare foundation-model ID. The model ID or profile ARN is config (`BEDROCK_MODEL_ID`). IAM must allow `bedrock:InvokeModel` on the profile and on the underlying models in every region the profile routes to. Model access must be enabled in the account.
