@@ -319,6 +319,9 @@ export class TriplanStack extends Stack {
       },
     });
     const webOrigin = `https://${this.distribution.distributionDomainName}`;
+    // Share link base URL (<base>/s/<token>). Set after the distribution exists: the distribution needs only the API id,
+    // not the function, so there is no cycle. Every path, including /s/*, gets Referrer-Policy: no-referrer from `headers`.
+    apiFn.addEnvironment("WEB_BASE_URL", webOrigin);
 
     // ---- Cognito app client (public, PKCE, Google only) ----
     const callbackUrls = [`${webOrigin}/auth/callback`, `${webOrigin}/`];

@@ -7,15 +7,15 @@ Workflows cannot enforce these. Apply them in the repository settings.
 - The OIDC trust already requires `environment:dev`, so a job on any other branch cannot assume the role once this is set.
 
 ## Environment `prod`
-- **Required reviewers**: at least one person other than the author.
+- **Required reviewers**: the owner (one-person team).
 - Deployment branches: `main` only.
-- Prevent self-review: on.
-- Prod has two gated jobs (`deploy`, `publish`), so expect two approvals per release.
+- Prevent self-review: **off** (the owner is the only reviewer and must be able to approve own runs).
+- Only the `deploy` job uses the environment, so a release needs exactly one approval.
 
 ## Repository
 - Actions > General > Workflow permissions: read-only by default.
 - Branch protection on `main`: require PR and the CI checks.
-- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional), `PROD_ACCOUNT_ID` (when prod exists).
+- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional), `PROD_ACCOUNT_ID` = `222222222222` (prod account; `deploy.yml` skips prod while it is empty).
 
 ## Pinned actions
 All third-party actions are pinned by commit SHA with the version in a comment. To update, look up the SHA with

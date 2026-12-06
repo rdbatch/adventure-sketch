@@ -67,7 +67,7 @@ describe("TriplanStack dev", () => {
     }
     const envOf = (n: string) =>
       Object.keys(Object.values(fn(`triplan-dev-${n}`))[0].Properties.Environment.Variables).sort();
-    expect(envOf("api")).toEqual(["FX_BASE_URL", "QUEUE_URL", "STAGE", "TABLE_NAME"]);
+    expect(envOf("api")).toEqual(["FX_BASE_URL", "QUEUE_URL", "STAGE", "TABLE_NAME", "WEB_BASE_URL"]);
     expect(envOf("research")).toEqual(["BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "SEARCH_SECRET_ARN", "TABLE_NAME"]);
     expect(envOf("fx-refresh")).toEqual(["FX_BASE_URL", "TABLE_NAME"]);
   });
@@ -98,6 +98,13 @@ describe("TriplanStack dev", () => {
       ResponseHeadersPolicyConfig: {
         SecurityHeadersConfig: Match.objectLike({ ReferrerPolicy: { Override: true, ReferrerPolicy: "no-referrer" } }),
       },
+    });
+  });
+
+  test("api lambda gets WEB_BASE_URL from the distribution", () => {
+    t.hasResourceProperties("AWS::Lambda::Function", {
+      FunctionName: "triplan-dev-api",
+      Environment: { Variables: Match.objectLike({ WEB_BASE_URL: Match.anyValue() }) },
     });
   });
 

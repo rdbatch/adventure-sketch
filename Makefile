@@ -1,4 +1,4 @@
-.PHONY: setup dev test build gen lint down
+.PHONY: setup dev test build gen lint down e2e test-dynamo
 
 setup:
 	cd web && (npm ci || npm install)
@@ -28,6 +28,15 @@ test:
 	cd api && cargo test --workspace
 	cd web && npm run lint && npm test
 	cd infra && npm test
+
+# Playwright against the local API and web (needs Rust, Node, Chromium: see e2e/README.md).
+e2e:
+	cd e2e && (npm ci || npm install) && npx playwright install chromium && npm test
+
+# DynamoStore against DynamoDB Local (docker compose service on :8000).
+test-dynamo:
+	docker compose up -d dynamodb
+	cd api && DYNAMODB_ENDPOINT=http://localhost:8000 cargo test --workspace
 
 # Synth uses a stub asset for any Lambda not built yet (see README).
 build:
