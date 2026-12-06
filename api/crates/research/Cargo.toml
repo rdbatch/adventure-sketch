@@ -1,0 +1,34 @@
+[package]
+name = "triplan-research"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "triplan_research"
+
+[[bin]]
+name = "research"
+path = "src/bin/research.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+async-trait = "0.1"
+thiserror = "2"
+url = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+aws-config = { version = "1", default-features = false, features = ["rustls", "behavior-version-latest", "rt-tokio"] }
+aws-sdk-dynamodb = { version = "1", default-features = false, features = ["rustls", "rt-tokio", "behavior-version-latest"] }
+aws-sdk-sqs = { version = "1", default-features = false, features = ["rustls", "rt-tokio", "behavior-version-latest"] }
+aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["rustls", "rt-tokio", "behavior-version-latest"] }
+aws-sdk-bedrockruntime = { version = "1", default-features = false, features = ["rustls", "rt-tokio", "behavior-version-latest"] }
+aws-smithy-types = "1"
+lambda_runtime = "0.13"
+aws_lambda_events = { version = "0.15", default-features = false, features = ["sqs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "json"] }
+
+[dev-dependencies]
+wiremock = "0.6"
