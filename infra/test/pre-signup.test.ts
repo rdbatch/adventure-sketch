@@ -14,7 +14,7 @@ describe("pre-sign-up linking", () => {
 
   test("links to an existing verified user with the same email", async () => {
     send
-      .mockResolvedValueOnce({ Users: [{ Username: "abc", Attributes: [{ Name: "email_verified", Value: "true" }] }] })
+      .mockResolvedValueOnce({ Users: [{ Username: "abc", UserStatus: "CONFIRMED", Attributes: [{ Name: "email_verified", Value: "true" }] }] })
       .mockResolvedValueOnce({});
     await mod.handler(base("true"));
     expect(send).toHaveBeenCalledTimes(2);
@@ -33,5 +33,29 @@ describe("pre-sign-up linking", () => {
     send.mockResolvedValueOnce({ Users: [] });
     await mod.handler(base("true"));
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  test("ignores a federated-only match (not a valid link destination)", async () => {
+    send.mockResolvedValueOnce({
+      Users: [{ Username: "Google_999", UserStatus: "EXTERNAL_PROVIDER", Attributes: [{ Name: "email_verified", Value: "true" }] }],
+    });
+    const ev = base("true");
+    expect(await mod.handler(ev)).toBe(ev);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  test("returns the event unlinked when linking is rejected", async () => {
+    send
+      .mockResolvedValueOnce({ Users: [{ Username: "abc", UserStatus: "CONFIRMED", Attributes: [{ Name: "email_verified", Value: "true" }] }] })
+      .mockRejectedValueOnce(Object.assign(new Error("bad destination"), { name: "InvalidParameterException" }));
+    const ev = base("true");
+    expect(await mod.handler(ev)).toBe(ev);
+  });
+
+  test("still fails sign-up on other errors", async () => {
+    send
+      .mockResolvedValueOnce({ Users: [{ Username: "abc", UserStatus: "CONFIRMED", Attributes: [{ Name: "email_verified", Value: "true" }] }] })
+      .mockRejectedValueOnce(Object.assign(new Error("slow down"), { name: "TooManyRequestsException" }));
+    await expect(mod.handler(base("true"))).rejects.toThrow("slow down");
   });
 });

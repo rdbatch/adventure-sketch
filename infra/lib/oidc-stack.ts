@@ -46,14 +46,21 @@ export class OidcStack extends Stack {
     this.role.addToPolicy(
       new iam.PolicyStatement({
         actions: ["sts:AssumeRole"],
-        resources: [`arn:${partition}:iam::${acct}:role/cdk-hnb659fds-*-${acct}-${this.region}`],
+        resources: [
+          `arn:${partition}:iam::${acct}:role/cdk-hnb659fds-*-${acct}-${this.region}`,
+          // WafStack lives in us-east-1 (CloudFront-scope WAF), so its bootstrap roles are needed too.
+          `arn:${partition}:iam::${acct}:role/cdk-hnb659fds-*-${acct}-us-east-1`,
+        ],
       }),
     );
     // deploy.yml: read stack outputs.
     this.role.addToPolicy(
       new iam.PolicyStatement({
         actions: ["cloudformation:DescribeStacks"],
-        resources: [`arn:${partition}:cloudformation:${this.region}:${acct}:stack/Triplan*/*`],
+        resources: [
+          `arn:${partition}:cloudformation:${this.region}:${acct}:stack/Triplan*/*`,
+          `arn:${partition}:cloudformation:us-east-1:${acct}:stack/Triplan*/*`,
+        ],
       }),
     );
     // deploy.yml: sync the web build and invalidate the cache.

@@ -2,6 +2,7 @@ import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { OidcStack } from "../lib/oidc-stack";
 import { TriplanStack } from "../lib/triplan-stack";
+import { WafStack } from "../lib/waf-stack";
 
 const env = { account: "111111111111", region: "us-east-2" };
 const build = (stage: "dev" | "prod" = "dev", extra = {}) => {
@@ -36,7 +37,7 @@ describe("TriplanStack dev", () => {
       GenerateSecret: false,
       SupportedIdentityProviders: ["Google"],
       AllowedOAuthFlows: ["code"],
-      ExplicitAuthFlows: Match.absent(),
+      ExplicitAuthFlows: ["ALLOW_REFRESH_TOKEN_AUTH"],
       CallbackURLs: Match.arrayWith(["http://localhost:5173/auth/callback"]),
     });
     t.resourceCountIs("AWS::Cognito::UserPoolDomain", 1);
@@ -53,7 +54,7 @@ describe("TriplanStack dev", () => {
       JwtConfiguration: { Audience: [{ Ref: Match.stringLikeRegexp("WebClient") }], Issuer: Match.anyValue() },
     });
     t.hasResourceProperties("AWS::ApiGatewayV2::Stage", {
-      RouteSettings: { "GET /shared/{proxy+}": Match.objectLike({ ThrottlingBurstLimit: 20 }) },
+      RouteSettings: { "GET /shared/{proxy+}": Match.objectLike({ ThrottlingBurstLimit: 100 }) },
     });
   });
 
@@ -127,6 +128,41 @@ describe("TriplanStack prod", () => {
     });
     const client = Object.values(t.findResources("AWS::Cognito::UserPoolClient"))[0].Properties;
     expect(JSON.stringify(client.CallbackURLs)).not.toContain("localhost");
+  });
+});
+
+describe("hardening", () => {
+  const { t } = build();
+  test("lambda reserved concurrency: api 20, research 2, configurable", () => {
+    t.hasResourceProperties("AWS::Lambda::Function", { FunctionName: "triplan-dev-api", ReservedConcurrentExecutions: 20 });
+    t.hasResourceProperties("AWS::Lambda::Function", { FunctionName: "triplan-dev-research", ReservedConcurrentExecutions: 2 });
+    const c = build("dev", { apiReservedConcurrency: 5 }).t;
+    c.hasResourceProperties("AWS::Lambda::Function", { FunctionName: "triplan-dev-api", ReservedConcurrentExecutions: 5 });
+  });
+  test("pre-sign-up IAM is limited by resource tags", () => {
+    t.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({
+        Action: ["cognito-idp:ListUsers", "cognito-idp:AdminLinkProviderForUser"],
+        Condition: { StringEquals: { "aws:ResourceTag/app": "triplan", "aws:ResourceTag/stage": "dev" } },
+      })]) },
+    });
+  });
+  test("web ACL is attached to the distribution when given", () => {
+    const withAcl = build("dev", { webAclArn: "arn:aws:wafv2:us-east-1:111111111111:global/webacl/x/1" }).t;
+    withAcl.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: Match.objectLike({ WebACLId: Match.stringLikeRegexp("wafv2") }),
+    });
+  });
+  test("WafStack: CLOUDFRONT scope with per-IP rate rules", () => {
+    const app = new App();
+    const w = Template.fromStack(new WafStack(app, "W", { stage: "dev", env: { account: "111111111111", region: "us-east-1" } }));
+    w.hasResourceProperties("AWS::WAFv2::WebACL", {
+      Scope: "CLOUDFRONT",
+      Rules: [
+        Match.objectLike({ Statement: { RateBasedStatement: Match.objectLike({ AggregateKeyType: "IP", Limit: 100 }) } }),
+        Match.objectLike({ Statement: { RateBasedStatement: Match.objectLike({ AggregateKeyType: "IP", Limit: 2000 }) } }),
+      ],
+    });
   });
 });
 

@@ -1,5 +1,13 @@
 name: Deploy stage
 
+# Three jobs so no install or build script ever runs with AWS credentials:
+#   deploy    (AWS creds) cdk deploy only; Rust build and `npm ci --ignore-scripts` run BEFORE the credentials step.
+#   web-build (no creds)  builds the web app from the stack outputs.
+#   publish   (AWS creds) uploads the finished build with the AWS CLI; no repo code runs.
+# The environment name must match the OIDC trust (repo:rdbatch/triplan:environment:<stage>).
+# Owner settings (see .github/SETTINGS.md): dev = deploy from branch main only; prod = required reviewers.
+# Prod asks for approval twice (deploy and publish), because each job that uses the environment is gated.
+
 on:
   workflow_call:
     inputs:
@@ -23,8 +31,6 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # The environment name must match the OIDC trust (repo:rdbatch/triplan:environment:<stage>).
-    # Add required reviewers to "prod" in the repo settings.
     environment: ${{ inputs.stage }}
     permissions:
       id-token: write
@@ -33,13 +39,22 @@ jobs:
       STAGE: ${{ inputs.stage }}
       STACK: ${{ inputs.stage == 'prod' && 'TriplanProd' || 'TriplanDev' }}
       PROD_ACCOUNT_ID: ${{ inputs.stage == 'prod' && inputs.account_id || '' }}
+    outputs:
+      web_bucket: ${{ steps.out.outputs.web_bucket }}
+      distribution_id: ${{ steps.out.outputs.distribution_id }}
+      cognito_domain: ${{ steps.out.outputs.cognito_domain }}
+      cognito_client_id: ${{ steps.out.outputs.cognito_client_id }}
+      cognito_redirect_uri: ${{ steps.out.outputs.cognito_redirect_uri }}
+      cognito_logout_uri: ${{ steps.out.outputs.cognito_logout_uri }}
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ inputs.ref }}
+          persist-credentials: false
 
+      # Everything that runs repo or package code goes before the credentials step.
       - run: rustup toolchain install stable --profile minimal
-      - uses: Swatinem/rust-cache@v2.7.5
+      - uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
         with:
           workspaces: api
       - name: Build Lambdas (arm64)
@@ -53,15 +68,16 @@ jobs:
             test -f "api/target/lambda/$bin/bootstrap" || { echo "missing artifact: $bin"; exit 1; }
           done
 
-      - uses: actions/setup-node@v4.1.0
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            infra/package-lock.json
-            web/package-lock.json
+          cache-dependency-path: infra/package-lock.json
+      - name: Install infra dependencies (no install scripts)
+        working-directory: infra
+        run: npm ci --ignore-scripts
 
-      - uses: aws-actions/configure-aws-credentials@v4.0.2
+      - uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502 # v4.0.2
         with:
           role-to-assume: arn:aws:iam::${{ inputs.account_id }}:role/triplan-github-deploy-${{ inputs.stage }}
           aws-region: us-east-2
@@ -71,33 +87,77 @@ jobs:
         env:
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
           BEDROCK_MODEL_ID: ${{ vars.BEDROCK_MODEL_ID }}
-        run: |
-          npm ci
-          npx cdk deploy "$STACK" -c requireLambdas=true --require-approval never --outputs-file ../outputs.json
+        # Also deploys the us-east-1 WAF stack ($STACK + "Waf") that $STACK depends on.
+        run: npx cdk deploy "$STACK" -c requireLambdas=true --require-approval never --outputs-file ../outputs.json
 
       - name: Read stack outputs
+        id: out
         run: |
           out() { jq -r --arg s "$STACK" --arg k "$1" '.[$s][$k]' outputs.json; }
           {
-            echo "WEB_BUCKET=$(out WebBucketName)"
-            echo "DISTRIBUTION_ID=$(out DistributionId)"
-            echo "VITE_COGNITO_DOMAIN=$(out CognitoDomain)"
-            echo "VITE_COGNITO_CLIENT_ID=$(out UserPoolClientId)"
-            echo "VITE_COGNITO_REDIRECT_URI=$(out CognitoRedirectUri)"
-            echo "VITE_COGNITO_LOGOUT_URI=$(out CognitoLogoutUri)"
-          } >> "$GITHUB_ENV"
+            echo "web_bucket=$(out WebBucketName)"
+            echo "distribution_id=$(out DistributionId)"
+            echo "cognito_domain=$(out CognitoDomain)"
+            echo "cognito_client_id=$(out UserPoolClientId)"
+            echo "cognito_redirect_uri=$(out CognitoRedirectUri)"
+            echo "cognito_logout_uri=$(out CognitoLogoutUri)"
+          } >> "$GITHUB_OUTPUT"
 
+  web-build:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - name: Build web
         working-directory: web
         env:
           VITE_API_BASE_URL: /api
           VITE_AUTH_MODE: cognito
+          VITE_COGNITO_DOMAIN: ${{ needs.deploy.outputs.cognito_domain }}
+          VITE_COGNITO_CLIENT_ID: ${{ needs.deploy.outputs.cognito_client_id }}
+          VITE_COGNITO_REDIRECT_URI: ${{ needs.deploy.outputs.cognito_redirect_uri }}
+          VITE_COGNITO_LOGOUT_URI: ${{ needs.deploy.outputs.cognito_logout_uri }}
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-dist-${{ inputs.stage }}
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 1
 
+  publish:
+    needs: [deploy, web-build]
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.stage }}
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      WEB_BUCKET: ${{ needs.deploy.outputs.web_bucket }}
+      DISTRIBUTION_ID: ${{ needs.deploy.outputs.distribution_id }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-dist-${{ inputs.stage }}
+          path: web-dist
+      - uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502 # v4.0.2
+        with:
+          role-to-assume: arn:aws:iam::${{ inputs.account_id }}:role/triplan-github-deploy-${{ inputs.stage }}
+          aws-region: us-east-2
       - name: Publish web build and invalidate CloudFront
         run: |
-          aws s3 sync web/dist "s3://$WEB_BUCKET" --delete --exclude index.html --cache-control "public,max-age=31536000,immutable"
-          aws s3 cp web/dist/index.html "s3://$WEB_BUCKET/index.html" --cache-control "no-cache"
+          aws s3 sync web-dist "s3://$WEB_BUCKET" --delete --exclude index.html --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp web-dist/index.html "s3://$WEB_BUCKET/index.html" --cache-control "no-cache"
           aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"

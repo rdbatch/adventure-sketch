@@ -40,6 +40,12 @@ export interface TriplanStackProps extends StackProps {
   bedrockBudgetUsd?: number;
   /** Max research jobs per day (env DAILY_JOB_CAP). */
   dailyJobCap?: number;
+  /** WAF web ACL ARN (from WafStack in us-east-1) to attach to the CloudFront distribution. */
+  webAclArn?: string;
+  /** Reserved concurrency for the api Lambda. Default 20. Needs unreserved account concurrency >= 10 left over. */
+  apiReservedConcurrency?: number;
+  /** Reserved concurrency for the research Lambda. Default 2. Keep >= 2 or SQS polling throttles. */
+  researchReservedConcurrency?: number;
 }
 
 export const DEFAULT_BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0";
@@ -151,6 +157,7 @@ export class TriplanStack extends Stack {
       code: code("api"),
       memorySize: 512,
       timeout: Duration.seconds(29),
+      reservedConcurrentExecutions: props.apiReservedConcurrency ?? 20,
       environment: {
         TABLE_NAME: this.table.tableName,
         QUEUE_URL: queue.queueUrl,
@@ -167,6 +174,7 @@ export class TriplanStack extends Stack {
       code: code("research"),
       memorySize: 1024,
       timeout: researchTimeout,
+      reservedConcurrentExecutions: props.researchReservedConcurrency ?? 2,
       environment: {
         TABLE_NAME: this.table.tableName,
         BEDROCK_MODEL_ID: modelId,
@@ -211,11 +219,13 @@ export class TriplanStack extends Stack {
       timeout: Duration.seconds(10),
       logRetention: logs.RetentionDays.ONE_MONTH,
     });
-    // Wildcard pool ARN: referencing the pool here would make a cycle (pool -> trigger -> policy -> pool).
+    // Referencing the pool ARN here would make a cycle (pool -> trigger -> policy -> pool), so scope by the stack's
+    // tags instead: only pools tagged app=triplan and stage=<stage> (Tags.of(this) above tags the pool).
     preSignUp.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["cognito-idp:ListUsers", "cognito-idp:AdminLinkProviderForUser"],
         resources: [`arn:${this.partition}:cognito-idp:${this.region}:${this.account}:userpool/*`],
+        conditions: { StringEquals: { "aws:ResourceTag/app": "triplan", "aws:ResourceTag/stage": stage } },
       }),
     );
 
@@ -286,6 +296,7 @@ export class TriplanStack extends Stack {
     });
     this.distribution = new cloudfront.Distribution(this, "Cdn", {
       defaultRootObject: "index.html",
+      webAclId: props.webAclArn,
       minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
       defaultBehavior: {
@@ -319,7 +330,7 @@ export class TriplanStack extends Stack {
     this.userPoolClient = this.userPool.addClient("WebClient", {
       userPoolClientName: `triplan-${stage}-web`,
       generateSecret: false,
-      authFlows: {}, // no password or SRP flows
+      authFlows: {}, // overridden below: an empty set would emit nothing and Cognito would then enable SRP and custom auth
       supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.GOOGLE],
       oAuth: {
         flows: { authorizationCodeGrant: true },
@@ -334,6 +345,9 @@ export class TriplanStack extends Stack {
       preventUserExistenceErrors: true,
     });
     this.userPoolClient.node.addDependency(google);
+    // Only refresh tokens. The hosted UI authorization-code flow does not use ExplicitAuthFlows (that list governs the
+    // direct InitiateAuth/AdminInitiateAuth APIs), so login still works; token refresh via /oauth2/token needs this flow.
+    (this.userPoolClient.node.defaultChild as cognito.CfnUserPoolClient).explicitAuthFlows = ["ALLOW_REFRESH_TOKEN_AUTH"];
 
     // ---- Routes: public ones have no authorizer, everything else needs the ID token ----
     const authorizer = new HttpJwtAuthorizer(
@@ -344,6 +358,7 @@ export class TriplanStack extends Stack {
     const integration = new HttpLambdaIntegration("ApiIntegration", apiFn);
     const publicRoutes: [apigwv2.HttpMethod, string][] = [
       [apigwv2.HttpMethod.GET, "/health"],
+      // Static country list (openapi `security: []`). Deliberately public: no user data, cheap, cacheable. Documented in DESIGN.
       [apigwv2.HttpMethod.GET, "/meta/countries"],
       [apigwv2.HttpMethod.GET, "/shared/{proxy+}"],
     ];
@@ -364,9 +379,11 @@ export class TriplanStack extends Stack {
 
     // Throttle the public share route. Stage-wide defaults are modest too. No access log: share tokens are in the path.
     const cfnStage = this.httpApi.defaultStage!.node.defaultChild as apigwv2.CfnStage;
-    cfnStage.defaultRouteSettings = { throttlingBurstLimit: 100, throttlingRateLimit: 50 };
+    // API Gateway throttles per route, not per client, so these are a global ceiling. The per-IP limit is the WAF
+    // rate rule on CloudFront (WafStack): sized so one abusive IP is blocked well before it can use the shared budget.
+    cfnStage.defaultRouteSettings = { throttlingBurstLimit: 200, throttlingRateLimit: 100 };
     cfnStage.routeSettings = {
-      "GET /shared/{proxy+}": { ThrottlingBurstLimit: 20, ThrottlingRateLimit: 10 },
+      "GET /shared/{proxy+}": { ThrottlingBurstLimit: 100, ThrottlingRateLimit: 50 },
     };
 
     // ---- Alarms and budget ----
