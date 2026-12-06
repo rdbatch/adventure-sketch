@@ -34,9 +34,8 @@ Cognito login, Google OAuth, Bedrock and the Brave key cannot run locally. Local
 | Stack | Account | What |
 |---|---|---|
 | `TriplanDevWaf` | 111111111111 (us-east-1) | WAF web ACL for CloudFront, per-IP rate limits. Skip with `-c waf=false`. |
-| `TriplanOidcDev` | 111111111111 | GitHub OIDC provider + role `triplan-github-deploy-dev` |
 | `TriplanDev` | 111111111111 | table, Cognito, API, Lambdas, queue, web hosting, alarms |
-| `TriplanOidcProd`, `TriplanProd` | `PROD_ACCOUNT_ID` (222222222222) | same for prod. Not synthesized unless `PROD_ACCOUNT_ID` is set. |
+| `TriplanProd` | `PROD_ACCOUNT_ID` (222222222222) | same for prod. Not synthesized unless `PROD_ACCOUNT_ID` is set. |
 
 Useful commands (in `infra/`): `npm test`, `npx cdk synth`. Synth works without Lambda builds (a stub asset is used). Deploys use `-c requireLambdas=true`, which fails if any Lambda zip is missing.
 
@@ -53,14 +52,8 @@ npx cdk bootstrap aws://111111111111/us-east-2
 npx cdk bootstrap aws://111111111111/us-east-1   # the WAF stack lives in us-east-1
 ```
 
-### 2. Deploy the OIDC stack
-If the account already has a GitHub OIDC provider, reuse it:
-`export GITHUB_OIDC_PROVIDER_ARN=arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com`
-
-```
-npx cdk deploy TriplanOidcDev
-```
-This creates role `triplan-github-deploy-dev`. Only jobs of `rdbatch/triplan` in the GitHub environment `dev` can assume it. Redeploy this stack whenever its code changes (the role also needs to reach the us-east-1 bootstrap roles) and before the first pipeline run.
+### 2. Create the deploy role (CloudFormation, by hand)
+Create the role once per account from `infra/bootstrap/github-deploy-role.yaml`. The exact commands for dev and prod are in [infra/bootstrap/README.md](infra/bootstrap/README.md). It makes role `triplan-github-deploy-dev` (or `-prod`). Only jobs of `rdbatch/triplan` in the GitHub environment `dev` (or `prod`) can assume it. Do this before the first pipeline run. No role-ARN secret is needed: the workflows build the ARN from the account id and stage.
 
 ### 3. GitHub settings
 Create environments `dev` and `prod` and apply this checklist (same as [.github/SETTINGS.md](.github/SETTINGS.md)):
@@ -109,7 +102,7 @@ Take the URLs from the `TriplanDev` stack outputs (CloudFormation console, or `a
 3. The `prod` job waits for approval on the `prod` environment. It is skipped while the variable is empty. One approval per release (only the `deploy` job is bound to the environment).
 
 ### Deploy role policies (reference)
-These are the roles step 2 creates. The prod role needs `PROD_ACCOUNT_ID=222222222222` when the stack is deployed. The blocks are generated from `infra/lib/oidc-stack.ts` (existing OIDC provider case, partition `aws`); a jest test (`infra/test/oidc-docs.test.ts`) fails if they drift from the synth output. If the account has no GitHub OIDC provider yet, the stack creates one and the `Federated` value is that provider's ARN.
+These are the roles step 2 creates (the CloudFormation template matches `infra/lib/oidc-stack.ts`, checked by a test). The prod role needs `PROD_ACCOUNT_ID=222222222222` when the stack is deployed. The blocks are generated from `infra/lib/oidc-stack.ts` (existing OIDC provider case, partition `aws`); a jest test (`infra/test/oidc-docs.test.ts`) fails if they drift from the synth output. If the account has no GitHub OIDC provider yet, the stack creates one and the `Federated` value is that provider's ARN.
 
 #### `triplan-github-deploy-dev` (111111111111)
 

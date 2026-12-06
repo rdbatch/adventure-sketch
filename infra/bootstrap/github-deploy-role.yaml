@@ -1,0 +1,106 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Triplan GitHub Actions deploy role (plain CloudFormation twin of infra/lib/oidc-stack.ts).
+  Create once per AWS account by hand. No account ids are hard-coded.
+
+Parameters:
+  Stage:
+    Type: String
+    AllowedValues: [dev, prod]
+    Description: Stage of this account. Must match the GitHub environment name.
+  GitHubRepo:
+    Type: String
+    Default: rdbatch/triplan
+    AllowedPattern: "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+    Description: GitHub owner/repo allowed to assume the role.
+  OidcProviderArn:
+    Type: String
+    Default: ""
+    Description: >-
+      ARN of an existing GitHub OIDC provider in this account. Leave empty to use
+      token.actions.githubusercontent.com in this account (or the one created here).
+  CreateOidcProvider:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: Create the GitHub OIDC provider. Only one per account may exist.
+  WebRegion:
+    Type: String
+    Default: us-east-2
+    Description: Region of the Triplan stack and its web bucket.
+
+Conditions:
+  CreateProvider: !Equals [!Ref CreateOidcProvider, "true"]
+  HasProviderArn: !Not [!Equals [!Ref OidcProviderArn, ""]]
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub triplan-github-deploy-${Stage}
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !If
+                - CreateProvider
+                - !Ref GitHubOidcProvider
+                - !If
+                  - HasProviderArn
+                  - !Ref OidcProviderArn
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepo}:environment:${Stage}
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # cdk deploy: assume the CDK bootstrap roles (WafStack lives in us-east-1).
+              - Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-*-${AWS::AccountId}-${WebRegion}
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-*-${AWS::AccountId}-us-east-1
+              # deploy workflow: read stack outputs.
+              - Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${WebRegion}:${AWS::AccountId}:stack/Triplan*/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:us-east-1:${AWS::AccountId}:stack/Triplan*/*
+              # deploy workflow: sync the web build.
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource: !Sub arn:${AWS::Partition}:s3:::triplan-${Stage}-web-${AWS::AccountId}-${WebRegion}
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::triplan-${Stage}-web-${AWS::AccountId}-${WebRegion}/*
+              # deploy workflow: invalidate the CloudFront cache.
+              - Effect: Allow
+                Action:
+                  - cloudfront:CreateInvalidation
+                  - cloudfront:GetInvalidation
+                Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
+
+Outputs:
+  RoleArn:
+    Description: Deploy role ARN. The workflows build it from the account id and stage, so no GitHub secret is needed.
+    Value: !GetAtt DeployRole.Arn

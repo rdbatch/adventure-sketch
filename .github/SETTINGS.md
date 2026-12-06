@@ -23,5 +23,5 @@ All third-party actions are pinned by commit SHA with the version in a comment. 
 
 ## One-time AWS steps for the WAF (us-east-1)
 - `npx cdk bootstrap aws://<account>/us-east-1` (per account).
-- Redeploy the OIDC stack (`TriplanOidcDev`) so the deploy role may assume the us-east-1 bootstrap roles.
+- Create or update the deploy role stack (`infra/bootstrap/README.md`) so it may assume the us-east-1 bootstrap roles.
 - Disable the WAF with `-c waf=false` if you do not want its cost (about 5 USD/month + 2 rules).
