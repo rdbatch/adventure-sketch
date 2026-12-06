@@ -334,7 +334,7 @@ export const handlers = [
     if (t) t.invites = t.invites.filter((i) => i.id !== params.rowId);
     return new HttpResponse(null, { status: 204 });
   }),
-  http.post("*/invites/:token/accept", () => HttpResponse.json({ id: db.me.id, status: "active", role: "editor" })),
+  http.post("*/invites/:token/accept", () => HttpResponse.json({ id: db.me.id, status: "active", role: "editor", tripId: "t1" })),
 
   http.get("*/trips/:tripId/share-links", ({ params }) => HttpResponse.json(trip(params.tripId)?.links ?? [])),
   http.post("*/trips/:tripId/share-links", async ({ params, request }) => {

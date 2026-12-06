@@ -50,7 +50,7 @@ function TripHeader() {
   return (
     <>
       <EntityForm
-        initial={{ name: trip.name, startDate: trip.startDate, endDate: trip.endDate, description: trip.description }}
+        initial={{ version: trip.version, name: trip.name, startDate: trip.startDate, endDate: trip.endDate, description: trip.description }}
         fields={[
           { key: "name", label: "Trip name", required: true },
           { key: "startDate", label: "Start date", type: "date" },

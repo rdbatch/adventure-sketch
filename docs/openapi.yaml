@@ -224,7 +224,7 @@ paths:
       operationId: listTrips
       summary: Trips the user owns or collaborates on
       description: Served from the denormalized Member rows (name, dates, cities, private, role); no per-trip reads. Sorted
-        by startDate descending, trips without a date last.
+        by startDate descending, trips without a date last. `limit` outside 1..100 is clamped.
       parameters:
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
@@ -373,7 +373,8 @@ paths:
       summary: The today view for a trip in progress
       description: 'Algorithm: take now in UTC (or `date`). Candidate stops have arrival <= d+1 and departure >= d-1. Convert
         now to a candidate''s timezone (`tz` wins). Pick the stop whose [arrival, departure) holds the local date; on a tie
-        pick the later stop (travel days). No match: UTC date, no stop.'
+        pick the later stop (travel days). No match: UTC date, no stop. An invalid `date` or `tz` is ignored (no 400): the clock
+        and the stop zone apply.'
       parameters:
       - name: date
         in: query
@@ -1163,7 +1164,7 @@ paths:
       - members
       operationId: acceptInvite
       summary: Accept an invite. The caller's verified email must equal the invite email.
-      description: 404 for unknown or revoked tokens. 410 when expired or used. Single use.
+      description: 404 for unknown or revoked tokens. 410 when expired or used. Single use. The response carries `tripId`.
       responses:
         '200':
           description: Joined
@@ -1310,7 +1311,7 @@ paths:
       tags:
       - shared
       operationId: getSharedToday
-      summary: Read-only today view. 404 unless the link includes `days`. Every field is filtered by the link's sections.
+      summary: Read-only today view. 404 unless the link includes `days`. Every field is filtered by the link's sections. An invalid `date` or `tz` is ignored (no 400).
       security: []
       parameters:
       - name: date
@@ -1902,6 +1903,8 @@ components:
         - version
         - name
         properties:
+          name:
+            type: string
           id:
             type: string
           version:
@@ -1962,6 +1965,8 @@ components:
         - title
         - stopId
         properties:
+          title:
+            type: string
           id:
             type: string
           version:
@@ -2029,6 +2034,8 @@ components:
         - version
         - name
         properties:
+          name:
+            type: string
           id:
             type: string
           version:
@@ -2236,6 +2243,8 @@ components:
         - version
         - title
         properties:
+          title:
+            type: string
           id:
             type: string
           version:
@@ -2587,6 +2596,9 @@ components:
         joinedAt:
           type: string
           format: date-time
+        tripId:
+          type: string
+          description: Set only in the acceptInvite response, so the client can open the trip
     MemberAdd:
       type: object
       required:

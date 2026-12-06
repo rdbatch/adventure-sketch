@@ -8,3 +8,5 @@ cdk.out/
 *.log
 .DS_Store
 outputs.json
+test-results/
+playwright-report/

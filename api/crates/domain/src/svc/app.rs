@@ -49,6 +49,8 @@ pub struct TripMeta {
     pub start_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     pub version: u64,
     pub private: bool,
     pub owner_id: String,
@@ -63,6 +65,7 @@ impl TripMeta {
             name: self.name.clone(),
             start_date: self.start_date.clone(),
             end_date: self.end_date.clone(),
+            description: self.description.clone(),
             version: self.version,
             private: self.private,
             role,

@@ -88,9 +88,18 @@ export function EntityForm({
   onSubmit: (values: Record<string, string>) => Promise<unknown> | unknown;
   onCancel?: () => void;
 }) {
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(fields.map((f) => [f.key, String((initial as Record<string, unknown>)[f.key] ?? "")])),
-  );
+  const fromInitial = () => Object.fromEntries(fields.map((f) => [f.key, String((initial as Record<string, unknown>)[f.key] ?? "")]));
+  const [values, setValues] = useState<Record<string, string>>(fromInitial);
+  // After "Reload latest" the entity has a new version: show the fresh values instead of the stale draft.
+  const version = (initial as { version?: number }).version;
+  const seen = useRef(version);
+  useEffect(() => {
+    if (seen.current !== version) {
+      seen.current = version;
+      setValues(fromInitial());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
   const [busy, setBusy] = useState(false);
   return (
     <form

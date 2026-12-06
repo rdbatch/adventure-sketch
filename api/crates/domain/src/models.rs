@@ -95,6 +95,7 @@ opt! {
         pub name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub start_date: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub end_date: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub description: Option<String>,
         pub version: u64,
         pub private: bool,
         pub role: Role,
@@ -196,6 +197,7 @@ opt! {
         #[serde(default, skip_serializing_if = "Option::is_none")] pub display_name: Option<String>,
         pub role: Role,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub joined_at: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub trip_id: Option<String>,
     }
     pub struct TripDetail {
         #[serde(flatten)] pub trip: Trip,

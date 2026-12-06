@@ -44,7 +44,7 @@ export function Shared() {
   return (
     <div className="stack">
       <h2>{t.name}</h2>
-      <p className="muted">{fmtRange(t.startDate, t.endDate)} · Read-only shared view</p>
+      <p className="muted">{[fmtRange(t.startDate, t.endDate), "Read-only shared view"].filter(Boolean).join(" · ")}</p>
 
       {today.data && has("days") && <TodayCard today={today.data} />}
 

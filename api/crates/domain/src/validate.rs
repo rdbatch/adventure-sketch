@@ -10,7 +10,7 @@ pub const MAX_COMPANIONS: usize = 25;
 pub const MAX_MEMBERS: usize = 100;
 pub const MAX_SHARE_LINKS: usize = 20;
 
-fn len(field: &str, v: &Option<String>, max: usize) -> ApiResult<()> {
+pub fn len(field: &str, v: &Option<String>, max: usize) -> ApiResult<()> {
     match v {
         Some(x) if x.chars().count() > max => Err(ApiError::bad(format!(
             "{field} is longer than {max} characters"

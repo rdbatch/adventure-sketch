@@ -29,6 +29,7 @@ impl App {
                 name: String::new(),
                 start_date: None,
                 end_date: None,
+                description: None,
                 version: 1,
                 private: false,
                 owner_id: String::new(),
@@ -144,7 +145,9 @@ impl App {
                 .map(String::from)
         };
         let (start, end) = (opt("startDate"), opt("endDate"));
+        let description = opt("description");
         validate::trip(&name, &start, &end)?;
+        validate::len("description", &description, 5000)?;
         let private = match body.get("private") {
             None | Some(Value::Null) => false,
             Some(Value::Bool(b)) => *b,
@@ -182,6 +185,7 @@ impl App {
             name,
             start_date: start,
             end_date: end,
+            description,
             version: 1,
             private,
             owner_id: uid.into(),
@@ -324,8 +328,13 @@ impl App {
         let mut base = row.clone();
         base.insert("version".into(), (version + 1).into());
         base.insert("updatedAt".into(), self.now_s().into());
-        let m: TripMeta = merge(&base, body, &["name", "startDate", "endDate", "private"])?;
+        let m: TripMeta = merge(
+            &base,
+            body,
+            &["name", "startDate", "endDate", "description", "private"],
+        )?;
         validate::trip(&m.name, &m.start_date, &m.end_date)?;
+        validate::len("description", &m.description, 5000)?;
         self.store
             .put(row_of(&m, &trip_pk(tid), "META"), Cond::Version(version))
             .await?;

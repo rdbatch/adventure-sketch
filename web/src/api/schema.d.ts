@@ -151,7 +151,7 @@ export interface paths {
         };
         /**
          * Trips the user owns or collaborates on
-         * @description Served from the denormalized Member rows (name, dates, cities, private, role); no per-trip reads. Sorted by startDate descending, trips without a date last.
+         * @description Served from the denormalized Member rows (name, dates, cities, private, role); no per-trip reads. Sorted by startDate descending, trips without a date last. `limit` outside 1..100 is clamped.
          */
         get: operations["listTrips"];
         put?: never;
@@ -220,7 +220,7 @@ export interface paths {
         };
         /**
          * The today view for a trip in progress
-         * @description Algorithm: take now in UTC (or `date`). Candidate stops have arrival <= d+1 and departure >= d-1. Convert now to a candidate's timezone (`tz` wins). Pick the stop whose [arrival, departure) holds the local date; on a tie pick the later stop (travel days). No match: UTC date, no stop.
+         * @description Algorithm: take now in UTC (or `date`). Candidate stops have arrival <= d+1 and departure >= d-1. Convert now to a candidate's timezone (`tz` wins). Pick the stop whose [arrival, departure) holds the local date; on a tie pick the later stop (travel days). No match: UTC date, no stop. An invalid `date` or `tz` is ignored (no 400): the clock and the stop zone apply.
          */
         get: operations["getToday"];
         put?: never;
@@ -582,7 +582,7 @@ export interface paths {
         put?: never;
         /**
          * Accept an invite. The caller's verified email must equal the invite email.
-         * @description 404 for unknown or revoked tokens. 410 when expired or used. Single use.
+         * @description 404 for unknown or revoked tokens. 410 when expired or used. Single use. The response carries `tripId`.
          */
         post: operations["acceptInvite"];
         delete?: never;
@@ -663,7 +663,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read-only today view. 404 unless the link includes `days`. Every field is filtered by the link's sections. */
+        /** Read-only today view. 404 unless the link includes `days`. Every field is filtered by the link's sections. An invalid `date` or `tz` is ignored (no 400). */
         get: operations["getSharedToday"];
         put?: never;
         post?: never;
@@ -878,6 +878,7 @@ export interface components {
             version: number;
         };
         Stop: components["schemas"]["StopFields"] & {
+            name: string;
             id: string;
             version: number;
         };
@@ -900,6 +901,7 @@ export interface components {
             version: number;
         };
         Item: components["schemas"]["ItemFields"] & {
+            title: string;
             id: string;
             version: number;
             stopId: string;
@@ -926,6 +928,7 @@ export interface components {
             version: number;
         };
         Lodging: components["schemas"]["LodgingFields"] & {
+            name: string;
             id: string;
             version: number;
         };
@@ -1011,6 +1014,7 @@ export interface components {
             version: number;
         };
         DayEntry: components["schemas"]["DayEntryFields"] & {
+            title: string;
             id: string;
             version: number;
         };
@@ -1170,6 +1174,8 @@ export interface components {
             role: components["schemas"]["Role"];
             /** Format: date-time */
             joinedAt?: string;
+            /** @description Set only in the acceptInvite response, so the client can open the trip */
+            tripId?: string;
         };
         MemberAdd: {
             /** Format: email */

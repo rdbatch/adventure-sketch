@@ -33,6 +33,7 @@ impl App {
                 display_name: u.and_then(|u| u.display_name),
                 role: parse_role(s(r, "role").unwrap_or("viewer")),
                 joined_at: s(r, "joinedAt").map(String::from),
+                trip_id: None,
             });
         }
         for r in &b.pending_rows {
@@ -300,7 +301,9 @@ impl App {
             let row = self.build_member_row(&tid, &id.sub, role).await?;
             self.store.put(row, Cond::NotExists).await?;
         }
-        self.member_view_of(&tid, &id.sub).await
+        let mut m = self.member_view_of(&tid, &id.sub).await?;
+        m.trip_id = Some(tid);
+        Ok(m)
     }
 }
 
@@ -313,5 +316,6 @@ fn pending_view(r: &Row) -> Member {
         display_name: None,
         role: parse_role(s(r, "role").unwrap_or("viewer")),
         joined_at: None,
+        trip_id: None,
     }
 }

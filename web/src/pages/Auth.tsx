@@ -76,7 +76,7 @@ export function InviteAccept() {
     if (ran.current) return;
     ran.current = true;
     api.acceptInvite(token).then(
-      () => nav("/", { replace: true }),
+      (m) => nav(m?.tripId ? `/trips/${m.tripId}/summary` : "/", { replace: true }),
       (e) => setErr(errorMessage(e)),
     );
   }, [token, nav]);

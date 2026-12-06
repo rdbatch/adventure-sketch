@@ -79,7 +79,7 @@ Table `triplan` (on-demand billing). Keys: `PK`, `SK`. GSI1: `GSI1PK`, `GSI1SK` 
 |---|---|---|---|
 | User | `USER#<uid>` | `PROFILE` | |
 | Trip meta | `TRIP#<tid>` | `META` | version, private, ownerId |
-| Member | `TRIP#<tid>` | `MEMBER#<uid>` | role, tripName, startDate, endDate, cities[], private; GSI1PK=`USER#<uid>`, GSI1SK=`<startDate or 9999>#<tid>` |
+| Member | `TRIP#<tid>` | `MEMBER#<uid>` | role, tripName, startDate, endDate, cities[], private; GSI1PK=`USER#<uid>`, GSI1SK=`<startDate or 0000-00-00>#<tid>`; GSI1 is queried descending, so dated trips come newest first and undated trips last |
 | Invite | `TRIP#<tid>` | `INVITE#<id>` | tokenHash, email, role, expiresAt, usedAt; GSI2PK=`INVITE#<token-hash>`, GSI2SK=`INVITE`; ttl |
 | Companion | `USER#<uid>` | `COMPANION#<cid>` | email, userId?, status; GSI2PK=`EMAIL#<email>`, GSI2SK=`COMPANION#<uid>` |
 | Pending member | `TRIP#<tid>` | `PENDING#<pid>` | email, role; GSI2PK=`EMAIL#<email>`, GSI2SK=`TRIP#<tid>` |
@@ -95,7 +95,7 @@ Table `triplan` (on-demand billing). Keys: `PK`, `SK`. GSI1: `GSI1PK`, `GSI1SK` 
 | FX latest (global) | `FX` | `LATEST` | base, asOf, rates (map, about 5 KB) |
 | Payment info (global) | `PAY#<country>` | `INFO` | status, data, researchedAt, expiresAt, lockUntil, ttl |
 
-IDs are ULIDs, so lists sort by creation time. Tokens are stored as SHA-256 hashes; the raw token is shown once (invites) or to owner/editors (share links).
+IDs are ULIDs, so lists sort by creation time. Tokens are stored as SHA-256 hashes; the raw token is shown once (invites). Share links are listed with their token to owner/editors, so the SHARE row also stores the raw token (accepted; KMS encryption is the upgrade).
 
 Note on the Day sort: `DAY#<date>` sorts before `DAY#<date>#ENTRY#...`, so one `begins_with("DAY#")` query returns days with their entries in order.
 
