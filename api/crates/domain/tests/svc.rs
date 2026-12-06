@@ -2,7 +2,7 @@
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
 use triplan_domain::ports::*;
-use triplan_domain::store::MemStore;
+use triplan_domain::store::{MemStore, Store};
 use triplan_domain::svc::*;
 use triplan_domain::*;
 
@@ -21,13 +21,17 @@ pub fn id(sub: &str, email: &str, verified: bool) -> Identity {
 
 pub struct Env {
     pub app: App,
-    pub store: Arc<MemStore>,
+    pub store: Arc<dyn Store>,
     pub clock: Arc<FixedClock>,
     pub research: Arc<StubResearch>,
 }
 
 pub fn env() -> Env {
-    let store = Arc::new(MemStore::new());
+    // With DYNAMODB_ENDPOINT set, the same tests run against DynamoDB Local (a fresh table per test).
+    let store: Arc<dyn Store> = match triplan_lambda::dynamo::TempTableStore::from_env() {
+        Some(t) => Arc::new(t),
+        None => Arc::new(MemStore::new()),
+    };
     let clock = Arc::new(FixedClock::at("2026-03-10T12:00:00Z"));
     let research = Arc::new(StubResearch::new());
     let app = App {
@@ -278,7 +282,9 @@ async fn authz_matrix() {
     );
     assert_eq!(
         e.store
-            .dump()
+            .scan_all()
+            .await
+            .unwrap()
             .iter()
             .filter(|r| triplan_domain::store::pk(r) == format!("TRIP#{tid}"))
             .count(),
@@ -1504,7 +1510,9 @@ async fn delete_me_removes_owned_trips_and_memberships() {
     assert!(e.app.get_user("own").await.unwrap().is_none());
     assert!(e
         .store
-        .dump()
+        .scan_all()
+        .await
+        .unwrap()
         .iter()
         .all(|r| !format!("{r:?}").contains("\"own\"")
             || triplan_domain::store::pk(r).starts_with("TRIP#")));

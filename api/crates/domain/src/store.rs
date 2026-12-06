@@ -61,6 +61,10 @@ pub trait Store: Send + Sync {
     async fn transact(&self, ops: Vec<Op>) -> Result<(), StoreError>;
     /// Non-atomic bulk delete, chunked by the implementation.
     async fn delete_many(&self, keys: Vec<(String, String)>) -> Result<(), StoreError>;
+    /// Every row. Test support only (no production caller); stores that cannot scan return an error.
+    async fn scan_all(&self) -> Result<Vec<Row>, StoreError> {
+        Err(StoreError::Other("scan_all not supported".into()))
+    }
 }
 
 pub fn s<'a>(r: &'a Row, k: &str) -> Option<&'a str> {
@@ -113,6 +117,9 @@ fn check(map: &Map2, row: &Row, cond: &Cond) -> Result<(), StoreError> {
 
 #[async_trait]
 impl Store for MemStore {
+    async fn scan_all(&self) -> Result<Vec<Row>, StoreError> {
+        Ok(self.dump())
+    }
     async fn get(&self, pk: &str, sk: &str) -> Result<Option<Row>, StoreError> {
         Ok(self
             .rows

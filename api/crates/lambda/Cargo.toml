@@ -14,7 +14,7 @@ path = "src/main.rs"
 [dependencies]
 triplan-domain.workspace = true
 axum.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 lambda_http.workspace = true
 serde.workspace = true
 serde_json.workspace = true

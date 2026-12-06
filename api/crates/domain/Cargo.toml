@@ -18,3 +18,4 @@ hex.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
+triplan-lambda.workspace = true # opt-in DynamoDB Local mode of tests/svc.rs (dev only)

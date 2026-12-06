@@ -33,7 +33,10 @@ cd api && cargo test --workspace
   resolution, invites, version conflicts, today algorithm. Runs on the in-memory store.
 - `crates/local/tests/contract.rs`: calls every operation of `openapi.yaml` through the real router and validates each
   status and body against the spec's response schemas. It fails when an operation is never exercised.
-- The DynamoDB store has no integration test in CI (needs DynamoDB Local). Its pieces (attribute mapping) have unit tests.
+- DynamoDB Local mode (opt-in): with `DYNAMODB_ENDPOINT=http://localhost:8000` set, `tests/svc.rs` and `contract.rs` run on
+  `DynamoStore` (a fresh table per test) and `crates/lambda/tests/dynamo.rs` runs its store-level checks (projections,
+  conditions, transactions, paging, GSI lookups, FX item). Without the variable those tests use the in-memory store or skip.
+  DynamoDB Local needs Java: `java -Djava.library.path=./DynamoDBLocal_lib -jar DynamoDBLocal.jar -inMemory -port 8000`.
 
 ## Build the Lambda (arm64, provided.al2023)
 

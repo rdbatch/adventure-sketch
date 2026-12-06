@@ -134,14 +134,16 @@ impl DynamoStore {
                 .build()
                 .map_err(other)
         };
-        let gsi = |name: &str| -> Result<GlobalSecondaryIndex, StoreError> {
+        // Same projections as infra/lib/triplan-stack.ts (keep in sync).
+        let gsi = |name: &str, attrs: &[&str]| -> Result<GlobalSecondaryIndex, StoreError> {
             GlobalSecondaryIndex::builder()
                 .index_name(name)
                 .key_schema(ks(&format!("{name}PK"), KeyType::Hash)?)
                 .key_schema(ks(&format!("{name}SK"), KeyType::Range)?)
                 .projection(
                     Projection::builder()
-                        .projection_type(ProjectionType::All)
+                        .projection_type(ProjectionType::Include)
+                        .set_non_key_attributes(Some(attrs.iter().map(|a| a.to_string()).collect()))
                         .build(),
                 )
                 .build()
@@ -159,8 +161,31 @@ impl DynamoStore {
             .attribute_definitions(attr("GSI2SK")?)
             .key_schema(ks("PK", KeyType::Hash)?)
             .key_schema(ks("SK", KeyType::Range)?)
-            .global_secondary_indexes(gsi("GSI1")?)
-            .global_secondary_indexes(gsi("GSI2")?)
+            .global_secondary_indexes(gsi(
+                "GSI1",
+                &[
+                    "tripId",
+                    "role",
+                    "tripName",
+                    "startDate",
+                    "endDate",
+                    "cities",
+                    "private",
+                ],
+            )?)
+            .global_secondary_indexes(gsi(
+                "GSI2",
+                &[
+                    "email",
+                    "role",
+                    "userId",
+                    "status",
+                    "tokenHash",
+                    "expiresAt",
+                    "usedAt",
+                    "tripId",
+                ],
+            )?)
             .send()
             .await
             .map_err(other)?;
@@ -407,6 +432,113 @@ impl Store for DynamoStore {
             }
         }
         Ok(())
+    }
+}
+
+/// Test support: a store on its own, lazily created table of a DynamoDB Local (`DYNAMODB_ENDPOINT`).
+/// Each instance gets a fresh table, so tests do not see each other's rows. The table is created on the
+/// first call, inside the caller's runtime (the SDK client must not outlive the runtime that built it).
+pub struct TempTableStore {
+    endpoint: String,
+    table: String,
+    inner: tokio::sync::OnceCell<DynamoStore>,
+}
+
+impl TempTableStore {
+    /// `Some` when `DYNAMODB_ENDPOINT` is set (opt-in integration mode).
+    pub fn from_env() -> Option<Self> {
+        let endpoint = std::env::var("DYNAMODB_ENDPOINT")
+            .ok()
+            .filter(|e| !e.is_empty())?;
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        Some(Self {
+            endpoint,
+            table: format!("t{}_{t}_{n}", std::process::id()),
+            inner: tokio::sync::OnceCell::new(),
+        })
+    }
+
+    pub fn table_name(&self) -> &str {
+        &self.table
+    }
+
+    pub async fn store(&self) -> &DynamoStore {
+        self.inner
+            .get_or_init(|| async {
+                // DynamoDB Local accepts any credentials and region
+                std::env::set_var("AWS_ACCESS_KEY_ID", "local");
+                std::env::set_var("AWS_SECRET_ACCESS_KEY", "local");
+                if std::env::var("AWS_REGION").is_err() {
+                    std::env::set_var("AWS_REGION", "us-east-2");
+                }
+                let s = DynamoStore::connect(&self.table, Some(&self.endpoint)).await;
+                s.ensure_table().await.expect("create table");
+                s
+            })
+            .await
+    }
+}
+
+#[async_trait]
+impl Store for TempTableStore {
+    async fn get(&self, pk: &str, sk: &str) -> Result<Option<Row>, StoreError> {
+        self.store().await.get(pk, sk).await
+    }
+    async fn put(&self, row: Row, cond: Cond) -> Result<(), StoreError> {
+        self.store().await.put(row, cond).await
+    }
+    async fn delete(&self, pk: &str, sk: &str) -> Result<(), StoreError> {
+        self.store().await.delete(pk, sk).await
+    }
+    async fn query(&self, pk: &str, prefix: Option<&str>) -> Result<Vec<Row>, StoreError> {
+        self.store().await.query(pk, prefix).await
+    }
+    async fn query_gsi1(
+        &self,
+        pk: &str,
+        descending: bool,
+        limit: usize,
+        cursor: Option<String>,
+    ) -> Result<Page, StoreError> {
+        self.store()
+            .await
+            .query_gsi1(pk, descending, limit, cursor)
+            .await
+    }
+    async fn query_gsi2(&self, pk: &str, prefix: Option<&str>) -> Result<Vec<Row>, StoreError> {
+        self.store().await.query_gsi2(pk, prefix).await
+    }
+    async fn transact(&self, ops: Vec<Op>) -> Result<(), StoreError> {
+        self.store().await.transact(ops).await
+    }
+    async fn delete_many(&self, keys: Vec<(String, String)>) -> Result<(), StoreError> {
+        self.store().await.delete_many(keys).await
+    }
+    async fn scan_all(&self) -> Result<Vec<Row>, StoreError> {
+        let s = self.store().await;
+        let mut out = vec![];
+        let mut start: Option<Item> = None;
+        loop {
+            let page = s
+                .client
+                .scan()
+                .table_name(&s.table)
+                .consistent_read(true)
+                .set_exclusive_start_key(start.take())
+                .send()
+                .await
+                .map_err(other)?;
+            out.extend(page.items().iter().map(row_of));
+            match page.last_evaluated_key() {
+                Some(k) if !k.is_empty() => start = Some(k.clone()),
+                _ => return Ok(out),
+            }
+        }
     }
 }
 
