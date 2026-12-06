@@ -176,6 +176,13 @@ describe("hardening", () => {
     const c = build("dev", { apiReservedConcurrency: 5 }).t;
     c.hasResourceProperties("AWS::Lambda::Function", { FunctionName: "triplan-dev-api", ReservedConcurrentExecutions: 5 });
   });
+  test("reserveConcurrency false: no reservations, research still capped by the SQS source", () => {
+    const c = build("dev", { reserveConcurrency: false }).t;
+    for (const fn of Object.values(c.findResources("AWS::Lambda::Function")) as any[]) {
+      expect(fn.Properties.ReservedConcurrentExecutions).toBeUndefined();
+    }
+    c.hasResourceProperties("AWS::Lambda::EventSourceMapping", { ScalingConfig: { MaximumConcurrency: 2 } });
+  });
   test("pre-sign-up IAM is limited by resource tags", () => {
     t.hasResourceProperties("AWS::IAM::Policy", {
       PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({

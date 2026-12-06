@@ -15,6 +15,8 @@ const Stage = stage === "dev" ? "Dev" : "Prod";
 const requireLambdas = app.node.tryGetContext("requireLambdas") === "true";
 const alarmEmail = process.env.ALARM_EMAIL || undefined;
 const bedrockModelId = process.env.BEDROCK_MODEL_ID || undefined;
+// LAMBDA_RESERVED_CONCURRENCY=off: reserve none (for accounts whose Lambda concurrency limit is still 10).
+const reserveConcurrency = process.env.LAMBDA_RESERVED_CONCURRENCY !== "off";
 const existingProviderArn = process.env.GITHUB_OIDC_PROVIDER_ARN || undefined;
 
 // WAF for CloudFront must be in us-east-1 (own stack). Disable with `-c waf=false` (no per-IP rate limit then).
@@ -34,7 +36,7 @@ function triplan(id: string, stage: "dev" | "prod", account: string) {
     : undefined;
   return new TriplanStack(app, id, {
     stage, env: { account, region }, requireLambdas, alarmEmail, bedrockModelId,
-    apiReservedConcurrency, researchReservedConcurrency,
+    apiReservedConcurrency, researchReservedConcurrency, reserveConcurrency,
     webAclArn: waf?.webAclArn, crossRegionReferences: wafEnabled,
   });
 }

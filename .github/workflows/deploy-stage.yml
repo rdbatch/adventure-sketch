@@ -142,6 +142,7 @@ jobs:
         env:
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
           BEDROCK_MODEL_ID: ${{ vars.BEDROCK_MODEL_ID }}
+          LAMBDA_RESERVED_CONCURRENCY: ${{ vars.LAMBDA_RESERVED_CONCURRENCY }}
         # Also deploys the us-east-1 WAF stack ($STACK + "Waf") that $STACK depends on.
         run: npx cdk deploy "$STACK" -c requireLambdas=true --require-approval never --outputs-file ../outputs.json
 
