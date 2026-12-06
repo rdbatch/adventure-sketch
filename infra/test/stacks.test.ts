@@ -84,7 +84,9 @@ describe("TriplanStack dev", () => {
       .filter((s: any) => JSON.stringify(s.Action).includes("bedrock:"));
     expect(statements).toHaveLength(1);
     expect(JSON.stringify(statements[0].Resource)).not.toBe('"*"');
-    expect(JSON.stringify(statements[0].Resource)).toContain("inference-profile/");
+    expect(JSON.stringify(statements[0].Resource)).toContain("inference-profile/us.anthropic.claude-sonnet-4-6");
+    expect(JSON.stringify(statements[0].Resource)).toContain("foundation-model/anthropic.claude-sonnet-4-6");
+    expect(statements[0].Action).toEqual(["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]);
   });
 
   test("cloudfront: api behavior not cached, SPA fallback only on default", () => {

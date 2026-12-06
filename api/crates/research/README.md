@@ -16,7 +16,7 @@ The local server calls `triplan_research::local::start_from_env(store)`. It spaw
 ### 1. Enable Bedrock model access (once per account, in us-east-2)
 1. AWS console, region **us-east-2**, Amazon Bedrock, **Model access**.
 2. Request access to the Anthropic Claude model you want (and accept its terms).
-3. Find the **inference profile** id (Bedrock, Cross-region inference), for example one that starts with `us.anthropic.claude-`. Set `BEDROCK_MODEL_ID` to that profile id or ARN. A bare foundation-model id does not work for most newer models.
+3. Find the **inference profile** id (Bedrock, Cross-region inference), for example `us.anthropic.claude-sonnet-4-6` (Claude Sonnet 4.6, the default). Set `BEDROCK_MODEL_ID` to that profile id or ARN. A bare foundation-model id does not work for most newer models.
 4. The Lambda role needs `bedrock:InvokeModel` on the profile **and** on the underlying foundation models in every region the profile routes to (see `api-research.md` handoff).
 5. Check with: `aws bedrock-runtime converse --region us-east-2 --model-id <profile> --messages '[{"role":"user","content":[{"text":"hi"}]}]'`.
 

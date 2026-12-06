@@ -48,7 +48,7 @@ export interface TriplanStackProps extends StackProps {
   researchReservedConcurrency?: number;
 }
 
-export const DEFAULT_BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0";
+export const DEFAULT_BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-6";
 
 /** SPA fallback: only for the default (S3) behavior. Paths without a file extension go to index.html. */
 const SPA_FUNCTION = `function handler(event) {

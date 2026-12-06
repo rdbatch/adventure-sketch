@@ -208,7 +208,7 @@ Country data: the backend owns a static table (code, name, currencies, IANA time
 
 - Choice: Amazon Bedrock. It stays inside the AWS accounts, uses IAM (no API keys to store), and bills to the same account.
 - Web grounding: the research Lambda must not answer from model memory. It runs an agent loop with two tools: `search(query)` (Brave Search API, key in Secrets Manager) and `fetch(url)`. The model returns JSON that matches `PaymentInfo`, with `sources[]`. A result with no sources is rejected and retried once, then stored as `failed`.
-- Model: a Claude model on Bedrock, tool use via the Converse API. Model ID is config.
+- Model: Claude Sonnet 4.6 on Bedrock (default profile `us.anthropic.claude-sonnet-4-6`), tool use via the Converse API. Model ID is config (`BEDROCK_MODEL_ID`).
 - Inputs and abuse: `country` must be in the country table and the trip must have a stop in it (`refresh` and stop writes both check). Unknown codes never start a job.
 - `fetch` tool rules (SSRF): http and https only, ports 80 and 443 only. Resolve DNS first and refuse private, loopback, link-local and metadata addresses (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, ::1, fc00::/7, fe80::/10), including after redirects (follow at most 3, re-check each). Also refuse the Lambda runtime API on 127.0.0.1:9001. Response size cap 1 MB, timeout 10 s, text content types only.
 - Poisoning: fetched pages are untrusted and the result is cached for all users. Output is validated against a strict schema: enums for acceptance, length-limited strings (see openapi), unknown fields dropped, at most 10 sources. Web renders all text as plain text, never HTML or markdown.

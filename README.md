@@ -39,7 +39,7 @@ Cognito login, Google OAuth, Bedrock and the Brave key cannot run locally. Local
 
 Useful commands (in `infra/`): `npm test`, `npx cdk synth`. Synth works without Lambda builds (a stub asset is used). Deploys use `-c requireLambdas=true`, which fails if any Lambda zip is missing.
 
-Optional environment variables for synth/deploy: `ALARM_EMAIL` (alarm emails + Bedrock budget), `BEDROCK_MODEL_ID` (inference profile, default `us.anthropic.claude-sonnet-4-5-20250929-v1:0`), `GITHUB_OIDC_PROVIDER_ARN` (reuse an existing provider). Required: `STAGE` (`dev` or `prod`) and `ACCOUNT_ID` (12 digits). The app builds one stage per run.
+Optional environment variables for synth/deploy: `ALARM_EMAIL` (alarm emails + Bedrock budget), `BEDROCK_MODEL_ID` (inference profile, default `us.anthropic.claude-sonnet-4-6`), `GITHUB_OIDC_PROVIDER_ARN` (reuse an existing provider). Required: `STAGE` (`dev` or `prod`) and `ACCOUNT_ID` (12 digits). The app builds one stage per run.
 
 ## Deploy runbook (first deploy to dev, us-east-2)
 
@@ -72,7 +72,7 @@ Google Cloud Console > APIs & Services > Credentials > Create OAuth client ID > 
 Keep the client id and secret for step 6. If the consent screen is in "Testing", add your Google accounts as test users.
 
 ### 5. Bedrock
-In the Bedrock console (us-east-2) > Model access, enable Anthropic Claude Sonnet 4.5. The Lambda calls the cross-region inference profile `us.anthropic.claude-sonnet-4-5-20250929-v1:0` (default). To use another one, set the repository variable `BEDROCK_MODEL_ID` to its profile id (list them with `aws bedrock list-inference-profiles --region us-east-2`). IAM allows only that profile and its foundation model.
+In the Bedrock console (us-east-2) > Model access, enable Anthropic Claude Sonnet 4.6. The Lambda calls the cross-region inference profile `us.anthropic.claude-sonnet-4-6` (default). To use another one, set the repository variable `BEDROCK_MODEL_ID` to its profile id (list them with `aws bedrock list-inference-profiles --region us-east-2`). IAM allows only that profile and its foundation model.
 
 ### 6. First deploy and secrets
 The stack creates two secrets with `REPLACE_ME` values, so the first deploy works but Google login does not yet.
