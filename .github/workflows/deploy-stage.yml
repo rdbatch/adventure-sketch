@@ -1,0 +1,103 @@
+name: Deploy stage
+
+on:
+  workflow_call:
+    inputs:
+      stage:
+        required: true
+        type: string
+      account_id:
+        required: true
+        type: string
+      ref:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-2
+  AWS_DEFAULT_REGION: us-east-2
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # The environment name must match the OIDC trust (repo:rdbatch/triplan:environment:<stage>).
+    # Add required reviewers to "prod" in the repo settings.
+    environment: ${{ inputs.stage }}
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      STAGE: ${{ inputs.stage }}
+      STACK: ${{ inputs.stage == 'prod' && 'TriplanProd' || 'TriplanDev' }}
+      PROD_ACCOUNT_ID: ${{ inputs.stage == 'prod' && inputs.account_id || '' }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          ref: ${{ inputs.ref }}
+
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2.7.5
+        with:
+          workspaces: api
+      - name: Build Lambdas (arm64)
+        working-directory: api
+        run: |
+          pip3 install cargo-lambda
+          cargo lambda build --release --arm64
+      - name: Check every Lambda artifact exists
+        run: |
+          for bin in api research fx-refresh; do
+            test -f "api/target/lambda/$bin/bootstrap" || { echo "missing artifact: $bin"; exit 1; }
+          done
+
+      - uses: actions/setup-node@v4.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            infra/package-lock.json
+            web/package-lock.json
+
+      - uses: aws-actions/configure-aws-credentials@v4.0.2
+        with:
+          role-to-assume: arn:aws:iam::${{ inputs.account_id }}:role/triplan-github-deploy-${{ inputs.stage }}
+          aws-region: us-east-2
+
+      - name: CDK deploy
+        working-directory: infra
+        env:
+          ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
+          BEDROCK_MODEL_ID: ${{ vars.BEDROCK_MODEL_ID }}
+        run: |
+          npm ci
+          npx cdk deploy "$STACK" -c requireLambdas=true --require-approval never --outputs-file ../outputs.json
+
+      - name: Read stack outputs
+        run: |
+          out() { jq -r --arg s "$STACK" --arg k "$1" '.[$s][$k]' outputs.json; }
+          {
+            echo "WEB_BUCKET=$(out WebBucketName)"
+            echo "DISTRIBUTION_ID=$(out DistributionId)"
+            echo "VITE_COGNITO_DOMAIN=$(out CognitoDomain)"
+            echo "VITE_COGNITO_CLIENT_ID=$(out UserPoolClientId)"
+            echo "VITE_COGNITO_REDIRECT_URI=$(out CognitoRedirectUri)"
+            echo "VITE_COGNITO_LOGOUT_URI=$(out CognitoLogoutUri)"
+          } >> "$GITHUB_ENV"
+
+      - name: Build web
+        working-directory: web
+        env:
+          VITE_API_BASE_URL: /api
+          VITE_AUTH_MODE: cognito
+        run: |
+          npm ci
+          npm run build
+
+      - name: Publish web build and invalidate CloudFront
+        run: |
+          aws s3 sync web/dist "s3://$WEB_BUCKET" --delete --exclude index.html --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp web/dist/index.html "s3://$WEB_BUCKET/index.html" --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"

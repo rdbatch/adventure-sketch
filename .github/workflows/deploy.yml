@@ -1,24 +1,42 @@
-# Skeleton. CI/CD worker fills in. Uses OIDC (no static keys).
-name: deploy
+name: Deploy
+
+# Runs after CI succeeds on main. dev deploys automatically.
+# prod needs the repository variable PROD_ACCOUNT_ID and approval on the protected "prod" environment.
 on:
   workflow_run:
-    workflows: [ci]
-    branches: [main]
+    workflows: [CI]
     types: [completed]
+    branches: [main]
   workflow_dispatch:
+
 permissions:
-  id-token: write
   contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
   dev:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-latest
-    environment: dev
-    steps:
-      - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: arn:aws:iam::111111111111:role/triplan-github-deploy
-          aws-region: us-east-2
-      - run: echo "TODO: build + cdk deploy TriplanDev"
-  # prod: add after prod account id is known; environment: prod with required reviewers.
+    uses: ./.github/workflows/deploy-stage.yml
+    with:
+      stage: dev
+      account_id: "111111111111"
+      ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+    permissions:
+      id-token: write
+      contents: read
+
+  prod:
+    needs: dev
+    # Skipped until PROD_ACCOUNT_ID is set (Settings > Secrets and variables > Actions > Variables).
+    if: vars.PROD_ACCOUNT_ID != ''
+    uses: ./.github/workflows/deploy-stage.yml
+    with:
+      stage: prod
+      account_id: ${{ vars.PROD_ACCOUNT_ID }}
+      ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+    permissions:
+      id-token: write
+      contents: read

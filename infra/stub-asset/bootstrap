@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "STUB asset: build the real Lambda with cargo lambda" >&2
+exit 1

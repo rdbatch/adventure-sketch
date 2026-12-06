@@ -1,0 +1,147 @@
+import { App } from "aws-cdk-lib";
+import { Match, Template } from "aws-cdk-lib/assertions";
+import { OidcStack } from "../lib/oidc-stack";
+import { TriplanStack } from "../lib/triplan-stack";
+
+const env = { account: "111111111111", region: "us-east-2" };
+const build = (stage: "dev" | "prod" = "dev", extra = {}) => {
+  const app = new App();
+  const stack = new TriplanStack(app, "T", { stage, env, ...extra });
+  return { stack, t: Template.fromStack(stack) };
+};
+
+describe("TriplanStack dev", () => {
+  const { t } = build();
+
+  test("table: on-demand, TTL, GSI1 and GSI2, retained", () => {
+    t.hasResourceProperties("AWS::DynamoDB::Table", {
+      BillingMode: "PAY_PER_REQUEST",
+      TimeToLiveSpecification: { AttributeName: "ttl", Enabled: true },
+      GlobalSecondaryIndexes: Match.arrayWith([
+        Match.objectLike({ IndexName: "GSI1" }),
+        Match.objectLike({ IndexName: "GSI2" }),
+      ]),
+    });
+    t.hasResource("AWS::DynamoDB::Table", { DeletionPolicy: "Retain" });
+    expect(Object.keys(t.findResources("AWS::DynamoDB::Table"))).toHaveLength(1);
+  });
+
+  test("cognito: social only, no self sign-up, PKCE public client", () => {
+    t.hasResourceProperties("AWS::Cognito::UserPool", {
+      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true },
+      LambdaConfig: Match.objectLike({ PreSignUp: Match.anyValue() }),
+    });
+    t.hasResourceProperties("AWS::Cognito::UserPoolIdentityProvider", { ProviderType: "Google" });
+    t.hasResourceProperties("AWS::Cognito::UserPoolClient", {
+      GenerateSecret: false,
+      SupportedIdentityProviders: ["Google"],
+      AllowedOAuthFlows: ["code"],
+      ExplicitAuthFlows: Match.absent(),
+      CallbackURLs: Match.arrayWith(["http://localhost:5173/auth/callback"]),
+    });
+    t.resourceCountIs("AWS::Cognito::UserPoolDomain", 1);
+  });
+
+  test("api: only health, countries and shared are public", () => {
+    const routes = Object.values(t.findResources("AWS::ApiGatewayV2::Route")).map((r) => r.Properties);
+    const open = routes.filter((r) => r.AuthorizationType === "NONE").map((r) => r.RouteKey).sort();
+    expect(open).toEqual(["GET /health", "GET /meta/countries", "GET /shared/{proxy+}"]);
+    const secured = routes.filter((r) => r.AuthorizationType === "JWT");
+    expect(secured.map((r) => r.RouteKey)).toEqual(["ANY /{proxy+}"]);
+    t.hasResourceProperties("AWS::ApiGatewayV2::Authorizer", {
+      AuthorizerType: "JWT",
+      JwtConfiguration: { Audience: [{ Ref: Match.stringLikeRegexp("WebClient") }], Issuer: Match.anyValue() },
+    });
+    t.hasResourceProperties("AWS::ApiGatewayV2::Stage", {
+      RouteSettings: { "GET /shared/{proxy+}": Match.objectLike({ ThrottlingBurstLimit: 20 }) },
+    });
+  });
+
+  test("lambdas: arm64 provided.al2023 with the contract env vars", () => {
+    const fn = (name: string) => t.findResources("AWS::Lambda::Function", { Properties: { FunctionName: name } });
+    for (const n of ["api", "research", "fx-refresh"]) {
+      const f = Object.values(fn(`triplan-dev-${n}`));
+      expect(f).toHaveLength(1);
+      expect(f[0].Properties).toMatchObject({ Runtime: "provided.al2023", Architectures: ["arm64"], Handler: "bootstrap" });
+    }
+    const envOf = (n: string) =>
+      Object.keys(Object.values(fn(`triplan-dev-${n}`))[0].Properties.Environment.Variables).sort();
+    expect(envOf("api")).toEqual(["FX_BASE_URL", "QUEUE_URL", "STAGE", "TABLE_NAME"]);
+    expect(envOf("research")).toEqual(["BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "SEARCH_SECRET_ARN", "TABLE_NAME"]);
+    expect(envOf("fx-refresh")).toEqual(["FX_BASE_URL", "TABLE_NAME"]);
+  });
+
+  test("queue: DLQ after 3, SQS trigger batch 1, daily FX schedule", () => {
+    t.hasResourceProperties("AWS::SQS::Queue", { RedrivePolicy: Match.objectLike({ maxReceiveCount: 3 }) });
+    t.hasResourceProperties("AWS::Lambda::EventSourceMapping", { BatchSize: 1 });
+    t.hasResourceProperties("AWS::Events::Rule", { ScheduleExpression: Match.stringLikeRegexp("^cron\\(") });
+  });
+
+  test("iam: Bedrock is scoped, not wildcard", () => {
+    const statements = Object.values(t.findResources("AWS::IAM::Policy"))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement)
+      .filter((s: any) => JSON.stringify(s.Action).includes("bedrock:"));
+    expect(statements).toHaveLength(1);
+    expect(JSON.stringify(statements[0].Resource)).not.toBe('"*"');
+    expect(JSON.stringify(statements[0].Resource)).toContain("inference-profile/");
+  });
+
+  test("cloudfront: api behavior not cached, SPA fallback only on default", () => {
+    const dist = Object.values(t.findResources("AWS::CloudFront::Distribution"))[0].Properties.DistributionConfig;
+    expect(dist.CustomErrorResponses).toBeUndefined();
+    expect(dist.DefaultCacheBehavior.FunctionAssociations).toHaveLength(1);
+    const api = dist.CacheBehaviors.find((b: any) => b.PathPattern === "/api/*");
+    expect(api.AllowedMethods).toHaveLength(7);
+    expect(api.FunctionAssociations).toHaveLength(1);
+    t.hasResourceProperties("AWS::CloudFront::ResponseHeadersPolicy", {
+      ResponseHeadersPolicyConfig: {
+        SecurityHeadersConfig: Match.objectLike({ ReferrerPolicy: { Override: true, ReferrerPolicy: "no-referrer" } }),
+      },
+    });
+  });
+
+  test("secrets and outputs exist", () => {
+    t.resourceCountIs("AWS::SecretsManager::Secret", 2);
+    for (const o of ["ApiUrl", "WebUrl", "WebBucketName", "DistributionId", "UserPoolClientId", "CognitoDomain",
+      "CognitoRedirectUri", "CognitoLogoutUri", "GoogleRedirectUri"]) {
+      expect(t.toJSON().Outputs).toHaveProperty(o);
+    }
+  });
+
+  test("no budget without an alarm email, budget with one", () => {
+    t.resourceCountIs("AWS::Budgets::Budget", 0);
+    build("dev", { alarmEmail: "a@example.com" }).t.resourceCountIs("AWS::Budgets::Budget", 1);
+  });
+
+  test("synth works with stub assets, and fails when real ones are required", () => {
+    expect(() => build("dev", { requireLambdas: true })).toThrow(/Lambda artifact missing/);
+  });
+});
+
+describe("TriplanStack prod", () => {
+  const { t } = build("prod", { env: { account: "111111111111", region: "us-east-2" } });
+  test("PITR on, deletion protection, no localhost callback", () => {
+    t.hasResourceProperties("AWS::DynamoDB::Table", {
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
+      DeletionProtectionEnabled: true,
+    });
+    const client = Object.values(t.findResources("AWS::Cognito::UserPoolClient"))[0].Properties;
+    expect(JSON.stringify(client.CallbackURLs)).not.toContain("localhost");
+  });
+});
+
+describe("OidcStack", () => {
+  test("trusts only the repo and environment", () => {
+    const app = new App();
+    const t = Template.fromStack(new OidcStack(app, "O", { stage: "dev", env }));
+    t.hasResourceProperties("AWS::IAM::Role", {
+      AssumeRolePolicyDocument: {
+        Statement: [Match.objectLike({
+          Condition: { StringEquals: Match.objectLike({
+            "token.actions.githubusercontent.com:sub": "repo:rdbatch/triplan:environment:dev",
+          }) },
+        })],
+      },
+    });
+  });
+});

@@ -1,13 +1,444 @@
-import { Stack, StackProps } from "aws-cdk-lib";
+import * as path from "path";
+import {
+  CfnOutput, Duration, RemovalPolicy, SecretValue, Stack, StackProps, Tags,
+} from "aws-cdk-lib";
+import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
+import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
+import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import * as budgets from "aws-cdk-lib/aws-budgets";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
+import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import * as cognito from "aws-cdk-lib/aws-cognito";
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as events from "aws-cdk-lib/aws-events";
+import * as targets from "aws-cdk-lib/aws-events-targets";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as s3 from "aws-cdk-lib/aws-s3";
+import * as secrets from "aws-cdk-lib/aws-secretsmanager";
+import * as sns from "aws-cdk-lib/aws-sns";
+import * as subs from "aws-cdk-lib/aws-sns-subscriptions";
+import * as sqs from "aws-cdk-lib/aws-sqs";
 import { Construct } from "constructs";
+import { lambdaCode, LambdaBin } from "./lambda-assets";
+
+export type Stage = "dev" | "prod";
 
 export interface TriplanStackProps extends StackProps {
-  stage: "dev" | "prod";
+  stage: Stage;
+  /** Fail synth when a Lambda artifact is missing (deploy pipeline). Default false: stub asset. */
+  requireLambdas?: boolean;
+  /** Bedrock inference profile id (or model id) in us-east-2. */
+  bedrockModelId?: string;
+  /** Email for alarm and budget notifications. Optional. */
+  alarmEmail?: string;
+  /** Monthly Bedrock budget in USD. */
+  bedrockBudgetUsd?: number;
+  /** Max research jobs per day (env DAILY_JOB_CAP). */
+  dailyJobCap?: number;
 }
 
-/** Empty skeleton. Infra worker adds table (GSI1-3), Lambdas, API, Cognito (social login only: Google IdP, no password sign-up), hosting. */
+export const DEFAULT_BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0";
+
+/** SPA fallback: only for the default (S3) behavior. Paths without a file extension go to index.html. */
+const SPA_FUNCTION = `function handler(event) {
+  var request = event.request;
+  var uri = request.uri;
+  if (uri.indexOf('.') === -1 || uri.charAt(uri.length - 1) === '/') { request.uri = '/index.html'; }
+  return request;
+}`;
+
+/** Strip the /api prefix before the request reaches API Gateway. */
+const API_STRIP_FUNCTION = `function handler(event) {
+  var request = event.request;
+  request.uri = request.uri.replace(/^\\/api(\\/|$)/, '/');
+  return request;
+}`;
+
 export class TriplanStack extends Stack {
+  public readonly table: dynamodb.Table;
+  public readonly userPool: cognito.UserPool;
+  public readonly userPoolClient: cognito.UserPoolClient;
+  public readonly httpApi: apigwv2.HttpApi;
+  public readonly distribution: cloudfront.Distribution;
+  public readonly stubLambdas: LambdaBin[] = [];
+
   constructor(scope: Construct, id: string, props: TriplanStackProps) {
     super(scope, id, props);
+    const { stage } = props;
+    const isProd = stage === "prod";
+    const requireReal = props.requireLambdas ?? false;
+    const modelId = props.bedrockModelId ?? DEFAULT_BEDROCK_MODEL_ID;
+    Tags.of(this).add("app", "triplan");
+    Tags.of(this).add("stage", stage);
+
+    // ---- DynamoDB: single table (DESIGN 4) ----
+    this.table = new dynamodb.Table(this, "Table", {
+      tableName: `triplan-${stage}`,
+      partitionKey: { name: "PK", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "SK", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: "ttl",
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: isProd },
+      deletionProtection: isProd,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    this.table.addGlobalSecondaryIndex({
+      indexName: "GSI1",
+      partitionKey: { name: "GSI1PK", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "GSI1SK", type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.INCLUDE,
+      nonKeyAttributes: ["tripId", "role", "tripName", "startDate", "endDate", "cities", "private"],
+    });
+    this.table.addGlobalSecondaryIndex({
+      indexName: "GSI2",
+      partitionKey: { name: "GSI2PK", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "GSI2SK", type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.INCLUDE,
+      nonKeyAttributes: ["email", "role", "userId", "status", "tokenHash", "expiresAt", "usedAt", "tripId"],
+    });
+
+    // ---- Secrets (placeholders; a human fills them, see README) ----
+    const googleSecret = new secrets.Secret(this, "GoogleOAuthSecret", {
+      secretName: `triplan/${stage}/google-oauth`,
+      description: "Google OAuth web client. JSON: {\"client_id\":\"...\",\"client_secret\":\"...\"}",
+      secretStringValue: SecretValue.unsafePlainText('{"client_id":"REPLACE_ME","client_secret":"REPLACE_ME"}'),
+    });
+    const braveSecret = new secrets.Secret(this, "BraveSearchSecret", {
+      secretName: `triplan/${stage}/brave-api-key`,
+      description: "Brave Search API key (plain string)",
+      secretStringValue: SecretValue.unsafePlainText("REPLACE_ME"),
+    });
+
+    // ---- Web hosting bucket (named, so the deploy role can be scoped to it) ----
+    const webBucket = new s3.Bucket(this, "WebBucket", {
+      bucketName: `triplan-${stage}-web-${this.account}-${this.region}`,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    // ---- Lambdas ----
+    const code = (bin: LambdaBin) => {
+      const c = lambdaCode(bin, requireReal);
+      if (c.stub) this.stubLambdas.push(bin);
+      return c.code;
+    };
+    const commonFn = {
+      runtime: lambda.Runtime.PROVIDED_AL2023,
+      architecture: lambda.Architecture.ARM_64,
+      handler: "bootstrap",
+      logRetention: logs.RetentionDays.ONE_MONTH,
+      tracing: lambda.Tracing.DISABLED,
+    };
+
+    const dlq = new sqs.Queue(this, "ResearchDlq", { retentionPeriod: Duration.days(14), enforceSSL: true });
+    const researchTimeout = Duration.minutes(5);
+    const queue = new sqs.Queue(this, "ResearchQueue", {
+      visibilityTimeout: Duration.minutes(30),
+      deadLetterQueue: { queue: dlq, maxReceiveCount: 3 },
+      enforceSSL: true,
+    });
+
+    const apiFn = new lambda.Function(this, "ApiFn", {
+      ...commonFn,
+      functionName: `triplan-${stage}-api`,
+      code: code("api"),
+      memorySize: 512,
+      timeout: Duration.seconds(29),
+      environment: {
+        TABLE_NAME: this.table.tableName,
+        QUEUE_URL: queue.queueUrl,
+        FX_BASE_URL: "https://open.er-api.com/v6",
+        STAGE: stage,
+      },
+    });
+    this.table.grantReadWriteData(apiFn);
+    queue.grantSendMessages(apiFn);
+
+    const researchFn = new lambda.Function(this, "ResearchFn", {
+      ...commonFn,
+      functionName: `triplan-${stage}-research`,
+      code: code("research"),
+      memorySize: 1024,
+      timeout: researchTimeout,
+      environment: {
+        TABLE_NAME: this.table.tableName,
+        BEDROCK_MODEL_ID: modelId,
+        SEARCH_SECRET_ARN: braveSecret.secretArn,
+        DAILY_JOB_CAP: String(props.dailyJobCap ?? 50),
+      },
+    });
+    this.table.grantReadWriteData(researchFn);
+    braveSecret.grantRead(researchFn);
+    researchFn.addEventSource(new SqsEventSource(queue, { batchSize: 1 }));
+    // Bedrock: the inference profile plus the underlying foundation model in every region the profile routes to.
+    const bedrockResources = [`arn:${this.partition}:bedrock:${this.region}:${this.account}:inference-profile/${modelId}`];
+    const foundationId = modelId.replace(/^(us|eu|apac|global)\./, "");
+    bedrockResources.push(`arn:${this.partition}:bedrock:*::foundation-model/${foundationId}`);
+    researchFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+        resources: bedrockResources,
+      }),
+    );
+
+    const fxFn = new lambda.Function(this, "FxRefreshFn", {
+      ...commonFn,
+      functionName: `triplan-${stage}-fx-refresh`,
+      code: code("fx-refresh"),
+      memorySize: 256,
+      timeout: Duration.seconds(60),
+      environment: { TABLE_NAME: this.table.tableName, FX_BASE_URL: "https://open.er-api.com/v6" },
+    });
+    this.table.grantReadWriteData(fxFn);
+    new events.Rule(this, "FxDaily", {
+      schedule: events.Schedule.cron({ minute: "15", hour: "3" }),
+      targets: [new targets.LambdaFunction(fxFn, { retryAttempts: 2 })],
+    });
+
+    // ---- Cognito: social login only ----
+    const preSignUp = new lambda.Function(this, "PreSignUpFn", {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      handler: "index.handler",
+      code: lambda.Code.fromAsset(path.join(__dirname, "..", "lambda", "pre-signup")),
+      timeout: Duration.seconds(10),
+      logRetention: logs.RetentionDays.ONE_MONTH,
+    });
+    // Wildcard pool ARN: referencing the pool here would make a cycle (pool -> trigger -> policy -> pool).
+    preSignUp.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["cognito-idp:ListUsers", "cognito-idp:AdminLinkProviderForUser"],
+        resources: [`arn:${this.partition}:cognito-idp:${this.region}:${this.account}:userpool/*`],
+      }),
+    );
+
+    this.userPool = new cognito.UserPool(this, "UserPool", {
+      userPoolName: `triplan-${stage}`,
+      selfSignUpEnabled: false, // no password sign-up; users only arrive via a federated IdP
+      signInAliases: { email: true },
+      autoVerify: { email: true },
+      standardAttributes: { email: { required: true, mutable: true } },
+      accountRecovery: cognito.AccountRecovery.NONE,
+      lambdaTriggers: { preSignUp },
+      removalPolicy: RemovalPolicy.RETAIN,
+      deletionProtection: isProd,
+    });
+    const google = new cognito.UserPoolIdentityProviderGoogle(this, "GoogleIdp", {
+      userPool: this.userPool,
+      clientId: googleSecret.secretValueFromJson("client_id").unsafeUnwrap(),
+      clientSecretValue: googleSecret.secretValueFromJson("client_secret"),
+      scopes: ["openid", "email", "profile"],
+      attributeMapping: {
+        email: cognito.ProviderAttribute.GOOGLE_EMAIL,
+        fullname: cognito.ProviderAttribute.GOOGLE_NAME,
+        custom: { email_verified: cognito.ProviderAttribute.other("email_verified") },
+      },
+    });
+    const domain = this.userPool.addDomain("HostedUi", {
+      cognitoDomain: { domainPrefix: `triplan-${stage}-${this.account}` },
+    });
+
+    // ---- API Gateway HTTP API ----
+    this.httpApi = new apigwv2.HttpApi(this, "HttpApi", {
+      apiName: `triplan-${stage}`,
+      createDefaultStage: true,
+    });
+
+    // ---- CloudFront (needs the API id only, not the routes, so no cycle with the authorizer) ----
+    const apiOrigin = new origins.HttpOrigin(`${this.httpApi.apiId}.execute-api.${this.region}.amazonaws.com`, {
+      protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
+    });
+    const headers = new cloudfront.ResponseHeadersPolicy(this, "SecurityHeaders", {
+      securityHeadersBehavior: {
+        strictTransportSecurity: { accessControlMaxAge: Duration.days(365), includeSubdomains: true, override: true },
+        contentTypeOptions: { override: true },
+        frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
+        referrerPolicy: { referrerPolicy: cloudfront.HeadersReferrerPolicy.NO_REFERRER, override: true },
+        contentSecurityPolicy: {
+          override: true,
+          contentSecurityPolicy: [
+            "default-src 'self'",
+            "script-src 'self'",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: https:",
+            `connect-src 'self' https://*.auth.${this.region}.amazoncognito.com`,
+            "frame-ancestors 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+          ].join("; "),
+        },
+      },
+    });
+    const spaFn = new cloudfront.Function(this, "SpaFallbackFn", {
+      code: cloudfront.FunctionCode.fromInline(SPA_FUNCTION),
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+    });
+    const stripFn = new cloudfront.Function(this, "ApiStripFn", {
+      code: cloudfront.FunctionCode.fromInline(API_STRIP_FUNCTION),
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+    });
+    this.distribution = new cloudfront.Distribution(this, "Cdn", {
+      defaultRootObject: "index.html",
+      minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
+      httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
+      defaultBehavior: {
+        origin: origins.S3BucketOrigin.withOriginAccessControl(webBucket),
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        responseHeadersPolicy: headers,
+        functionAssociations: [{ function: spaFn, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
+      },
+      additionalBehaviors: {
+        "/api/*": {
+          origin: apiOrigin,
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+          allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+          // Forwards every viewer header except Host, including Authorization.
+          originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+          responseHeadersPolicy: headers,
+          functionAssociations: [{ function: stripFn, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
+        },
+      },
+    });
+    const webOrigin = `https://${this.distribution.distributionDomainName}`;
+
+    // ---- Cognito app client (public, PKCE, Google only) ----
+    const callbackUrls = [`${webOrigin}/auth/callback`, `${webOrigin}/`];
+    const logoutUrls = [`${webOrigin}/`];
+    if (!isProd) {
+      callbackUrls.push("http://localhost:5173/auth/callback", "http://localhost:5173/");
+      logoutUrls.push("http://localhost:5173/");
+    }
+    this.userPoolClient = this.userPool.addClient("WebClient", {
+      userPoolClientName: `triplan-${stage}-web`,
+      generateSecret: false,
+      authFlows: {}, // no password or SRP flows
+      supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.GOOGLE],
+      oAuth: {
+        flows: { authorizationCodeGrant: true },
+        scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
+        callbackUrls,
+        logoutUrls,
+      },
+      idTokenValidity: Duration.hours(1),
+      accessTokenValidity: Duration.hours(1),
+      refreshTokenValidity: Duration.days(30),
+      enableTokenRevocation: true,
+      preventUserExistenceErrors: true,
+    });
+    this.userPoolClient.node.addDependency(google);
+
+    // ---- Routes: public ones have no authorizer, everything else needs the ID token ----
+    const authorizer = new HttpJwtAuthorizer(
+      "CognitoJwt",
+      `https://cognito-idp.${this.region}.amazonaws.com/${this.userPool.userPoolId}`,
+      { jwtAudience: [this.userPoolClient.userPoolClientId], authorizerName: "cognito-id-token" },
+    );
+    const integration = new HttpLambdaIntegration("ApiIntegration", apiFn);
+    const publicRoutes: [apigwv2.HttpMethod, string][] = [
+      [apigwv2.HttpMethod.GET, "/health"],
+      [apigwv2.HttpMethod.GET, "/meta/countries"],
+      [apigwv2.HttpMethod.GET, "/shared/{proxy+}"],
+    ];
+    for (const [method, p] of publicRoutes) {
+      this.httpApi.addRoutes({
+        path: p,
+        methods: [method],
+        integration,
+        authorizer: new apigwv2.HttpNoneAuthorizer(),
+      });
+    }
+    this.httpApi.addRoutes({
+      path: "/{proxy+}",
+      methods: [apigwv2.HttpMethod.ANY],
+      integration,
+      authorizer,
+    });
+
+    // Throttle the public share route. Stage-wide defaults are modest too. No access log: share tokens are in the path.
+    const cfnStage = this.httpApi.defaultStage!.node.defaultChild as apigwv2.CfnStage;
+    cfnStage.defaultRouteSettings = { throttlingBurstLimit: 100, throttlingRateLimit: 50 };
+    cfnStage.routeSettings = {
+      "GET /shared/{proxy+}": { ThrottlingBurstLimit: 20, ThrottlingRateLimit: 10 },
+    };
+
+    // ---- Alarms and budget ----
+    const alarmTopic = new sns.Topic(this, "AlarmTopic", { enforceSSL: true });
+    if (props.alarmEmail) alarmTopic.addSubscription(new subs.EmailSubscription(props.alarmEmail));
+    const alarmAction = new cwActions.SnsAction(alarmTopic);
+    const researchRuns = new cloudwatch.Alarm(this, "ResearchRunsAlarm", {
+      alarmDescription: "Research (Bedrock) invocations per day above the job cap: cost guard",
+      metric: researchFn.metricInvocations({ period: Duration.days(1), statistic: "Sum" }),
+      threshold: (props.dailyJobCap ?? 50) * 2,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    researchRuns.addAlarmAction(alarmAction);
+    const dlqAlarm = new cloudwatch.Alarm(this, "ResearchDlqAlarm", {
+      alarmDescription: "Research messages landed in the DLQ",
+      metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5) }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    dlqAlarm.addAlarmAction(alarmAction);
+    const apiErrors = new cloudwatch.Alarm(this, "ApiErrorsAlarm", {
+      alarmDescription: "API Lambda errors",
+      metric: apiFn.metricErrors({ period: Duration.minutes(5) }),
+      threshold: 5,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    apiErrors.addAlarmAction(alarmAction);
+
+    // AWS Budgets needs a subscriber, so the budget exists only when an alarm email is given.
+    if (props.alarmEmail) {
+      new budgets.CfnBudget(this, "BedrockBudget", {
+        budget: {
+          budgetName: `triplan-${stage}-bedrock-monthly`,
+          budgetType: "COST",
+          timeUnit: "MONTHLY",
+          budgetLimit: { amount: props.bedrockBudgetUsd ?? 20, unit: "USD" },
+          costFilters: { Service: ["Amazon Bedrock"] },
+        },
+        notificationsWithSubscribers: [80, 100].map((threshold) => ({
+          notification: {
+            notificationType: "ACTUAL",
+            comparisonOperator: "GREATER_THAN",
+            threshold,
+            thresholdType: "PERCENTAGE",
+          },
+          subscribers: [{ subscriptionType: "EMAIL", address: props.alarmEmail! }],
+        })),
+      });
+    }
+
+    // ---- Outputs (read by deploy.yml, names are a contract) ----
+    const out = (name: string, value: string, description: string) =>
+      new CfnOutput(this, name, { value, description });
+    out("ApiUrl", this.httpApi.apiEndpoint, "Direct API Gateway URL");
+    out("WebUrl", webOrigin, "CloudFront URL of the web app");
+    out("WebBucketName", webBucket.bucketName, "S3 bucket for the web build");
+    out("DistributionId", this.distribution.distributionId, "CloudFront distribution id");
+    out("TableName", this.table.tableName, "DynamoDB table");
+    out("QueueUrl", queue.queueUrl, "Research queue");
+    out("UserPoolId", this.userPool.userPoolId, "Cognito user pool id");
+    out("UserPoolClientId", this.userPoolClient.userPoolClientId, "Cognito app client id (VITE_COGNITO_CLIENT_ID)");
+    out("CognitoDomain", domain.baseUrl(), "Hosted UI base URL (VITE_COGNITO_DOMAIN)");
+    out("CognitoRedirectUri", `${webOrigin}/auth/callback`, "VITE_COGNITO_REDIRECT_URI");
+    out("CognitoLogoutUri", `${webOrigin}/`, "VITE_COGNITO_LOGOUT_URI");
+    out("GoogleSecretArn", googleSecret.secretArn, "Fill with the Google OAuth client (manual step)");
+    out("BraveSecretArn", braveSecret.secretArn, "Fill with the Brave Search key (manual step)");
+    out("GoogleRedirectUri", `${domain.baseUrl()}/oauth2/idpresponse`, "Authorized redirect URI for the Google OAuth client");
+    out("StubLambdas", this.stubLambdas.join(",") || "none", "Lambdas built from the stub asset (must be none when deploying)");
   }
 }

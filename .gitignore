@@ -7,3 +7,4 @@ cdk.out/
 .dynamodb/
 *.log
 .DS_Store
+outputs.json
