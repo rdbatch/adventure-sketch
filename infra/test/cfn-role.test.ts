@@ -24,7 +24,7 @@ const tpl = parse(raw, {
 
 const ACCT = "111111111111";
 const params: Record<string, string> = {
-  Stage: "dev", GitHubRepo: "rdbatch/triplan", WebRegion: "us-east-2", "AWS::AccountId": ACCT, "AWS::Partition": "aws",
+  Stage: "dev", GitHubRepo: "rdbatch/triplan", GitHubRepoImmutable: "rdbatch@543635/triplan@1485981123", WebRegion: "us-east-2", "AWS::AccountId": ACCT, "AWS::Partition": "aws",
 };
 
 /** Resolve the CFN/CDK intrinsics used in policies to plain strings. */

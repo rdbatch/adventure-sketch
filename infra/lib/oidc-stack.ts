@@ -4,6 +4,9 @@ import { Construct } from "constructs";
 import type { Stage } from "./triplan-stack";
 
 export const GITHUB_REPO = "rdbatch/triplan";
+/** Same repo in the immutable-subject form (owner@id/repo@id) that accounts with immutable OIDC subject claims emit.
+ * Read it from `gh api repos/<repo>/actions/oidc/customization/sub` (sub_claim_prefix). Not a secret. */
+export const GITHUB_REPO_IMMUTABLE = "rdbatch@543635/triplan@1485981123";
 
 export interface OidcStackProps extends StackProps {
   stage: Stage;
@@ -35,7 +38,10 @@ export class OidcStack extends Stack {
         StringEquals: {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
           // Only jobs that run in the matching GitHub environment of this repo.
-          "token.actions.githubusercontent.com:sub": `repo:${GITHUB_REPO}:environment:${stage}`,
+          "token.actions.githubusercontent.com:sub": [
+            `repo:${GITHUB_REPO}:environment:${stage}`,
+            `repo:${GITHUB_REPO_IMMUTABLE}:environment:${stage}`,
+          ],
         },
       }),
     });

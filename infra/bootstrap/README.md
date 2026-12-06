@@ -10,6 +10,7 @@ Role: `triplan-github-deploy-<Stage>`. Trust: repo `rdbatch/triplan`, GitHub env
 |---|---|---|
 | `Stage` | none | `dev` or `prod` |
 | `GitHubRepo` | `rdbatch/triplan` | repo allowed to assume the role |
+| `GitHubRepoImmutable` | `rdbatch@543635/triplan@1485981123` | same repo in the immutable-subject form (accounts with immutable OIDC subjects emit this; both forms are trusted) |
 | `OidcProviderArn` | empty | existing GitHub OIDC provider; empty means `arn:aws:iam::<this account>:oidc-provider/token.actions.githubusercontent.com` |
 | `CreateOidcProvider` | `false` | `true` creates the provider (only one per account) |
 | `WebRegion` | `us-east-2` | region of the Triplan stack |

@@ -13,6 +13,13 @@ Parameters:
     Default: rdbatch/triplan
     AllowedPattern: "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
     Description: GitHub owner/repo allowed to assume the role.
+  GitHubRepoImmutable:
+    Type: String
+    Default: rdbatch@543635/triplan@1485981123
+    AllowedPattern: "[A-Za-z0-9_.@-]+/[A-Za-z0-9_.@-]+"
+    Description: >-
+      The same repo in the immutable-subject form (owner@id/repo@id), the sub_claim_prefix from
+      gh api repos/OWNER/REPO/actions/oidc/customization/sub. Both forms are accepted.
   OidcProviderArn:
     Type: String
     Default: ""
@@ -63,7 +70,9 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepo}:environment:${Stage}
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${GitHubRepo}:environment:${Stage}
+                  - !Sub repo:${GitHubRepoImmutable}:environment:${Stage}
       Policies:
         - PolicyName: deploy
           PolicyDocument:

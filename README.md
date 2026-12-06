@@ -115,7 +115,10 @@ Trust policy:
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:rdbatch/triplan:environment:dev"
+          "token.actions.githubusercontent.com:sub": [
+            "repo:rdbatch/triplan:environment:dev",
+            "repo:rdbatch@543635/triplan@1485981123:environment:dev"
+          ]
         }
       },
       "Effect": "Allow",
@@ -193,7 +196,10 @@ Trust policy:
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:rdbatch/triplan:environment:prod"
+          "token.actions.githubusercontent.com:sub": [
+            "repo:rdbatch/triplan:environment:prod",
+            "repo:rdbatch@543635/triplan@1485981123:environment:prod"
+          ]
         }
       },
       "Effect": "Allow",
