@@ -15,7 +15,8 @@ Workflows cannot enforce these. Apply them in the repository settings.
 ## Repository
 - Actions > General > Workflow permissions: read-only by default.
 - Branch protection on `main`: require PR and the CI checks.
-- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional), `PROD_ACCOUNT_ID` = `222222222222` (prod account; `deploy.yml` skips prod while it is empty).
+- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional), 
+- Environment variables: each of the environments `dev` and `prod` has its own variable `ACCOUNT_ID` (that stage's AWS account id; a variable, not a secret). Only the gated deploy job reads it (for prod, after the approval) and fails early while it is unset. No account id is stored in the repo.
 
 ## Pinned actions
 All third-party actions are pinned by commit SHA with the version in a comment. To update, look up the SHA with

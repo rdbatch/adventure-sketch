@@ -1,7 +1,8 @@
 name: Deploy
 
 # Runs after CI succeeds on main. dev deploys automatically.
-# prod needs the repository variable PROD_ACCOUNT_ID and approval on the protected "prod" environment.
+# The account id is the variable ACCOUNT_ID of the GitHub environment `dev` / `prod` (read inside the gated deploy job).
+# prod runs only after approval on the protected "prod" environment.
 on:
   workflow_run:
     workflows: [CI]
@@ -27,7 +28,6 @@ jobs:
     uses: ./.github/workflows/deploy-stage.yml
     with:
       stage: dev
-      account_id: "111111111111"
       ref: ${{ github.event.workflow_run.head_sha || github.sha }}
     permissions:
       id-token: write
@@ -35,12 +35,9 @@ jobs:
 
   prod:
     needs: dev
-    # Skipped until PROD_ACCOUNT_ID is set (Settings > Secrets and variables > Actions > Variables).
-    if: vars.PROD_ACCOUNT_ID != ''
     uses: ./.github/workflows/deploy-stage.yml
     with:
       stage: prod
-      account_id: ${{ vars.PROD_ACCOUNT_ID }}
       ref: ${{ github.event.workflow_run.head_sha || github.sha }}
     permissions:
       id-token: write

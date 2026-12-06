@@ -33,23 +33,23 @@ Cognito login, Google OAuth, Bedrock and the Brave key cannot run locally. Local
 
 | Stack | Account | What |
 |---|---|---|
-| `TriplanDevWaf` | 111111111111 (us-east-1) | WAF web ACL for CloudFront, per-IP rate limits. Skip with `-c waf=false`. |
-| `TriplanDev` | 111111111111 | table, Cognito, API, Lambdas, queue, web hosting, alarms |
-| `TriplanProd` | `PROD_ACCOUNT_ID` (222222222222) | same for prod. Not synthesized unless `PROD_ACCOUNT_ID` is set. |
+| `TriplanDevWaf` | <DEV_ACCOUNT_ID> (us-east-1) | WAF web ACL for CloudFront, per-IP rate limits. Skip with `-c waf=false`. |
+| `TriplanDev` | <DEV_ACCOUNT_ID> | table, Cognito, API, Lambdas, queue, web hosting, alarms |
+| `TriplanProd` | `ACCOUNT_ID` of the `prod` environment | same for prod. One stage per synth/deploy (`STAGE=prod`). |
 
 Useful commands (in `infra/`): `npm test`, `npx cdk synth`. Synth works without Lambda builds (a stub asset is used). Deploys use `-c requireLambdas=true`, which fails if any Lambda zip is missing.
 
-Optional environment variables for synth/deploy: `ALARM_EMAIL` (alarm emails + Bedrock budget), `BEDROCK_MODEL_ID` (inference profile, default `us.anthropic.claude-sonnet-4-5-20250929-v1:0`), `GITHUB_OIDC_PROVIDER_ARN` (reuse an existing provider), `PROD_ACCOUNT_ID`.
+Optional environment variables for synth/deploy: `ALARM_EMAIL` (alarm emails + Bedrock budget), `BEDROCK_MODEL_ID` (inference profile, default `us.anthropic.claude-sonnet-4-5-20250929-v1:0`), `GITHUB_OIDC_PROVIDER_ARN` (reuse an existing provider). Required: `STAGE` (`dev` or `prod`) and `ACCOUNT_ID` (12 digits). The app builds one stage per run.
 
 ## Deploy runbook (first deploy to dev, us-east-2)
 
-Dev account: `111111111111`. Nothing below is run by CI except the last deploy step. Run steps 1 to 3 once, from an admin shell (`aws sts get-caller-identity` must show the dev account).
+Dev account: `<DEV_ACCOUNT_ID>` (no account ids are stored in this repo; `<DEV_ACCOUNT_ID>` and `<PROD_ACCOUNT_ID>` below stand for the `ACCOUNT_ID` of each stage; in a dev-account shell run `export STAGE=dev ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)`, and set the same value as the variable `ACCOUNT_ID` of the GitHub environment `dev`). Nothing below is run by CI except the last deploy step. Run steps 1 to 3 once, from an admin shell (`aws sts get-caller-identity` must show the dev account).
 
 ### 1. Bootstrap CDK in two regions
 ```
 cd infra && npm ci
-npx cdk bootstrap aws://111111111111/us-east-2
-npx cdk bootstrap aws://111111111111/us-east-1   # the WAF stack lives in us-east-1
+npx cdk bootstrap aws://$ACCOUNT_ID/us-east-2
+npx cdk bootstrap aws://$ACCOUNT_ID/us-east-1   # the WAF stack lives in us-east-1
 ```
 
 ### 2. Create the deploy role (CloudFormation, by hand)
@@ -61,13 +61,13 @@ Create environments `dev` and `prod` and apply this checklist (same as [.github/
 - Environment `prod`: required reviewer = the owner; prevent self-review = **off**; deployment branches = `main` only. A prod release needs one approval.
 - Repository > Actions > General > Workflow permissions: read-only by default.
 - Branch protection on `main`: require a PR and the CI checks.
-- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional), `PROD_ACCOUNT_ID` = `222222222222` (when prod goes live).
+- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional), Environment variables (Settings > Environments > `dev` / `prod` > Environment variables): `ACCOUNT_ID`, the account id of that stage (not a secret). Each environment has its own. The deploy job fails early while it is unset.
  Optional repository variables: `ALARM_EMAIL` (alarm emails and a 20 USD Bedrock budget), `BEDROCK_MODEL_ID`. No AWS keys are stored in GitHub: the role ARN is built from the account id in `deploy.yml`.
 
 ### 4. Google OAuth client
 Google Cloud Console > APIs & Services > Credentials > Create OAuth client ID > Web application.
-- Authorized JavaScript origin: `https://triplan-dev-111111111111.auth.us-east-2.amazoncognito.com`
-- Authorized redirect URI: `https://triplan-dev-111111111111.auth.us-east-2.amazoncognito.com/oauth2/idpresponse` (the stack output `GoogleRedirectUri`)
+- Authorized JavaScript origin: `https://triplan-dev-<DEV_ACCOUNT_ID>.auth.us-east-2.amazoncognito.com`
+- Authorized redirect URI: `https://triplan-dev-<DEV_ACCOUNT_ID>.auth.us-east-2.amazoncognito.com/oauth2/idpresponse` (the stack output `GoogleRedirectUri`)
 
 Keep the client id and secret for step 6. If the consent screen is in "Testing", add your Google accounts as test users.
 
@@ -97,14 +97,14 @@ Take the URLs from the `TriplanDev` stack outputs (CloudFormation console, or `a
 6. Check the Lambda log groups for errors and that the alarm emails (if `ALARM_EMAIL` is set) are confirmed.
 
 ### Prod and the prod account id
-1. Set the repository variable `PROD_ACCOUNT_ID` to `222222222222` (the prod account id; Settings > Secrets and variables > Actions > Variables). It plugs into `deploy.yml` (the `prod` job, role ARN) and, as `export PROD_ACCOUNT_ID=222222222222`, into the CDK app (`infra/bin/triplan.ts` creates `TriplanProd`, `TriplanProdWaf`, `TriplanOidcProd` only then).
+1. Set the variable `ACCOUNT_ID` of the GitHub environment `prod` to the prod account id (Settings > Environments > prod > Environment variables). The deploy job reads it (role ARN, `cdk deploy`) after the approval. Locally: `export STAGE=prod ACCOUNT_ID=<PROD_ACCOUNT_ID>`; `infra/bin/triplan.ts` then builds `TriplanProd`, `TriplanProdWaf`, `TriplanOidcProd`.
 2. In the prod account, repeat steps 1, 2, 4 (redirect URI uses the prod Cognito domain `triplan-prod-<account>`), 5 and 6. Secrets are named `triplan/prod/...`.
-3. The `prod` job waits for approval on the `prod` environment. It is skipped while the variable is empty. One approval per release (only the `deploy` job is bound to the environment).
+3. The `prod` job waits for approval on the `prod` environment. It fails early if `ACCOUNT_ID` of that environment is unset. One approval per release (only the `deploy` job is bound to the environment).
 
 ### Deploy role policies (reference)
-These are the roles step 2 creates (the CloudFormation template matches `infra/lib/oidc-stack.ts`, checked by a test). The prod role needs `PROD_ACCOUNT_ID=222222222222` when the stack is deployed. The blocks are generated from `infra/lib/oidc-stack.ts` (existing OIDC provider case, partition `aws`); a jest test (`infra/test/oidc-docs.test.ts`) fails if they drift from the synth output. If the account has no GitHub OIDC provider yet, the stack creates one and the `Federated` value is that provider's ARN.
+These are the roles step 2 creates (the CloudFormation template matches `infra/lib/oidc-stack.ts`, checked by a test). The prod role is built with `STAGE=prod ACCOUNT_ID=<PROD_ACCOUNT_ID>`. The blocks are generated from `infra/lib/oidc-stack.ts` (existing OIDC provider case, partition `aws`); a jest test (`infra/test/oidc-docs.test.ts`) fails if they drift from the synth output. If the account has no GitHub OIDC provider yet, the stack creates one and the `Federated` value is that provider's ARN.
 
-#### `triplan-github-deploy-dev` (111111111111)
+#### `triplan-github-deploy-dev` (<DEV_ACCOUNT_ID>)
 
 Trust policy:
 
@@ -122,7 +122,7 @@ Trust policy:
       },
       "Effect": "Allow",
       "Principal": {
-        "Federated": "arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com"
+        "Federated": "arn:aws:iam::<DEV_ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com"
       }
     }
   ],
@@ -140,16 +140,16 @@ Permissions policy (inline, attached to the role):
       "Action": "sts:AssumeRole",
       "Effect": "Allow",
       "Resource": [
-        "arn:aws:iam::111111111111:role/cdk-hnb659fds-*-111111111111-us-east-2",
-        "arn:aws:iam::111111111111:role/cdk-hnb659fds-*-111111111111-us-east-1"
+        "arn:aws:iam::<DEV_ACCOUNT_ID>:role/cdk-hnb659fds-*-<DEV_ACCOUNT_ID>-us-east-2",
+        "arn:aws:iam::<DEV_ACCOUNT_ID>:role/cdk-hnb659fds-*-<DEV_ACCOUNT_ID>-us-east-1"
       ]
     },
     {
       "Action": "cloudformation:DescribeStacks",
       "Effect": "Allow",
       "Resource": [
-        "arn:aws:cloudformation:us-east-2:111111111111:stack/Triplan*/*",
-        "arn:aws:cloudformation:us-east-1:111111111111:stack/Triplan*/*"
+        "arn:aws:cloudformation:us-east-2:<DEV_ACCOUNT_ID>:stack/Triplan*/*",
+        "arn:aws:cloudformation:us-east-1:<DEV_ACCOUNT_ID>:stack/Triplan*/*"
       ]
     },
     {
@@ -158,7 +158,7 @@ Permissions policy (inline, attached to the role):
         "s3:GetBucketLocation"
       ],
       "Effect": "Allow",
-      "Resource": "arn:aws:s3:::triplan-dev-web-111111111111-us-east-2"
+      "Resource": "arn:aws:s3:::triplan-dev-web-<DEV_ACCOUNT_ID>-us-east-2"
     },
     {
       "Action": [
@@ -167,7 +167,7 @@ Permissions policy (inline, attached to the role):
         "s3:GetObject"
       ],
       "Effect": "Allow",
-      "Resource": "arn:aws:s3:::triplan-dev-web-111111111111-us-east-2/*"
+      "Resource": "arn:aws:s3:::triplan-dev-web-<DEV_ACCOUNT_ID>-us-east-2/*"
     },
     {
       "Action": [
@@ -175,14 +175,14 @@ Permissions policy (inline, attached to the role):
         "cloudfront:GetInvalidation"
       ],
       "Effect": "Allow",
-      "Resource": "arn:aws:cloudfront::111111111111:distribution/*"
+      "Resource": "arn:aws:cloudfront::<DEV_ACCOUNT_ID>:distribution/*"
     }
   ],
   "Version": "2012-10-17"
 }
 ```
 
-#### `triplan-github-deploy-prod` (222222222222)
+#### `triplan-github-deploy-prod` (<PROD_ACCOUNT_ID>)
 
 Trust policy:
 
@@ -200,7 +200,7 @@ Trust policy:
       },
       "Effect": "Allow",
       "Principal": {
-        "Federated": "arn:aws:iam::222222222222:oidc-provider/token.actions.githubusercontent.com"
+        "Federated": "arn:aws:iam::<PROD_ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com"
       }
     }
   ],
@@ -218,16 +218,16 @@ Permissions policy (inline, attached to the role):
       "Action": "sts:AssumeRole",
       "Effect": "Allow",
       "Resource": [
-        "arn:aws:iam::222222222222:role/cdk-hnb659fds-*-222222222222-us-east-2",
-        "arn:aws:iam::222222222222:role/cdk-hnb659fds-*-222222222222-us-east-1"
+        "arn:aws:iam::<PROD_ACCOUNT_ID>:role/cdk-hnb659fds-*-<PROD_ACCOUNT_ID>-us-east-2",
+        "arn:aws:iam::<PROD_ACCOUNT_ID>:role/cdk-hnb659fds-*-<PROD_ACCOUNT_ID>-us-east-1"
       ]
     },
     {
       "Action": "cloudformation:DescribeStacks",
       "Effect": "Allow",
       "Resource": [
-        "arn:aws:cloudformation:us-east-2:222222222222:stack/Triplan*/*",
-        "arn:aws:cloudformation:us-east-1:222222222222:stack/Triplan*/*"
+        "arn:aws:cloudformation:us-east-2:<PROD_ACCOUNT_ID>:stack/Triplan*/*",
+        "arn:aws:cloudformation:us-east-1:<PROD_ACCOUNT_ID>:stack/Triplan*/*"
       ]
     },
     {
@@ -236,7 +236,7 @@ Permissions policy (inline, attached to the role):
         "s3:GetBucketLocation"
       ],
       "Effect": "Allow",
-      "Resource": "arn:aws:s3:::triplan-prod-web-222222222222-us-east-2"
+      "Resource": "arn:aws:s3:::triplan-prod-web-<PROD_ACCOUNT_ID>-us-east-2"
     },
     {
       "Action": [
@@ -245,7 +245,7 @@ Permissions policy (inline, attached to the role):
         "s3:GetObject"
       ],
       "Effect": "Allow",
-      "Resource": "arn:aws:s3:::triplan-prod-web-222222222222-us-east-2/*"
+      "Resource": "arn:aws:s3:::triplan-prod-web-<PROD_ACCOUNT_ID>-us-east-2/*"
     },
     {
       "Action": [
@@ -253,7 +253,7 @@ Permissions policy (inline, attached to the role):
         "cloudfront:GetInvalidation"
       ],
       "Effect": "Allow",
-      "Resource": "arn:aws:cloudfront::222222222222:distribution/*"
+      "Resource": "arn:aws:cloudfront::<PROD_ACCOUNT_ID>:distribution/*"
     }
   ],
   "Version": "2012-10-17"

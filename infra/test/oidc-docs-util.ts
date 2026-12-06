@@ -25,5 +25,7 @@ export function deployRolePolicies(stage: "dev" | "prod") {
   const t = Template.fromStack(stack);
   const role = Object.values(t.findResources("AWS::IAM::Role"))[0] as any;
   const pol = Object.values(t.findResources("AWS::IAM::Policy"))[0] as any;
-  return { trust: plain(role.Properties.AssumeRolePolicyDocument), permissions: plain(pol.Properties.PolicyDocument) };
+  // The README shows placeholders instead of the fake test ids.
+  const ph = (v: any) => JSON.parse(JSON.stringify(plain(v)).split(acct).join(`<${stage.toUpperCase()}_ACCOUNT_ID>`));
+  return { trust: ph(role.Properties.AssumeRolePolicyDocument), permissions: ph(pol.Properties.PolicyDocument) };
 }

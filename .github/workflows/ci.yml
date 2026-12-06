@@ -65,7 +65,9 @@ jobs:
       - run: npm run build
       - run: npm test
       # No Lambda artifacts here: synth uses the stub asset on purpose.
-      - run: npx cdk synth --quiet
+      # Fake account ids: synth needs no credentials.
+      - run: STAGE=dev ACCOUNT_ID=111111111111 npx cdk synth --quiet
+      - run: STAGE=prod ACCOUNT_ID=222222222222 npx cdk synth --quiet
 
   dynamo:
     # DynamoStore against a real DynamoDB Local (see api/README.md, Test).

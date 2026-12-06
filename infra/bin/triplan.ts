@@ -5,7 +5,13 @@ import { WafStack } from "../lib/waf-stack";
 
 const app = new App();
 const region = "us-east-2";
-const DEV_ACCOUNT = "111111111111";
+// One stage and one account per invocation: STAGE (dev|prod) and ACCOUNT_ID (12 digits). In CI both come from the
+// GitHub environment of the same name (vars.ACCOUNT_ID); locally from your shell.
+const stage = process.env.STAGE ?? "";
+if (stage !== "dev" && stage !== "prod") throw new Error("STAGE must be 'dev' or 'prod'");
+const account = process.env.ACCOUNT_ID ?? "";
+if (!/^\d{12}$/.test(account)) throw new Error("ACCOUNT_ID must be set to the 12-digit AWS account id of the stage (env var; in CI the ACCOUNT_ID variable of the GitHub environment)");
+const Stage = stage === "dev" ? "Dev" : "Prod";
 const requireLambdas = app.node.tryGetContext("requireLambdas") === "true";
 const alarmEmail = process.env.ALARM_EMAIL || undefined;
 const bedrockModelId = process.env.BEDROCK_MODEL_ID || undefined;
@@ -33,13 +39,5 @@ function triplan(id: string, stage: "dev" | "prod", account: string) {
   });
 }
 
-triplan("TriplanDev", "dev", DEV_ACCOUNT);
-new OidcStack(app, "TriplanOidcDev", { stage: "dev", env: { account: DEV_ACCOUNT, region }, existingProviderArn });
-
-// Prod exists only once the account id is known. Without PROD_ACCOUNT_ID nothing prod is synthesized or deployable.
-const prodAccount = process.env.PROD_ACCOUNT_ID;
-if (prodAccount) {
-  if (!/^\d{12}$/.test(prodAccount)) throw new Error("PROD_ACCOUNT_ID must be a 12-digit account id");
-  triplan("TriplanProd", "prod", prodAccount);
-  new OidcStack(app, "TriplanOidcProd", { stage: "prod", env: { account: prodAccount, region } });
-}
+triplan(`Triplan${Stage}`, stage, account);
+new OidcStack(app, `TriplanOidc${Stage}`, { stage, env: { account, region }, existingProviderArn });

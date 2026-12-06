@@ -18,7 +18,7 @@ Role: `triplan-github-deploy-<Stage>`. Trust: repo `rdbatch/triplan`, GitHub env
 
 Bootstrap CDK in both regions (the WAF stack is in us-east-1): `npx cdk bootstrap aws://<account>/us-east-2 aws://<account>/us-east-1`.
 
-## Dev (account 111111111111, provider already exists)
+## Dev (account <DEV_ACCOUNT_ID>, provider already exists)
 
 Use credentials for the dev account.
 
@@ -29,10 +29,10 @@ aws cloudformation deploy \
   --template-file infra/bootstrap/github-deploy-role.yaml \
   --capabilities CAPABILITY_NAMED_IAM \
   --parameter-overrides Stage=dev \
-    OidcProviderArn=arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com
+    OidcProviderArn=arn:aws:iam::<DEV_ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com
 ```
 
-## Prod (account 222222222222)
+## Prod (account <PROD_ACCOUNT_ID>)
 
 Use credentials for the prod account. If the account has no GitHub provider yet, add `CreateOidcProvider=true`. If it has one, leave it out.
 
@@ -65,8 +65,9 @@ aws cloudformation describe-stacks --region us-east-2 --stack-name triplan-githu
 
 The workflows do not read a role-ARN secret. `deploy-stage.yml` builds the ARN itself as `arn:aws:iam::<account_id>:role/triplan-github-deploy-<stage>`. So `AWS_DEPLOY_ROLE_ARN` is not needed; the stack name and role name must stay as above.
 
-- Dev: the account id is passed in by `deploy.yml`.
-- Prod: set the repository variable `PROD_ACCOUNT_ID` (Settings > Secrets and variables > Actions > Variables) to `222222222222`. The prod deploy job is skipped while it is empty.
+- Dev: set the variable `ACCOUNT_ID` of the GitHub environment `dev` to the dev account id (Settings > Environments > dev > Environment variables).
+- Prod: set `ACCOUNT_ID` of the environment `prod` the same way. Prod runs only after the environment's approval.
+- The deploy job fails early if `ACCOUNT_ID` is unset. Environment variables are readable only inside a job bound to that environment.
 
 Also create the GitHub environments `dev` and `prod` (see `.github/SETTINGS.md`). The trust policy only accepts jobs that run in the environment named like the stage.
 

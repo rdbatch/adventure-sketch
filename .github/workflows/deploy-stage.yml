@@ -14,9 +14,6 @@ on:
       stage:
         required: true
         type: string
-      account_id:
-        required: true
-        type: string
       ref:
         required: true
         type: string
@@ -104,8 +101,15 @@ jobs:
     env:
       STAGE: ${{ inputs.stage }}
       STACK: ${{ inputs.stage == 'prod' && 'TriplanProd' || 'TriplanDev' }}
-      PROD_ACCOUNT_ID: ${{ inputs.stage == 'prod' && inputs.account_id || '' }}
+      # Environment variable: readable only in this job (for prod, after the approval).
+      ACCOUNT_ID: ${{ vars.ACCOUNT_ID }}
     steps:
+      - name: Require ACCOUNT_ID
+        run: |
+          if ! [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::Variable ACCOUNT_ID of the GitHub environment '$STAGE' is unset or not a 12-digit AWS account id. Set it under Settings > Environments > $STAGE > Environment variables."
+            exit 1
+          fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ inputs.ref }}
@@ -130,7 +134,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502 # v4.0.2
         with:
-          role-to-assume: arn:aws:iam::${{ inputs.account_id }}:role/triplan-github-deploy-${{ inputs.stage }}
+          role-to-assume: arn:aws:iam::${{ vars.ACCOUNT_ID }}:role/triplan-github-deploy-${{ inputs.stage }}
           aws-region: us-east-2
 
       - name: CDK deploy

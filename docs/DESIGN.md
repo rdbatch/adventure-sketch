@@ -256,9 +256,9 @@ Rules:
 ## 12. CI/CD
 
 - `ci.yml`: on pull request and push to main. Runs `make setup`, builds the Lambdas (see 14), then `make test` and `make build`. It also runs `redocly lint docs/openapi.yaml` and the web `npm run gen` diff check.
-- `deploy.yml` (infra owns it): after CI passes on main, deploy `dev` (account 111111111111) automatically. Steps: build Lambdas, `cdk deploy`, read CDK outputs, build web with the `VITE_*` values, sync to S3, invalidate CloudFront. Prod (account TBD) deploys by manual approval through a GitHub `prod` environment.
+- `deploy.yml` (infra owns it): after CI passes on main, deploy `dev` (account from the `ACCOUNT_ID` variable of the GitHub environment `dev`) automatically. Steps: build Lambdas, `cdk deploy`, read CDK outputs, build web with the `VITE_*` values, sync to S3, invalidate CloudFront. Prod deploys only by manual approval through the GitHub `prod` environment, which has its own `ACCOUNT_ID`.
 - AWS access uses GitHub OIDC: an IAM role per account trusts `token.actions.githubusercontent.com` for `repo:rdbatch/triplan` and the matching environment. No long-lived keys.
-- The CDK stack has a `stage` (`dev` or `prod`). Prod account ID comes from `PROD_ACCOUNT_ID` until it is known. All stages deploy to us-east-2 (see 15).
+- The CDK stack has a `stage` (`dev` or `prod`). The app builds one stage per run: env `STAGE` and `ACCOUNT_ID`. All stages deploy to us-east-2 (see 15).
 
 ## 13. Open items
 
@@ -306,7 +306,7 @@ These are the hand-off points between the backend, web and infra workers.
 
 Owner decision: every deployment (dev and prod) runs in **us-east-2**.
 
-- CDK: the stack `env.region` is `us-east-2` for both stages. Account comes from the stage (dev `111111111111`, prod `PROD_ACCOUNT_ID`).
+- CDK: the stack `env.region` is `us-east-2` for both stages. Account comes from env `ACCOUNT_ID` with `STAGE`; in CI it is the `ACCOUNT_ID` variable of the GitHub environment. No account id is stored in the repo.
 - GitHub OIDC: the IAM role in each account is created in us-east-2 context (IAM is global; the role trust and session use region us-east-2). `deploy.yml` sets `aws-region: us-east-2` in `configure-aws-credentials` and `AWS_REGION=us-east-2` / `AWS_DEFAULT_REGION=us-east-2`.
 - Cognito: the user pool, hosted-UI domain and app client live in us-east-2. The domain is `https://<prefix>.auth.us-east-2.amazoncognito.com`, the issuer is `https://cognito-idp.us-east-2.amazonaws.com/<poolId>`. Callback and logout URLs are the CloudFront URL (and `http://localhost:5173` for dev). They feed `VITE_COGNITO_*` (see 14).
 - Lambda, DynamoDB, SQS, API Gateway, Secrets Manager, EventBridge: all us-east-2. The local server uses `AWS_REGION=us-east-2` too.
