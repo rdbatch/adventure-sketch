@@ -1,0 +1,183 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { errorMessage } from "./api/client";
+
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
+  const [data, setData] = useState<T>();
+  const [error, setError] = useState<string>();
+  const [loading, setLoading] = useState(true);
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  const reload = useCallback(async () => {
+    try {
+      setData(await fnRef.current());
+      setError(undefined);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    setLoading(true);
+    void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return { data, error, loading, reload };
+}
+
+export function Banner({ kind = "error", children, action }: { kind?: "error" | "warn" | "info"; children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className={`banner ${kind}`} role={kind === "info" ? "status" : "alert"}>
+      <span>{children}</span>
+      {action}
+    </div>
+  );
+}
+
+export function Loading({ what = "Loading" }: { what?: string }) {
+  return <p role="status" className="muted">{what}…</p>;
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="empty">{children}</p>;
+}
+
+/** Only http(s) links are clickable: a stored `javascript:` URL must never become an href. */
+export function SafeLink({ url, children }: { url?: string; children?: ReactNode }) {
+  if (!url) return null;
+  let ok = false;
+  try {
+    const u = new URL(url);
+    ok = u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    ok = false;
+  }
+  if (!ok) return <span>{children ?? url}</span>;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer nofollow">
+      {children ?? url}
+    </a>
+  );
+}
+
+export function Text({ children }: { children?: string }) {
+  return children ? <p className="text">{children}</p> : null;
+}
+
+export type Option = { value: string; label: string };
+export type FieldSpec = {
+  key: string;
+  label: string;
+  type?: "text" | "date" | "time" | "datetime-local" | "textarea" | "select" | "number" | "url";
+  options?: Option[] | ((values: Record<string, string>) => Option[]);
+  required?: boolean;
+  hint?: string;
+};
+
+/** A small form driven by a field list. Empty fields are returned as "" so callers decide how to clear. */
+export function EntityForm({
+  fields,
+  initial = {},
+  submitLabel = "Save",
+  onSubmit,
+  onCancel,
+}: {
+  fields: FieldSpec[];
+  initial?: object;
+  submitLabel?: string;
+  onSubmit: (values: Record<string, string>) => Promise<unknown> | unknown;
+  onCancel?: () => void;
+}) {
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(fields.map((f) => [f.key, String((initial as Record<string, unknown>)[f.key] ?? "")])),
+  );
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try {
+          await onSubmit(values);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {fields.map((f) => {
+        const id = `f-${f.key}`;
+        const opts = typeof f.options === "function" ? f.options(values) : f.options;
+        const set = (v: string) => setValues((p) => ({ ...p, [f.key]: v }));
+        return (
+          <div className="field" key={f.key}>
+            <label htmlFor={id}>{f.label}</label>
+            {f.type === "textarea" ? (
+              <textarea id={id} value={values[f.key]} rows={3} maxLength={5000} onChange={(e) => set(e.target.value)} />
+            ) : f.type === "select" ? (
+              <select id={id} value={values[f.key]} onChange={(e) => set(e.target.value)}>
+                <option value="">None</option>
+                {(opts ?? []).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id={id}
+                type={f.type ?? "text"}
+                value={values[f.key]}
+                required={f.required}
+                maxLength={f.type === "url" ? 2048 : 200}
+                onChange={(e) => set(e.target.value)}
+              />
+            )}
+            {f.hint && <small className="muted">{f.hint}</small>}
+          </div>
+        );
+      })}
+      <div className="row">
+        <button type="submit" disabled={busy}>
+          {submitLabel}
+        </button>
+        {onCancel && (
+          <button type="button" className="secondary" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** Turns form values into an API body: empty create fields are dropped, empty update fields clear text. */
+export function toBody(values: Record<string, string>, opts: { update?: boolean; keep?: string[] } = {}) {
+  const out: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(values)) {
+    if (v !== "") out[k] = k === "durationMin" ? Number(v) : v;
+    else if (opts.update && !opts.keep?.includes(k)) out[k] = ""; // empty string clears a text field
+  }
+  return out;
+}
+
+export function CopyButton({ text, label = "Copy link" }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="secondary small"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setDone(true);
+          setTimeout(() => setDone(false), 2000);
+        } catch {
+          window.prompt("Copy this link", text);
+        }
+      }}
+    >
+      {done ? "Copied" : label}
+    </button>
+  );
+}

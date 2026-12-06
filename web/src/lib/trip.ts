@@ -1,0 +1,45 @@
+import type { S } from "../api/client";
+
+type StopLike = Pick<S["SharedStop"], "id" | "arrivalDate" | "departureDate" | "rank">;
+
+export function sortStops<T extends StopLike>(stops: T[] = []): T[] {
+  return [...stops].sort(
+    (a, b) => (a.arrivalDate ?? "9999").localeCompare(b.arrivalDate ?? "9999") || (a.rank ?? "").localeCompare(b.rank ?? "") || a.id.localeCompare(b.id),
+  );
+}
+
+/** The city for a date: arrival <= date < departure. On a tie the later stop wins, like the API. */
+export function stopForDate<T extends StopLike>(stops: T[], date: string): T | undefined {
+  const hits = sortStops(stops).filter((s) => s.arrivalDate && s.arrivalDate <= date && (!s.departureDate || date < s.departureDate));
+  return hits[hits.length - 1];
+}
+
+type LodgingLike = Pick<S["SharedLodging"], "checkInDate" | "checkOutDate">;
+export function lodgingForDate<T extends LodgingLike>(lodgings: T[], date: string): T | undefined {
+  return lodgings.find((l) => l.checkInDate && l.checkInDate <= date && (!l.checkOutDate || date < l.checkOutDate));
+}
+
+export const CATEGORIES: { value: NonNullable<S["Item"]["category"]>; label: string }[] = [
+  { value: "place", label: "Places" },
+  { value: "activity", label: "Activities" },
+  { value: "food_drink", label: "Food and drink" },
+  { value: "transit", label: "Transit" },
+  { value: "other", label: "Other" },
+];
+
+export const STATUS_LABEL: Record<string, string> = { idea: "Idea", planned: "Planned", skipped: "Skipped", done: "Done" };
+
+export const MODES = ["flight", "train", "ferry", "bus", "car", "other"] as const;
+
+export const SECTION_LABEL: Record<S["Section"], string> = {
+  summary: "Summary (cities and dates)",
+  lists: "Lists (places, activities, food, transit)",
+  skipped: "Skipped items and reasons",
+  lodging: "Lodging",
+  legs: "Travel legs",
+  days: "Day-by-day plan",
+  destinations: "Money (currency and payment tips)",
+};
+
+export const dayEntryOrder = <T extends { time?: string; rank?: string; id: string }>(a: T, b: T) =>
+  (a.time ?? "99:99").localeCompare(b.time ?? "99:99") || (a.rank ?? "").localeCompare(b.rank ?? "") || a.id.localeCompare(b.id);

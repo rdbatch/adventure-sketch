@@ -1,0 +1,101 @@
+import { useState } from "react";
+import { api } from "../api/api";
+import type { S } from "../api/client";
+import { eachDay } from "../lib/dates";
+import { EntityForm, toBody, type FieldSpec } from "../ui";
+import { useTrip } from "./context";
+import { DayList } from "./views";
+
+export function Plan() {
+  const { trip, canEdit, mutate, todayDate } = useTrip();
+  const [open, setOpen] = useState<{ kind: "entry" | "day" | "edit"; date: string; id?: string }>();
+  const days = trip.days ?? [];
+  const stops = trip.stops ?? [];
+  const from = trip.startDate ?? stops.map((s) => s.arrivalDate).filter(Boolean).sort()[0];
+  const to = trip.endDate ?? stops.map((s) => s.departureDate).filter(Boolean).sort().reverse()[0];
+  const dates = from && to ? eachDay(from, to) : [];
+
+  const entryFields: FieldSpec[] = [
+    { key: "time", label: "Time", type: "time" },
+    { key: "title", label: "What", required: true },
+    { key: "durationMin", label: "Minutes", type: "number" },
+    { key: "itemId", label: "From your lists", type: "select", options: (trip.items ?? []).map((i) => ({ value: i.id, label: i.title })) },
+    { key: "url", label: "Link", type: "url" },
+    { key: "notes", label: "Notes", type: "textarea" },
+  ];
+  const dayFields: FieldSpec[] = [
+    { key: "title", label: "Day title" },
+    { key: "note", label: "Day note", type: "textarea" },
+  ];
+
+  return (
+    <DayList
+      days={days}
+      dates={dates}
+      stops={stops}
+      todayDate={todayDate}
+      dayActions={(date, day) => {
+        if (!canEdit) return null;
+        if (open?.date === date && open.kind === "entry")
+          return (
+            <EntityForm
+              fields={entryFields}
+              submitLabel="Add to plan"
+              onCancel={() => setOpen(undefined)}
+              onSubmit={async (v) => {
+                if (await mutate(() => api.createEntry(trip.id, date, toBody(v) as S["DayEntryInput"]))) setOpen(undefined);
+              }}
+            />
+          );
+        if (open?.date === date && open.kind === "day")
+          return (
+            <EntityForm
+              fields={dayFields}
+              initial={day}
+              onCancel={() => setOpen(undefined)}
+              onSubmit={async (v) => {
+                const full = days.find((d) => d.date === date);
+                if (await mutate(() => api.putDay(trip.id, date, { title: v.title, note: v.note, ...(full ? { version: full.version } : {}) }))) setOpen(undefined);
+              }}
+            />
+          );
+        return (
+          <div className="row">
+            <button className="secondary small" onClick={() => setOpen({ kind: "entry", date })}>
+              Add entry
+            </button>
+            <button className="secondary small" onClick={() => setOpen({ kind: "day", date })}>
+              Day title and note
+            </button>
+          </div>
+        );
+      }}
+      entryActions={(date, e) => {
+        if (!canEdit) return null;
+        const cur = days.find((d) => d.date === date)?.entries?.find((x) => x.id === e.id);
+        if (!cur) return null;
+        if (open?.kind === "edit" && open.id === e.id)
+          return (
+            <EntityForm
+              fields={entryFields}
+              initial={{ ...cur, durationMin: cur.durationMin?.toString() }}
+              onCancel={() => setOpen(undefined)}
+              onSubmit={async (v) => {
+                if (await mutate(() => api.updateEntry(trip.id, date, e.id, { ...toBody(v, { update: true, keep: ["durationMin", "time", "itemId"] }), version: cur.version } as S["DayEntryUpdate"]))) setOpen(undefined);
+              }}
+            />
+          );
+        return (
+          <span className="row">
+            <button className="secondary small" onClick={() => setOpen({ kind: "edit", date, id: e.id })}>
+              Edit
+            </button>
+            <button className="secondary small danger" onClick={() => void mutate(() => api.deleteEntry(trip.id, date, e.id))}>
+              Delete
+            </button>
+          </span>
+        );
+      }}
+    />
+  );
+}

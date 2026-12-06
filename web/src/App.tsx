@@ -1,8 +1,48 @@
+import { Link, Outlet, Route, Routes } from "react-router-dom";
+import { logout, useAuthed } from "./auth/auth";
+import { AuthCallback, InviteAccept, Login, RequireAuth } from "./pages/Auth";
+import { Profile } from "./pages/Profile";
+import { Shared } from "./pages/Shared";
+import { TripPage } from "./pages/TripPage";
+import { CreateTrip, TripList } from "./pages/Trips";
+
+function Layout() {
+  const authed = useAuthed();
+  return (
+    <>
+      <a className="skip" href="#main">Skip to content</a>
+      <header className="top">
+        <Link to="/" className="brand">TriPlan</Link>
+        {authed && (
+          <nav aria-label="Main" className="row">
+            <Link to="/">Trips</Link>
+            <Link to="/profile">Profile</Link>
+            <button className="secondary small" onClick={logout}>Sign out</button>
+          </nav>
+        )}
+      </header>
+      <main id="main">
+        <Outlet />
+      </main>
+    </>
+  );
+}
+
 export default function App() {
   return (
-    <main>
-      <h1>TriPlan</h1>
-      <p>Collaborative trip planning. Coming soon.</p>
-    </main>
+    <Routes>
+      {/* Public: no login, no app chrome. */}
+      <Route path="/s/:token" element={<main id="main"><Shared /></main>} />
+      <Route element={<Layout />}>
+        <Route path="/login" element={<Login />} />
+        <Route path="/auth/callback" element={<AuthCallback />} />
+        <Route path="/invite/:token" element={<RequireAuth><InviteAccept /></RequireAuth>} />
+        <Route path="/" element={<RequireAuth><TripList /></RequireAuth>} />
+        <Route path="/trips/new" element={<RequireAuth><CreateTrip /></RequireAuth>} />
+        <Route path="/trips/:tripId/:tab?" element={<RequireAuth><TripPage /></RequireAuth>} />
+        <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
+        <Route path="*" element={<p className="empty">Page not found. <Link to="/">Go to your trips</Link></p>} />
+      </Route>
+    </Routes>
   );
 }
