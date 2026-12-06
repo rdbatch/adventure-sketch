@@ -1,0 +1,1513 @@
+//! Service-level tests against the in-memory store (no DynamoDB Local needed).
+use serde_json::{json, Map, Value};
+use std::sync::Arc;
+use triplan_domain::ports::*;
+use triplan_domain::store::MemStore;
+use triplan_domain::svc::*;
+use triplan_domain::*;
+
+pub fn obj(v: Value) -> Map<String, Value> {
+    v.as_object().unwrap().clone()
+}
+
+pub fn id(sub: &str, email: &str, verified: bool) -> Identity {
+    Identity {
+        sub: sub.into(),
+        email: Some(email.into()),
+        email_verified: verified,
+        name: Some(sub.to_uppercase()),
+    }
+}
+
+pub struct Env {
+    pub app: App,
+    pub store: Arc<MemStore>,
+    pub clock: Arc<FixedClock>,
+    pub research: Arc<StubResearch>,
+}
+
+pub fn env() -> Env {
+    let store = Arc::new(MemStore::new());
+    let clock = Arc::new(FixedClock::at("2026-03-10T12:00:00Z"));
+    let research = Arc::new(StubResearch::new());
+    let app = App {
+        store: store.clone(),
+        fx: Arc::new(StubFx::new()),
+        research: research.clone(),
+        payments: research.clone(),
+        clock: clock.clone(),
+        web_base_url: Some("https://web.example".into()),
+    };
+    Env {
+        app,
+        store,
+        clock,
+        research,
+    }
+}
+
+async fn login(e: &Env, sub: &str, email: &str) -> Identity {
+    let i = id(sub, email, true);
+    e.app.get_me(&i).await.unwrap();
+    i
+}
+
+async fn trip_with(e: &Env, owner: &str, extra: Value) -> String {
+    let mut b = obj(json!({"name": "Trip"}));
+    b.extend(obj(extra));
+    e.app.create_trip(owner, &b).await.unwrap().id
+}
+
+// ---------------------------------------------------------------------------------------------
+// authz matrix
+
+#[tokio::test]
+async fn authz_matrix() {
+    let e = env();
+    for (u, m) in [
+        ("own", "own@x.com"),
+        ("edt", "edt@x.com"),
+        ("vwr", "vwr@x.com"),
+        ("out", "out@x.com"),
+    ] {
+        login(&e, u, m).await;
+    }
+    let tid = trip_with(&e, "own", json!({"private": true})).await;
+    e.app
+        .add_member(
+            "own",
+            &tid,
+            &obj(json!({"email": "edt@x.com", "role": "editor"})),
+        )
+        .await
+        .unwrap();
+    e.app
+        .add_member(
+            "own",
+            &tid,
+            &obj(json!({"email": "vwr@x.com", "role": "viewer"})),
+        )
+        .await
+        .unwrap();
+    let stop = e
+        .app
+        .create_stop("own", &tid, &obj(json!({"name": "Tokyo"})))
+        .await
+        .unwrap();
+
+    // non-member: 404 for everything, never 403
+    assert_eq!(
+        e.app.get_trip("out", &tid).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    assert_eq!(
+        e.app.list_stops("out", &tid).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    assert_eq!(
+        e.app
+            .create_stop("out", &tid, &obj(json!({"name": "x"})))
+            .await
+            .unwrap_err(),
+        ApiError::NotFound
+    );
+    assert_eq!(
+        e.app.delete_trip("out", &tid).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    assert_eq!(
+        e.app.list_members("out", &tid).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    assert_eq!(
+        e.app.today("out", &tid, None, None).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    assert_eq!(
+        e.app.leave_trip("out", &tid).await.unwrap_err(),
+        ApiError::NotFound
+    );
+
+    // viewer: reads, cannot write
+    assert!(e.app.get_trip("vwr", &tid).await.is_ok());
+    assert_eq!(
+        e.app
+            .create_stop("vwr", &tid, &obj(json!({"name": "x"})))
+            .await
+            .unwrap_err(),
+        ApiError::Forbidden
+    );
+    assert_eq!(
+        e.app
+            .update_stop(
+                "vwr",
+                &tid,
+                &stop.id,
+                &obj(json!({"version": 1, "name": "x"}))
+            )
+            .await
+            .unwrap_err(),
+        ApiError::Forbidden
+    );
+    assert_eq!(
+        e.app
+            .update_trip("vwr", &tid, &obj(json!({"version": 1, "name": "x"})))
+            .await
+            .unwrap_err(),
+        ApiError::Forbidden
+    );
+    assert_eq!(
+        e.app
+            .create_share_link("vwr", &tid, &obj(json!({"sections": ["summary"]})))
+            .await
+            .unwrap_err(),
+        ApiError::Forbidden
+    );
+    assert_eq!(
+        e.app.list_share_links("vwr", &tid).await.unwrap_err(),
+        ApiError::Forbidden
+    );
+
+    // editor: edits and shares, cannot manage people, delete, or flip private
+    assert!(e
+        .app
+        .create_stop("edt", &tid, &obj(json!({"name": "Kyoto"})))
+        .await
+        .is_ok());
+    assert!(e
+        .app
+        .create_share_link("edt", &tid, &obj(json!({"sections": ["summary"]})))
+        .await
+        .is_ok());
+    assert!(e
+        .app
+        .update_trip("edt", &tid, &obj(json!({"version": 1, "name": "Renamed"})))
+        .await
+        .is_ok());
+    assert_eq!(
+        e.app
+            .update_trip("edt", &tid, &obj(json!({"version": 2, "private": false})))
+            .await
+            .unwrap_err(),
+        ApiError::Forbidden
+    );
+    assert_eq!(
+        e.app
+            .add_member(
+                "edt",
+                &tid,
+                &obj(json!({"email": "z@x.com", "role": "viewer"}))
+            )
+            .await
+            .unwrap_err(),
+        ApiError::Forbidden
+    );
+    assert_eq!(
+        e.app
+            .create_invite(
+                "edt",
+                &tid,
+                &obj(json!({"email": "z@x.com", "role": "viewer"}))
+            )
+            .await
+            .unwrap_err(),
+        ApiError::Forbidden
+    );
+    assert_eq!(
+        e.app
+            .update_member("edt", &tid, "vwr", &obj(json!({"role": "editor"})))
+            .await
+            .unwrap_err(),
+        ApiError::Forbidden
+    );
+    assert_eq!(
+        e.app.remove_member("edt", &tid, "vwr").await.unwrap_err(),
+        ApiError::Forbidden
+    );
+    assert_eq!(
+        e.app.delete_trip("edt", &tid).await.unwrap_err(),
+        ApiError::Forbidden
+    );
+
+    // owner: everything; the owner role itself is untouchable and the owner cannot leave
+    assert_eq!(
+        e.app
+            .update_member("own", &tid, "own", &obj(json!({"role": "viewer"})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app
+            .update_member("own", &tid, "vwr", &obj(json!({"role": "owner"})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app
+            .remove_member("own", &tid, "own")
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app.leave_trip("own", &tid).await.unwrap_err().status(),
+        409
+    );
+    assert!(e
+        .app
+        .update_member("own", &tid, "vwr", &obj(json!({"role": "editor"})))
+        .await
+        .is_ok());
+
+    // leaving removes access
+    e.app.leave_trip("vwr", &tid).await.unwrap();
+    assert_eq!(
+        e.app.get_trip("vwr", &tid).await.unwrap_err(),
+        ApiError::NotFound
+    );
+
+    e.app.delete_trip("own", &tid).await.unwrap();
+    assert_eq!(
+        e.app.get_trip("own", &tid).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    assert_eq!(
+        e.store
+            .dump()
+            .iter()
+            .filter(|r| triplan_domain::store::pk(r) == format!("TRIP#{tid}"))
+            .count(),
+        0
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// companions
+
+#[tokio::test]
+async fn companions_are_auto_added_unless_private() {
+    let e = env();
+    let owner = login(&e, "own", "own@x.com").await;
+    login(&e, "pal", "pal@x.com").await;
+    let added = e
+        .app
+        .add_companion("own", &obj(json!({"email": "PAL@x.com"})))
+        .await
+        .unwrap();
+    assert_eq!(added.status, "added");
+    assert_eq!(added.email, "pal@x.com");
+    // unknown account: identical answer shape
+    let ghost = e
+        .app
+        .add_companion("own", &obj(json!({"email": "ghost@x.com"})))
+        .await
+        .unwrap();
+    assert_eq!(ghost.status, "added");
+    // adding twice returns the same id
+    assert_eq!(
+        e.app
+            .add_companion("own", &obj(json!({"email": "pal@x.com"})))
+            .await
+            .unwrap()
+            .id,
+        added.id
+    );
+
+    let tid = trip_with(&e, "own", json!({})).await;
+    let members = e.app.list_members("own", &tid).await.unwrap();
+    assert!(members
+        .iter()
+        .any(|m| m.id == "pal" && m.role == Role::Editor && m.status == "active"));
+    assert!(members.iter().any(|m| m.status == "pending"
+        && m.email.as_deref() == Some("ghost@x.com")
+        && m.id.starts_with("pend_")));
+    assert!(members
+        .iter()
+        .any(|m| m.id == "own" && m.role == Role::Owner));
+    // the companion sees the trip in their list
+    let (list, _) = e.app.list_trips("pal", None, None).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].role, Role::Editor);
+
+    // private trips add nobody
+    let tid2 = trip_with(&e, "own", json!({"private": true})).await;
+    assert_eq!(e.app.list_members("own", &tid2).await.unwrap().len(), 1);
+    assert_eq!(
+        e.app.get_trip("pal", &tid2).await.unwrap_err(),
+        ApiError::NotFound
+    );
+
+    // opt-out: future trips skip the person, the owner's list is unchanged
+    let pal = id("pal", "pal@x.com", true);
+    let by = e.app.list_added_by(&pal).await.unwrap();
+    assert_eq!(by.len(), 1);
+    assert_eq!(by[0].owner_id, "own");
+    e.app.stop_auto_add_by(&pal, "own").await.unwrap();
+    assert_eq!(
+        e.app
+            .stop_auto_add_by(&pal, "someone-else")
+            .await
+            .unwrap_err(),
+        ApiError::NotFound
+    );
+    let tid3 = trip_with(&e, "own", json!({})).await;
+    assert!(!e
+        .app
+        .list_members("own", &tid3)
+        .await
+        .unwrap()
+        .iter()
+        .any(|m| m.id == "pal"));
+    assert_eq!(e.app.list_companions("own").await.unwrap().len(), 2);
+    let _ = owner;
+}
+
+#[tokio::test]
+async fn companion_limit_and_removal() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    for i in 0..25 {
+        e.app
+            .add_companion("own", &obj(json!({"email": format!("c{i}@x.com")})))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        e.app
+            .add_companion("own", &obj(json!({"email": "c99@x.com"})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app
+            .add_companion("own", &obj(json!({"email": "not-an-email"})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    let first = e.app.list_companions("own").await.unwrap().remove(0);
+    e.app.remove_companion("own", &first.id).await.unwrap();
+    assert_eq!(
+        e.app.remove_companion("own", &first.id).await.unwrap_err(),
+        ApiError::NotFound
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// first login resolves pending rows, only for a verified email
+
+#[tokio::test]
+async fn pending_members_resolve_at_first_verified_login() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    e.app
+        .add_companion("own", &obj(json!({"email": "new@x.com"})))
+        .await
+        .unwrap();
+    let tid = trip_with(&e, "own", json!({"name": "T"})).await;
+    let added = e
+        .app
+        .add_member(
+            "own",
+            &tid,
+            &obj(json!({"email": "later@x.com", "role": "viewer"})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(added.status, "pending");
+    assert_eq!(
+        e.app.list_companions("own").await.unwrap()[0].status,
+        "pending"
+    );
+
+    // an unverified email never matches
+    let unverified = id("new", "new@x.com", false);
+    e.app.get_me(&unverified).await.unwrap();
+    assert_eq!(
+        e.app.get_trip("new", &tid).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    assert_eq!(
+        e.app.list_companions("own").await.unwrap()[0].status,
+        "pending"
+    );
+
+    // verified: pending turns real, companion row turns active
+    let verified = id("new", "new@x.com", true);
+    e.app.get_me(&verified).await.unwrap();
+    let t = e.app.get_trip("new", &tid).await.unwrap();
+    assert_eq!(t.trip.role, Role::Editor);
+    assert_eq!(
+        e.app.list_companions("own").await.unwrap()[0].status,
+        "active"
+    );
+    assert!(!e
+        .app
+        .list_members("own", &tid)
+        .await
+        .unwrap()
+        .iter()
+        .any(|m| m.status == "pending" && m.email.as_deref() == Some("new@x.com")));
+
+    // the explicitly added person also resolves, as viewer, on a later GET /me
+    login(&e, "later", "later@x.com").await;
+    assert_eq!(
+        e.app.get_trip("later", &tid).await.unwrap().trip.role,
+        Role::Viewer
+    );
+    // idempotent
+    e.app.get_me(&verified).await.unwrap();
+    assert_eq!(e.app.list_members("own", &tid).await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn invites_are_single_use_and_bound_to_email() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    login(&e, "guest", "guest@x.com").await;
+    login(&e, "other", "other@x.com").await;
+    let tid = trip_with(&e, "own", json!({"private": true})).await;
+    let inv = e
+        .app
+        .create_invite(
+            "own",
+            &tid,
+            &obj(json!({"email": "guest@x.com", "role": "viewer"})),
+        )
+        .await
+        .unwrap();
+    let token = inv.token.clone().unwrap();
+    assert!(e.app.list_invites("own", &tid).await.unwrap()[0]
+        .token
+        .is_none());
+
+    assert_eq!(
+        e.app
+            .accept_invite(&id("other", "other@x.com", true), &token)
+            .await
+            .unwrap_err(),
+        ApiError::Forbidden
+    );
+    assert_eq!(
+        e.app
+            .accept_invite(&id("guest", "guest@x.com", false), &token)
+            .await
+            .unwrap_err(),
+        ApiError::Forbidden
+    );
+    assert_eq!(
+        e.app
+            .accept_invite(&id("guest", "guest@x.com", true), "nope")
+            .await
+            .unwrap_err(),
+        ApiError::NotFound
+    );
+    let m = e
+        .app
+        .accept_invite(&id("guest", "guest@x.com", true), &token)
+        .await
+        .unwrap();
+    assert_eq!(m.role, Role::Viewer);
+    assert_eq!(
+        e.app
+            .accept_invite(&id("guest", "guest@x.com", true), &token)
+            .await
+            .unwrap_err(),
+        ApiError::Gone
+    );
+
+    let inv2 = e
+        .app
+        .create_invite(
+            "own",
+            &tid,
+            &obj(json!({"email": "other@x.com", "role": "editor"})),
+        )
+        .await
+        .unwrap();
+    e.clock.set("2026-03-20T12:00:00Z"); // after the 7-day expiry
+    assert_eq!(
+        e.app
+            .accept_invite(&id("other", "other@x.com", true), &inv2.token.unwrap())
+            .await
+            .unwrap_err(),
+        ApiError::Gone
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// optimistic concurrency
+
+#[tokio::test]
+async fn version_conflicts() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    let tid = trip_with(&e, "own", json!({})).await;
+    let st = e
+        .app
+        .create_stop("own", &tid, &obj(json!({"name": "A", "notes": "n"})))
+        .await
+        .unwrap();
+    assert_eq!(st.version, 1);
+
+    let st2 = e
+        .app
+        .update_stop(
+            "own",
+            &tid,
+            &st.id,
+            &obj(json!({"version": 1, "name": "B"})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (st2.version, st2.name.as_str(), st2.notes.as_deref()),
+        (2, "B", Some("n"))
+    ); // merge keeps omitted fields
+       // stale
+    assert_eq!(
+        e.app
+            .update_stop(
+                "own",
+                &tid,
+                &st.id,
+                &obj(json!({"version": 1, "name": "C"}))
+            )
+            .await
+            .unwrap_err()
+            .status(),
+        409
+    );
+    // missing version
+    assert_eq!(
+        e.app
+            .update_stop("own", &tid, &st.id, &obj(json!({"name": "C"})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    // empty string clears
+    let st3 = e
+        .app
+        .update_stop(
+            "own",
+            &tid,
+            &st.id,
+            &obj(json!({"version": 2, "notes": ""})),
+        )
+        .await
+        .unwrap();
+    assert!(st3.notes.is_none());
+
+    // trip
+    assert_eq!(
+        e.app
+            .update_trip("own", &tid, &obj(json!({"version": 5, "name": "x"})))
+            .await
+            .unwrap_err()
+            .status(),
+        409
+    );
+    let t = e
+        .app
+        .update_trip(
+            "own",
+            &tid,
+            &obj(json!({"version": 1, "name": "Renamed", "startDate": "2026-05-01"})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(t.version, 2);
+    // denormalized member row follows
+    let (list, _) = e.app.list_trips("own", None, None).await.unwrap();
+    assert_eq!(
+        (
+            list[0].name.as_str(),
+            list[0].start_date.as_deref(),
+            list[0].cities.clone()
+        ),
+        ("Renamed", Some("2026-05-01"), vec!["B".to_string()])
+    );
+
+    // day: create without version, then version is required and checked
+    let d = e
+        .app
+        .put_day("own", &tid, "2026-05-02", &obj(json!({"title": "Walk"})))
+        .await
+        .unwrap();
+    assert_eq!(d.version, 1);
+    assert_eq!(
+        e.app
+            .put_day("own", &tid, "2026-05-02", &obj(json!({"title": "Run"})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app
+            .put_day(
+                "own",
+                &tid,
+                "2026-05-02",
+                &obj(json!({"title": "Run", "version": 9}))
+            )
+            .await
+            .unwrap_err()
+            .status(),
+        409
+    );
+    assert_eq!(
+        e.app
+            .put_day(
+                "own",
+                &tid,
+                "2026-05-02",
+                &obj(json!({"title": "Run", "version": 1}))
+            )
+            .await
+            .unwrap()
+            .version,
+        2
+    );
+
+    // entries are separate rows: two editors on one day do not conflict
+    let a = e
+        .app
+        .create_entry("own", &tid, "2026-05-02", &obj(json!({"title": "A"})))
+        .await
+        .unwrap();
+    let b = e
+        .app
+        .create_entry("own", &tid, "2026-05-02", &obj(json!({"title": "B"})))
+        .await
+        .unwrap();
+    assert!(a.rank < b.rank);
+    e.app
+        .update_entry(
+            "own",
+            &tid,
+            "2026-05-02",
+            &a.id,
+            &obj(json!({"version": 1, "title": "A2"})),
+        )
+        .await
+        .unwrap();
+    e.app
+        .update_entry(
+            "own",
+            &tid,
+            "2026-05-02",
+            &b.id,
+            &obj(json!({"version": 1, "title": "B2"})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        e.app
+            .update_entry(
+                "own",
+                &tid,
+                "2026-05-02",
+                &a.id,
+                &obj(json!({"version": 1, "title": "A3"}))
+            )
+            .await
+            .unwrap_err()
+            .status(),
+        409
+    );
+}
+
+#[tokio::test]
+async fn validation_and_cross_trip_references() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    let t1 = trip_with(&e, "own", json!({})).await;
+    let t2 = trip_with(&e, "own", json!({})).await;
+    let s1 = e
+        .app
+        .create_stop("own", &t1, &obj(json!({"name": "A"})))
+        .await
+        .unwrap();
+    let s2 = e
+        .app
+        .create_stop("own", &t2, &obj(json!({"name": "B"})))
+        .await
+        .unwrap();
+    assert_eq!(
+        e.app
+            .create_stop("own", &t1, &obj(json!({"name": "x", "country": "ZZ"})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app
+            .create_stop(
+                "own",
+                &t1,
+                &obj(json!({"name": "x", "arrivalDate": "2026-02-30"}))
+            )
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app
+            .create_stop("own", &t1, &obj(json!({"name": ""})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app
+            .create_stop("own", &t1, &obj(json!({"name": "x".repeat(201)})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    // a stop of another trip is not usable here
+    assert_eq!(
+        e.app
+            .create_lodging("own", &t1, &obj(json!({"name": "H", "stopId": s2.id})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert!(e
+        .app
+        .create_lodging("own", &t1, &obj(json!({"name": "H", "stopId": s1.id})))
+        .await
+        .is_ok());
+    assert_eq!(
+        e.app
+            .create_leg("own", &t1, &obj(json!({"fromStopId": s2.id})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app
+            .create_item("own", &t1, &s2.id, &obj(json!({"title": "x"})))
+            .await
+            .unwrap_err(),
+        ApiError::NotFound
+    );
+    // parent must be an item of the same stop
+    let it = e
+        .app
+        .create_item("own", &t1, &s1.id, &obj(json!({"title": "Fitzroy"})))
+        .await
+        .unwrap();
+    assert_eq!(
+        (it.status, it.category),
+        (ItemStatus::Idea, ItemCategory::Other)
+    );
+    let child = e
+        .app
+        .create_item(
+            "own",
+            &t1,
+            &s1.id,
+            &obj(json!({"title": "lane ways", "parentId": it.id})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        e.app
+            .create_item(
+                "own",
+                &t1,
+                &s1.id,
+                &obj(json!({"title": "x", "parentId": "nope"}))
+            )
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app
+            .create_entry(
+                "own",
+                &t1,
+                "2026-05-02",
+                &obj(json!({"title": "x", "itemId": "nope"}))
+            )
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert!(e
+        .app
+        .create_entry(
+            "own",
+            &t1,
+            "2026-05-02",
+            &obj(json!({"title": "x", "itemId": it.id}))
+        )
+        .await
+        .is_ok());
+    // deleting a parent removes nested children
+    e.app.delete_item("own", &t1, &s1.id, &it.id).await.unwrap();
+    assert!(e
+        .app
+        .list_items("own", &t1, &s1.id, None, None)
+        .await
+        .unwrap()
+        .is_empty());
+    let _ = child;
+    // stop cap
+    for i in 0..49 {
+        e.app
+            .create_stop("own", &t1, &obj(json!({"name": format!("s{i}")})))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        e.app
+            .create_stop("own", &t1, &obj(json!({"name": "over"})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// sharing: a test per section proves hidden data never appears
+
+const SECTIONS: [&str; 6] = ["summary", "lists", "skipped", "lodging", "legs", "days"];
+
+/// marker text that exists only in the data of one section
+fn marker(section: &str) -> &'static str {
+    match section {
+        "summary" => "MK_STOPNOTE",
+        "lists" => "MK_LISTITEM",
+        "skipped" => "MK_SKIPPEDITEM",
+        "lodging" => "MK_LODGING",
+        "legs" => "MK_CARRIER",
+        "days" => "MK_DAYTITLE",
+        _ => unreachable!(),
+    }
+}
+
+async fn shareable(e: &Env) -> String {
+    login(e, "own", "own@secret.example").await;
+    let tid = trip_with(
+        e,
+        "own",
+        json!({"name": "Shared trip", "startDate": "2026-03-09", "endDate": "2026-03-20"}),
+    )
+    .await;
+    let st = e.app.create_stop("own", &tid, &obj(json!({"name": "Tokyo", "country": "JP", "timezone": "Asia/Tokyo", "arrivalDate": "2026-03-09", "departureDate": "2026-03-20", "notes": "MK_STOPNOTE", "region": "MK_REGION"}))).await.unwrap();
+    let a = e.app.create_item("own", &tid, &st.id, &obj(json!({"title": "MK_LISTITEM", "status": "planned", "skipReason": "MK_STALEREASON"}))).await.unwrap();
+    e.app.create_item("own", &tid, &st.id, &obj(json!({"title": "MK_SKIPPEDITEM", "status": "skipped", "skipReason": "MK_SKIPREASON", "parentId": a.id}))).await.unwrap();
+    e.app.create_lodging("own", &tid, &obj(json!({"name": "MK_LODGING", "stopId": st.id, "checkInDate": "2026-03-09", "checkOutDate": "2026-03-20", "confirmation": "MK_CONFIRM"}))).await.unwrap();
+    let leg = e.app.create_leg("own", &tid, &obj(json!({"mode": "flight", "carrier": "MK_CARRIER", "confirmation": "MK_LEGCONFIRM", "departAt": "2026-03-10T08:00", "arriveAt": "2026-03-10T14:00"}))).await.unwrap();
+    e.app
+        .put_day(
+            "own",
+            &tid,
+            "2026-03-10",
+            &obj(json!({"title": "MK_DAYTITLE"})),
+        )
+        .await
+        .unwrap();
+    e.app
+        .create_entry(
+            "own",
+            &tid,
+            "2026-03-10",
+            &obj(json!({"title": "walk", "itemId": a.id, "legId": leg.id})),
+        )
+        .await
+        .unwrap();
+    tid
+}
+
+/// Never present in any shared response, whatever the sections.
+const NEVER: [&str; 11] = [
+    "MK_CONFIRM",
+    "MK_LEGCONFIRM",
+    "MK_STALEREASON",
+    "secret.example",
+    "ownerId",
+    "userId",
+    "\"version\"",
+    "\"email\"",
+    "createdAt",
+    "\"own\"",
+    "MK_REGION_NEVER",
+];
+
+#[tokio::test]
+async fn shared_view_per_section_never_leaks() {
+    let e = env();
+    let tid = shareable(&e).await;
+    for section in SECTIONS {
+        let link = e
+            .app
+            .create_share_link("own", &tid, &obj(json!({"sections": [section]})))
+            .await
+            .unwrap();
+        let shared = e.app.shared_trip(&link.token).await.unwrap();
+        let text = serde_json::to_string(&shared).unwrap();
+        for n in NEVER {
+            assert!(!text.contains(n), "[{section}] leaked {n}: {text}");
+        }
+        for other in SECTIONS.iter().filter(|o| **o != section) {
+            // the notes marker is part of the stop and the day marker of the day; check by data owner
+            let m = marker(other);
+            let visible_via_label = false;
+            assert!(
+                !text.contains(m) || visible_via_label,
+                "[{section}] shows data of {other} ({m}): {text}"
+            );
+        }
+        assert!(
+            text.contains(marker(section)),
+            "[{section}] missing own data: {text}"
+        );
+        // the sections list is echoed, the name always shows
+        assert!(text.contains("Shared trip"));
+        // keys of hidden sections are absent, not empty
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let has = |k: &str| v.get(k).is_some();
+        assert_eq!(has("lodgings"), section == "lodging", "[{section}]");
+        assert_eq!(has("legs"), section == "legs", "[{section}]");
+        assert_eq!(has("days"), section == "days", "[{section}]");
+        assert_eq!(
+            has("items"),
+            section == "lists" || section == "skipped",
+            "[{section}]"
+        );
+        assert_eq!(has("startDate"), section == "summary", "[{section}]");
+    }
+}
+
+#[tokio::test]
+async fn shared_lists_hide_skipped_and_skipped_hides_lists() {
+    let e = env();
+    let tid = shareable(&e).await;
+    let lists = e
+        .app
+        .create_share_link("own", &tid, &obj(json!({"sections": ["lists"]})))
+        .await
+        .unwrap();
+    let t = e.app.shared_trip(&lists.token).await.unwrap();
+    let items = t.items.unwrap();
+    assert_eq!(items.len(), 1);
+    assert!(items[0].skip_reason.is_none() && items[0].status != ItemStatus::Skipped);
+    // stops show only label fields for lists
+    let stop = &t.stops.unwrap()[0];
+    assert!(stop.notes.is_none() && stop.region.is_none() && stop.timezone.is_none());
+
+    let skipped = e
+        .app
+        .create_share_link("own", &tid, &obj(json!({"sections": ["skipped"]})))
+        .await
+        .unwrap();
+    let t = e.app.shared_trip(&skipped.token).await.unwrap();
+    let items = t.items.unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].skip_reason.as_deref(), Some("MK_SKIPREASON"));
+    assert!(items[0].parent_id.is_none(), "parent is a hidden item");
+
+    // both: parent link survives
+    let both = e
+        .app
+        .create_share_link("own", &tid, &obj(json!({"sections": ["lists", "skipped"]})))
+        .await
+        .unwrap();
+    let items = e.app.shared_trip(&both.token).await.unwrap().items.unwrap();
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().any(|i| i.parent_id.is_some()));
+}
+
+#[tokio::test]
+async fn shared_day_links_are_filtered_by_section() {
+    let e = env();
+    let tid = shareable(&e).await;
+    let days = e
+        .app
+        .create_share_link("own", &tid, &obj(json!({"sections": ["days"]})))
+        .await
+        .unwrap();
+    let d = &e.app.shared_trip(&days.token).await.unwrap().days.unwrap()[0];
+    assert!(d.entries[0].item_id.is_none() && d.entries[0].leg_id.is_none());
+    let full = e
+        .app
+        .create_share_link(
+            "own",
+            &tid,
+            &obj(json!({"sections": ["days", "lists", "legs"]})),
+        )
+        .await
+        .unwrap();
+    let d = &e.app.shared_trip(&full.token).await.unwrap().days.unwrap()[0];
+    assert!(d.entries[0].item_id.is_some() && d.entries[0].leg_id.is_some());
+}
+
+#[tokio::test]
+async fn shared_endpoints_404_for_hidden_sections_and_bad_tokens() {
+    let e = env();
+    let tid = shareable(&e).await;
+    let summary = e
+        .app
+        .create_share_link("own", &tid, &obj(json!({"sections": ["summary"]})))
+        .await
+        .unwrap();
+    assert_eq!(
+        e.app
+            .shared_today(&summary.token, None, None)
+            .await
+            .unwrap_err(),
+        ApiError::NotFound
+    );
+    assert_eq!(
+        e.app.shared_destinations(&summary.token).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    assert_eq!(
+        e.app.shared_trip("short").await.unwrap_err(),
+        ApiError::NotFound
+    );
+    assert_eq!(
+        e.app.shared_trip(&"a".repeat(43)).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    assert!(summary.url.unwrap().starts_with("https://web.example/s/"));
+
+    // revoked and expired
+    let l = e
+        .app
+        .create_share_link(
+            "own",
+            &tid,
+            &obj(json!({"sections": ["summary"], "expiresAt": "2026-03-11T00:00:00Z"})),
+        )
+        .await
+        .unwrap();
+    assert!(e.app.shared_trip(&l.token).await.is_ok());
+    e.clock.set("2026-03-12T00:00:00Z");
+    assert_eq!(
+        e.app.shared_trip(&l.token).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    e.app
+        .revoke_share_link("own", &tid, &summary.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        e.app.shared_trip(&summary.token).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    // cap
+    for _ in 0..19 {
+        e.app
+            .create_share_link("own", &tid, &obj(json!({"sections": ["summary"]})))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        e.app
+            .create_share_link("own", &tid, &obj(json!({"sections": ["summary"]})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app
+            .create_share_link("own", &tid, &obj(json!({"sections": []})))
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+}
+
+#[tokio::test]
+async fn shared_today_filters_every_field_by_section() {
+    let e = env();
+    let tid = shareable(&e).await;
+    login(&e, "own2", "o2@x.com").await;
+    e.app
+        .update_me(
+            &id("own", "own@secret.example", true),
+            &obj(json!({"homeCountry": "US"})),
+        )
+        .await
+        .unwrap();
+    for section in ["summary", "lodging", "legs", "destinations"] {
+        let link = e
+            .app
+            .create_share_link("own", &tid, &obj(json!({"sections": ["days", section]})))
+            .await
+            .unwrap();
+        let v = serde_json::to_value(
+            e.app
+                .shared_today(&link.token, Some("2026-03-10"), None)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(v.get("day").is_some(), "day always present");
+        assert_eq!(
+            v.get("stop").is_some(),
+            section == "summary",
+            "[{section}] stop"
+        );
+        assert_eq!(
+            v.get("lodging").is_some(),
+            section == "lodging",
+            "[{section}] lodging"
+        );
+        assert_eq!(
+            v.get("legs").is_some(),
+            section == "legs",
+            "[{section}] legs"
+        );
+        assert_eq!(
+            v.get("destination").is_some(),
+            section == "destinations",
+            "[{section}] destination"
+        );
+        assert_eq!(
+            v.get("dayNumber").is_some(),
+            section == "summary",
+            "[{section}] dayNumber"
+        );
+        let text = v.to_string();
+        for n in [
+            "MK_CONFIRM",
+            "MK_LEGCONFIRM",
+            "secret.example",
+            "\"version\"",
+        ] {
+            assert!(!text.contains(n), "[{section}] leaked {n}");
+        }
+    }
+    // destinations use the owner's home currency
+    let link = e
+        .app
+        .create_share_link("own", &tid, &obj(json!({"sections": ["destinations"]})))
+        .await
+        .unwrap();
+    let d = e.app.shared_destinations(&link.token).await.unwrap();
+    assert_eq!(d.items[0].country, "JP");
+    assert_eq!(d.items[0].fx.as_ref().unwrap().quote, "USD");
+    assert!(d.items[0].advisory_url.is_some());
+}
+
+// ---------------------------------------------------------------------------------------------
+// today and destinations
+
+fn utc(s: &str) -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::parse_from_rfc3339(s)
+        .unwrap()
+        .with_timezone(&chrono::Utc)
+}
+
+fn stop(name: &str, tz: &str, a: &str, d: &str) -> Stop {
+    Stop {
+        id: name.into(),
+        version: 1,
+        name: name.into(),
+        timezone: Some(tz.into()),
+        arrival_date: Some(a.into()),
+        departure_date: Some(d.into()),
+        rank: Some(name.to_lowercase()),
+        ..Default::default()
+    }
+}
+
+fn nd(s: &str) -> Option<chrono::NaiveDate> {
+    s.parse().ok()
+}
+
+#[test]
+fn today_picks_the_stop_by_local_date() {
+    let stops = vec![
+        stop("Tokyo", "Asia/Tokyo", "2026-03-10", "2026-03-14"),
+        stop("Paris", "Europe/Paris", "2026-03-14", "2026-03-20"),
+    ];
+    // 20:00 UTC on 03-10 is already 03-11 in Tokyo
+    let c = compute_today(utc("2026-03-10T20:00:00Z"), None, None, &stops, None, None);
+    assert_eq!(
+        (
+            c.date.to_string(),
+            c.stop.unwrap().name,
+            c.state,
+            c.day_number
+        ),
+        ("2026-03-11".into(), "Tokyo".into(), "during", Some(2))
+    );
+    // travel day: both stops hold 03-14, the later one wins
+    let c = compute_today(utc("2026-03-14T09:00:00Z"), None, None, &stops, None, None);
+    assert_eq!(c.stop.unwrap().name, "Paris");
+    // before the trip: no stop holds the date, UTC date, state before
+    let c = compute_today(utc("2026-03-01T09:00:00Z"), None, None, &stops, None, None);
+    assert!(c.stop.is_none());
+    assert_eq!(
+        (c.date.to_string(), c.state, c.day_number),
+        ("2026-03-01".into(), "before", None)
+    );
+    // after
+    let c = compute_today(utc("2026-04-01T09:00:00Z"), None, None, &stops, None, None);
+    assert_eq!((c.state, c.stop.is_none()), ("after", true));
+    // the last day counts for the last stop
+    let c = compute_today(utc("2026-03-20T09:00:00Z"), None, None, &stops, None, None);
+    assert_eq!((c.stop.unwrap().name, c.state), ("Paris".into(), "during"));
+}
+
+#[test]
+fn today_tz_and_date_overrides() {
+    let stops = vec![
+        stop("Tokyo", "Asia/Tokyo", "2026-03-10", "2026-03-11"),
+        stop("Honolulu", "Pacific/Honolulu", "2026-03-11", "2026-03-12"),
+    ];
+    let now = utc("2026-03-10T20:00:00Z"); // 03-11 05:00 in Tokyo, 03-10 10:00 in Honolulu
+                                           // Tokyo is on 03-11 (its departure day, held by no other stop); Honolulu is still on 03-10
+    assert_eq!(
+        compute_today(now, None, None, &stops, None, None)
+            .stop
+            .unwrap()
+            .name,
+        "Tokyo"
+    );
+    let c = compute_today(
+        now,
+        None,
+        "Pacific/Honolulu".parse().ok(),
+        &stops,
+        None,
+        None,
+    );
+    assert_eq!(c.date.to_string(), "2026-03-10");
+    assert_eq!(c.stop.unwrap().name, "Tokyo");
+    // an explicit date wins over the clock
+    let c = compute_today(now, nd("2026-03-11"), None, &stops, None, None);
+    assert_eq!(
+        (c.date.to_string(), c.stop.unwrap().name),
+        ("2026-03-11".into(), "Honolulu".into())
+    );
+    // trip dates decide the state when set
+    let c = compute_today(
+        now,
+        nd("2026-03-11"),
+        None,
+        &stops,
+        nd("2026-03-12"),
+        nd("2026-03-15"),
+    );
+    assert_eq!(c.state, "before");
+}
+
+#[tokio::test]
+async fn member_today_and_destinations() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    let tid = trip_with(
+        &e,
+        "own",
+        json!({"startDate": "2026-03-09", "endDate": "2026-03-20"}),
+    )
+    .await;
+    e.app.create_stop("own", &tid, &obj(json!({"name": "Tokyo", "country": "JP", "timezone": "Asia/Tokyo", "arrivalDate": "2026-03-09", "departureDate": "2026-03-20"}))).await.unwrap();
+    e.app
+        .create_stop(
+            "own",
+            &tid,
+            &obj(json!({"name": "Chicago", "country": "US"})),
+        )
+        .await
+        .unwrap();
+    e.app
+        .create_lodging(
+            "own",
+            &tid,
+            &obj(json!({"name": "Inn", "checkInDate": "2026-03-09", "checkOutDate": "2026-03-12"})),
+        )
+        .await
+        .unwrap();
+    e.app
+        .create_leg(
+            "own",
+            &tid,
+            &obj(json!({"departAt": "2026-03-10T08:00", "carrier": "JL"})),
+        )
+        .await
+        .unwrap();
+    e.app
+        .create_leg("own", &tid, &obj(json!({"departAt": "2026-03-15T08:00"})))
+        .await
+        .unwrap();
+
+    // no home country: the flag, no items, no destination in today
+    let d = e.app.list_destinations("own", &tid).await.unwrap();
+    assert!(d.needs_home_country && d.items.is_empty());
+    assert!(e
+        .app
+        .today("own", &tid, None, None)
+        .await
+        .unwrap()
+        .destination
+        .is_none());
+
+    e.app
+        .update_me(
+            &id("own", "own@x.com", true),
+            &obj(json!({"homeCountry": "US"})),
+        )
+        .await
+        .unwrap();
+    let d = e.app.list_destinations("own", &tid).await.unwrap();
+    assert!(!d.needs_home_country);
+    assert_eq!(d.home_currency.as_deref(), Some("USD"));
+    assert_eq!(d.items.len(), 1, "the home country is not a destination");
+    let jp = &d.items[0];
+    assert_eq!(
+        (
+            jp.country.as_str(),
+            jp.currency.as_str(),
+            jp.country_name.as_deref()
+        ),
+        ("JP", "JPY", Some("Japan"))
+    );
+    assert!(jp.fx.as_ref().unwrap().rate > 0.0);
+    assert_eq!(jp.payments.as_ref().unwrap().status, "ready"); // stub research answered at once
+    assert!(jp.advisory_url.is_some());
+
+    let t = e.app.today("own", &tid, None, None).await.unwrap();
+    assert_eq!(
+        (t.date.as_str(), t.state.as_str(), t.day_number),
+        ("2026-03-10", "during", Some(2))
+    );
+    assert_eq!(t.stop.unwrap().name, "Tokyo");
+    assert_eq!(t.lodging.unwrap().name, "Inn");
+    assert_eq!(t.legs.unwrap().len(), 1);
+    assert_eq!(t.destination.unwrap().country, "JP");
+    // unusable date and tz are ignored
+    assert_eq!(
+        e.app
+            .today("own", &tid, Some("bad"), Some("Mars/Base"))
+            .await
+            .unwrap()
+            .date,
+        "2026-03-10"
+    );
+
+    // refresh: editor+, the country must be on the trip, once a day
+    assert_eq!(
+        e.app
+            .refresh_research("own", &tid, "FR")
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    assert_eq!(
+        e.app
+            .refresh_research("own", &tid, "JP")
+            .await
+            .unwrap()
+            .status,
+        "pending"
+    );
+    assert_eq!(
+        e.app
+            .refresh_research("own", &tid, "JP")
+            .await
+            .unwrap_err()
+            .status(),
+        429
+    );
+    let _ = &e.research;
+}
+
+#[tokio::test]
+async fn trip_create_kicks_off_research_for_foreign_countries() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    e.app
+        .update_me(
+            &id("own", "own@x.com", true),
+            &obj(json!({"homeCountry": "US"})),
+        )
+        .await
+        .unwrap();
+    assert!(e.research.get("JP", chrono::Utc::now()).await.is_none());
+    trip_with(
+        &e,
+        "own",
+        json!({"stops": [{"name": "Tokyo", "country": "JP"}, {"name": "NYC", "country": "US"}]}),
+    )
+    .await;
+    assert!(e.research.get("JP", chrono::Utc::now()).await.is_some());
+    assert!(e.research.get("US", chrono::Utc::now()).await.is_none());
+}
+
+// ---------------------------------------------------------------------------------------------
+// account deletion
+
+#[tokio::test]
+async fn delete_me_removes_owned_trips_and_memberships() {
+    let e = env();
+    let own = login(&e, "own", "own@x.com").await;
+    let pal = login(&e, "pal", "pal@x.com").await;
+    e.app
+        .add_companion("own", &obj(json!({"email": "pal@x.com"})))
+        .await
+        .unwrap();
+    let mine = trip_with(&e, "own", json!({})).await;
+    let theirs = trip_with(&e, "pal", json!({})).await;
+    e.app
+        .add_member(
+            "pal",
+            &theirs,
+            &obj(json!({"email": "own@x.com", "role": "viewer"})),
+        )
+        .await
+        .unwrap();
+    e.app.delete_me(&own).await.unwrap();
+    assert_eq!(
+        e.app.get_trip("pal", &mine).await.unwrap_err(),
+        ApiError::NotFound
+    );
+    assert!(e.app.get_trip("pal", &theirs).await.is_ok());
+    assert!(!e
+        .app
+        .list_members("pal", &theirs)
+        .await
+        .unwrap()
+        .iter()
+        .any(|m| m.id == "own"));
+    assert!(e.app.get_user("own").await.unwrap().is_none());
+    assert!(e
+        .store
+        .dump()
+        .iter()
+        .all(|r| !format!("{r:?}").contains("\"own\"")
+            || triplan_domain::store::pk(r).starts_with("TRIP#")));
+    assert!(e.app.user_id_by_email("own@x.com").await.unwrap().is_none());
+    let _ = pal;
+}

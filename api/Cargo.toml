@@ -16,3 +16,14 @@ lambda_http = "0.13"
 tower = "0.5"
 triplan-domain = { path = "crates/domain" }
 triplan-lambda = { path = "crates/lambda" }
+async-trait = "0.1"
+thiserror = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+chrono-tz = "0.10"
+ulid = "1"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+hex = "0.4"
+aws-config = { version = "1", features = ["behavior-version-latest"] }
+aws-sdk-dynamodb = "1"

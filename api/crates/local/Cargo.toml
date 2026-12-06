@@ -3,7 +3,23 @@ name = "triplan-local"
 version.workspace = true
 edition.workspace = true
 
+[lib]
+name = "triplan_local"
+
+[[bin]]
+name = "triplan-local"
+path = "src/main.rs"
+
 [dependencies]
 triplan-lambda.workspace = true
+triplan-domain.workspace = true
 axum.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }
+jsonschema = "0.30"
+serde_yaml = "0.9"
+serde_json.workspace = true
+http-body-util = "0.1"
 tokio.workspace = true
