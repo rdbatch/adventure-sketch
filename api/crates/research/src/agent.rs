@@ -22,7 +22,7 @@ pub struct AgentConfig {
     /// Characters of fetched page text handed to the model over one job.
     pub max_page_chars: usize,
     pub max_turns: usize,
-    /// Output tokens allowed in one model call.
+    /// Output tokens allowed in one model call. Reasoning tokens count against it; Ergo-1.0 docs say keep it >= 8192.
     pub per_call_tokens: i32,
 }
 
@@ -30,11 +30,11 @@ impl Default for AgentConfig {
     fn default() -> Self {
         Self {
             max_tool_calls: 8,
-            max_output_tokens: 12_000,
+            max_output_tokens: 40_000,
             max_input_tokens: 150_000,
             max_page_chars: 60_000,
             max_turns: 14,
-            per_call_tokens: 3_000,
+            per_call_tokens: 8_192,
         }
     }
 }

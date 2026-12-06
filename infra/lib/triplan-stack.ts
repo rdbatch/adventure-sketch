@@ -48,7 +48,7 @@ export interface TriplanStackProps extends StackProps {
   researchReservedConcurrency?: number;
 }
 
-export const DEFAULT_BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-6";
+export const DEFAULT_BEDROCK_MODEL_ID = "us.amazon.ergo-1.0";
 
 /** SPA fallback: only for the default (S3) behavior. Paths without a file extension go to index.html. */
 const SPA_FUNCTION = `function handler(event) {
@@ -186,8 +186,10 @@ export class TriplanStack extends Stack {
     braveSecret.grantRead(researchFn);
     researchFn.addEventSource(new SqsEventSource(queue, { batchSize: 1 }));
     // Bedrock: the inference profile plus the underlying foundation model in every region the profile routes to.
-    const bedrockResources = [`arn:${this.partition}:bedrock:${this.region}:${this.account}:inference-profile/${modelId}`];
-    const foundationId = modelId.replace(/^(us|eu|apac|global)\./, "");
+    // A full ARN override is used as is; the foundation id comes from its last path segment.
+    const profileRef = modelId.startsWith("arn:") ? modelId : `arn:${this.partition}:bedrock:${this.region}:${this.account}:inference-profile/${modelId}`;
+    const bedrockResources = [profileRef];
+    const foundationId = modelId.split("/").pop()!.replace(/^(us|eu|apac|global)\./, "");
     bedrockResources.push(`arn:${this.partition}:bedrock:*::foundation-model/${foundationId}`);
     researchFn.addToRolePolicy(
       new iam.PolicyStatement({

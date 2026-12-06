@@ -84,9 +84,15 @@ describe("TriplanStack dev", () => {
       .filter((s: any) => JSON.stringify(s.Action).includes("bedrock:"));
     expect(statements).toHaveLength(1);
     expect(JSON.stringify(statements[0].Resource)).not.toBe('"*"');
-    expect(JSON.stringify(statements[0].Resource)).toContain("inference-profile/us.anthropic.claude-sonnet-4-6");
-    expect(JSON.stringify(statements[0].Resource)).toContain("foundation-model/anthropic.claude-sonnet-4-6");
+    expect(JSON.stringify(statements[0].Resource)).toContain("inference-profile/us.amazon.ergo-1.0");
+    expect(JSON.stringify(statements[0].Resource)).toContain("foundation-model/amazon.ergo-1.0");
     expect(statements[0].Action).toEqual(["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]);
+  });
+
+  test("iam: foundation id is the profile id without the geo prefix", () => {
+    const strip = (id: string) => id.split("/").pop()!.replace(/^(us|eu|apac|global)\./, "");
+    expect(strip("us.amazon.ergo-1.0")).toBe("amazon.ergo-1.0");
+    expect(strip("global.amazon.ergo-1.0")).toBe("amazon.ergo-1.0");
   });
 
   test("cloudfront: api behavior not cached, SPA fallback only on default", () => {

@@ -146,6 +146,22 @@ fn to_block(bl: &Block) -> Result<b::ContentBlock, ResearchError> {
     })
 }
 
+/// Keeps text and toolUse blocks. Reasoning blocks (Amazon Ergo-1.0 is a reasoning model) and anything else are dropped.
+fn from_blocks(blocks: &[b::ContentBlock]) -> Vec<Block> {
+    blocks
+        .iter()
+        .filter_map(|c| match c {
+            b::ContentBlock::Text(t) => Some(Block::Text(t.clone())),
+            b::ContentBlock::ToolUse(u) => Some(Block::ToolUse {
+                id: u.tool_use_id().into(),
+                name: u.name().into(),
+                input: from_doc(u.input()),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
 #[async_trait::async_trait]
 impl Llm for BedrockLlm {
     async fn converse(
@@ -195,26 +211,15 @@ impl Llm for BedrockLlm {
             .inference_config(
                 b::InferenceConfiguration::builder()
                     .max_tokens(max_tokens)
-                    .temperature(0.2)
                     .build(),
             )
             .send()
             .await
             .map_err(|e| err(aws_smithy_types::error::display::DisplayErrorContext(e)))?;
-        let mut content = Vec::new();
-        if let Some(b::ConverseOutput::Message(m)) = out.output() {
-            for c in m.content() {
-                match c {
-                    b::ContentBlock::Text(t) => content.push(Block::Text(t.clone())),
-                    b::ContentBlock::ToolUse(u) => content.push(Block::ToolUse {
-                        id: u.tool_use_id().into(),
-                        name: u.name().into(),
-                        input: from_doc(u.input()),
-                    }),
-                    _ => {}
-                }
-            }
-        }
+        let content = match out.output() {
+            Some(b::ConverseOutput::Message(m)) => from_blocks(m.content()),
+            _ => Vec::new(),
+        };
         let stop = match out.stop_reason() {
             b::StopReason::ToolUse => Stop::ToolUse,
             b::StopReason::EndTurn => Stop::EndTurn,
@@ -239,6 +244,43 @@ impl Llm for BedrockLlm {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reasoning_blocks_are_skipped() {
+        let reasoning = b::ContentBlock::ReasoningContent(b::ReasoningContentBlock::ReasoningText(
+            b::ReasoningTextBlock::builder()
+                .text("thinking about payments")
+                .build()
+                .unwrap(),
+        ));
+        let redacted = b::ContentBlock::ReasoningContent(
+            b::ReasoningContentBlock::RedactedContent(aws_smithy_types::Blob::new(b"x".to_vec())),
+        );
+        let tool = b::ContentBlock::ToolUse(
+            b::ToolUseBlock::builder()
+                .tool_use_id("t1")
+                .name("search")
+                .input(to_doc(&serde_json::json!({"query": "cash in Japan"})))
+                .build()
+                .unwrap(),
+        );
+        let got = from_blocks(&[
+            reasoning,
+            b::ContentBlock::Text("hello".into()),
+            redacted,
+            tool,
+        ]);
+        assert_eq!(
+            got,
+            vec![
+                Block::Text("hello".into()),
+                Block::ToolUse {
+                    id: "t1".into(),
+                    name: "search".into(),
+                    input: serde_json::json!({"query": "cash in Japan"}),
+                },
+            ]
+        );
+    }
     #[test]
     fn document_roundtrip() {
         let v = serde_json::json!({"a":[1,-2,1.5,"x",null,true],"b":{"c":"d"}});
