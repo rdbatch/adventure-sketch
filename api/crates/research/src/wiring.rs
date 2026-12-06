@@ -1,7 +1,7 @@
 //! Build the real researcher from environment. Shared by the `research` Lambda and local `bedrock` mode.
 use crate::agent::{AgentConfig, AgentResearcher};
 use crate::llm::BedrockLlm;
-use crate::search::{parse_key, BraveSearcher};
+use crate::search::AgentCoreSearcher;
 use crate::service::StubResearcher;
 use crate::ssrf::SafeFetcher;
 use crate::{PaymentData, ResearchError, Researcher};
@@ -46,24 +46,23 @@ pub async fn build_researcher(mode: Mode, conf: &aws_config::SdkConfig) -> Arc<d
     let Ok(model) = std::env::var("BEDROCK_MODEL_ID") else {
         return Arc::new(Unconfigured("BEDROCK_MODEL_ID is not set".into()));
     };
-    let Ok(arn) = std::env::var("SEARCH_SECRET_ARN") else {
-        return Arc::new(Unconfigured("SEARCH_SECRET_ARN is not set".into()));
+    let Ok(url) = std::env::var("AGENTCORE_GATEWAY_URL") else {
+        return Arc::new(Unconfigured("AGENTCORE_GATEWAY_URL is not set".into()));
     };
-    let secret = aws_sdk_secretsmanager::Client::new(conf)
-        .get_secret_value()
-        .secret_id(&arn)
-        .send()
-        .await;
-    let key = match secret {
-        Ok(o) => o.secret_string().and_then(parse_key),
-        Err(e) => return Arc::new(Unconfigured(format!("search secret unreadable: {e}"))),
+    // The gateway's MCP endpoint is `<gateway url>/mcp`; accept either form.
+    let url = if url.trim_end_matches('/').ends_with("/mcp") {
+        url
+    } else {
+        format!("{}/mcp", url.trim_end_matches('/'))
     };
-    let Some(key) = key else {
-        return Arc::new(Unconfigured(
-            "search secret is empty or has no apiKey".into(),
-        ));
+    let Some(creds) = conf.credentials_provider() else {
+        return Arc::new(Unconfigured("no AWS credentials provider".into()));
     };
-    let searcher = match BraveSearcher::new(key) {
+    let region = std::env::var("AGENTCORE_REGION")
+        .ok()
+        .or_else(|| conf.region().map(|r| r.to_string()))
+        .unwrap_or_else(|| "us-east-2".into());
+    let searcher = match AgentCoreSearcher::new(url, region, creds) {
         Ok(s) => s,
         Err(e) => return Arc::new(Unconfigured(e.to_string())),
     };

@@ -3,7 +3,7 @@
 //! Layout (every outside system is behind a trait so tests run offline):
 //! - [`validate`]: strict schema for model output (enums, length caps, unknown fields dropped).
 //! - [`ssrf`]: URL/IP blocklist, DNS-pinned `fetch` tool with redirect re-checks and size/time caps.
-//! - [`search`]: Brave Search client (`Searcher`).
+//! - [`search`]: AgentCore Web Search MCP client (`Searcher`).
 //! - [`llm`]: tool-use conversation types, `Llm` trait, Bedrock Converse implementation.
 //! - [`agent`]: the bounded agent loop, prompt hardening, one retry.
 //! - [`store`]: `PaymentStore` (DynamoDB + in-memory), lock via `lockUntil`, daily job cap.

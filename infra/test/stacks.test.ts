@@ -68,7 +68,7 @@ describe("TriplanStack dev", () => {
     const envOf = (n: string) =>
       Object.keys(Object.values(fn(`triplan-dev-${n}`))[0].Properties.Environment.Variables).sort();
     expect(envOf("api")).toEqual(["FX_BASE_URL", "QUEUE_URL", "STAGE", "TABLE_NAME", "WEB_BASE_URL"]);
-    expect(envOf("research")).toEqual(["BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "SEARCH_SECRET_ARN", "TABLE_NAME"]);
+    expect(envOf("research")).toEqual(["AGENTCORE_GATEWAY_URL", "AGENTCORE_REGION", "BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "TABLE_NAME"]);
     expect(envOf("fx-refresh")).toEqual(["FX_BASE_URL", "TABLE_NAME"]);
   });
 
@@ -95,6 +95,22 @@ describe("TriplanStack dev", () => {
     expect(strip("global.amazon.ergo-1.0")).toBe("amazon.ergo-1.0");
   });
 
+  test("web search: IAM gateway with the web-search connector, research may only invoke that gateway", () => {
+    t.hasResourceProperties("AWS::BedrockAgentCore::Gateway", { AuthorizerType: "AWS_IAM", ProtocolType: "MCP" });
+    t.hasResourceProperties("AWS::BedrockAgentCore::GatewayTarget", {
+      TargetConfiguration: { Mcp: { Connector: Match.objectLike({ Source: { ConnectorId: "web-search" } }) } },
+      CredentialProviderConfigurations: [{ CredentialProviderType: "GATEWAY_IAM_ROLE" }],
+    });
+    const json = JSON.stringify(t.toJSON());
+    expect(json).toContain("bedrock-agentcore:InvokeWebSearch");
+    expect(json).toContain("aws:tool/web-search.v1");
+    const invoke = Object.values(t.findResources("AWS::IAM::Policy"))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement)
+      .filter((s: any) => JSON.stringify(s.Action) === '"bedrock-agentcore:InvokeGateway"');
+    expect(invoke).toHaveLength(1);
+    expect(invoke[0].Resource).toEqual({ "Fn::GetAtt": ["SearchGateway", "GatewayArn"] });
+  });
+
   test("cloudfront: api behavior not cached, SPA fallback only on default", () => {
     const dist = Object.values(t.findResources("AWS::CloudFront::Distribution"))[0].Properties.DistributionConfig;
     expect(dist.CustomErrorResponses).toBeUndefined();
@@ -117,7 +133,7 @@ describe("TriplanStack dev", () => {
   });
 
   test("secrets and outputs exist", () => {
-    t.resourceCountIs("AWS::SecretsManager::Secret", 2);
+    t.resourceCountIs("AWS::SecretsManager::Secret", 1);
     for (const o of ["ApiUrl", "WebUrl", "WebBucketName", "DistributionId", "UserPoolClientId", "CognitoDomain",
       "CognitoRedirectUri", "CognitoLogoutUri", "GoogleRedirectUri"]) {
       expect(t.toJSON().Outputs).toHaveProperty(o);

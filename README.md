@@ -25,7 +25,7 @@ make lint
 make down    # stop DynamoDB Local
 ```
 
-Cognito login, Google OAuth, Bedrock and the Brave key cannot run locally. Local research uses `RESEARCH_MODE=stub`.
+Cognito login, Google OAuth, Bedrock and AgentCore web search cannot run locally. Local research uses `RESEARCH_MODE=stub`.
 
 ## Infrastructure
 
@@ -75,16 +75,14 @@ Keep the client id and secret for step 6. If the consent screen is in "Testing",
 In the Bedrock console (us-east-2) > Model access, enable Amazon Ergo-1.0 (if access is not already on). The Lambda calls the US cross-region inference profile `us.amazon.ergo-1.0` (default; it routes to us-east-2, no In-Region option). Ergo is an Amazon model billed under Amazon Bedrock, so the Bedrock budget alarm covers it and AWS credits apply. Cost at 1.10 USD in / 3.30 USD out per 1M tokens: about 0.30 USD at the per-job caps (150k in, 40k out), usually far less. To use another profile, set the repository variable `BEDROCK_MODEL_ID` to its id or full ARN (list them with `aws bedrock list-inference-profiles --region us-east-2`). IAM allows only that profile and its foundation model.
 
 ### 6. First deploy and secrets
-The stack creates two secrets with `REPLACE_ME` values, so the first deploy works but Google login does not yet.
+The stack creates one secret with `REPLACE_ME` values, so the first deploy works but Google login does not yet.
 1. Run the deploy: GitHub > Actions > Deploy > Run workflow on `main` (or merge to `main`). It deploys `TriplanDevWaf` (us-east-1), then `TriplanDev`, builds the web app and publishes it.
 2. Put the real values in the secrets:
    ```
    aws secretsmanager put-secret-value --region us-east-2 --secret-id triplan/dev/google-oauth \
      --secret-string '{"client_id":"<id>","client_secret":"<secret>"}'
-   aws secretsmanager put-secret-value --region us-east-2 --secret-id triplan/dev/brave-api-key \
-     --secret-string '<Brave Search API key>'
    ```
-   The Brave key comes from [brave.com/search/api](https://brave.com/search/api/) (a Search plan key). The research Lambda reads it at run time, so no redeploy.
+   Web search needs no key. The stack creates an AgentCore Gateway with the managed Web Search connector, and the research Lambda calls it with its IAM role (SigV4). Queries cost $7 per 1,000 after the monthly free queries (see `api/crates/research/README.md`).
 3. Run the Deploy workflow again. Cognito reads the Google secret only while CloudFormation deploys, so Google login works after this second run.
 
 ### 7. Smoke test

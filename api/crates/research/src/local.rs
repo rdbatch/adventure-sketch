@@ -41,7 +41,7 @@ pub fn start(
     ResearchRequester::new(store, Arc::new(LocalQueue(tx)))
 }
 
-/// `RESEARCH_MODE=stub` (default) or `bedrock` (uses real AWS credentials, `BEDROCK_MODEL_ID`, `SEARCH_SECRET_ARN`).
+/// `RESEARCH_MODE=stub` (default) or `bedrock` (uses real AWS credentials, `BEDROCK_MODEL_ID`, `AGENTCORE_GATEWAY_URL`).
 pub async fn start_from_env(store: Arc<dyn PaymentStore>) -> ResearchRequester {
     let mode = mode_from_env(Mode::Stub);
     let conf = if mode == Mode::Bedrock {

@@ -1,5 +1,5 @@
 //! SQS-triggered Lambda. Batch size 1, message body `{"country":"AU"}`.
-//! Env: TABLE_NAME, BEDROCK_MODEL_ID, SEARCH_SECRET_ARN, DAILY_JOB_CAP (default 20), RESEARCH_MODE (default bedrock).
+//! Env: TABLE_NAME, BEDROCK_MODEL_ID, AGENTCORE_GATEWAY_URL, DAILY_JOB_CAP (default 20), RESEARCH_MODE (default bedrock).
 use aws_lambda_events::event::sqs::SqsEvent;
 use lambda_runtime::{service_fn, Error, LambdaEvent};
 use std::sync::Arc;

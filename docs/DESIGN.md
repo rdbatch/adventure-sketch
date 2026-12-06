@@ -207,12 +207,12 @@ Country data: the backend owns a static table (code, name, currencies, IANA time
 ## 8. AI research
 
 - Choice: Amazon Bedrock. It stays inside the AWS accounts, uses IAM (no API keys to store), and bills to the same account.
-- Web grounding: the research Lambda must not answer from model memory. It runs an agent loop with two tools: `search(query)` (Brave Search API, key in Secrets Manager) and `fetch(url)`. The model returns JSON that matches `PaymentInfo`, with `sources[]`. A result with no sources is rejected and retried once, then stored as `failed`.
+- Web grounding: the research Lambda must not answer from model memory. It runs an agent loop with two tools: `search(query)` (Amazon Bedrock AgentCore Web Search, an AWS-managed connector on an AgentCore Gateway in the same region, called with the Lambda role over SigV4; queries stay in AWS, $7 per 1,000) and `fetch(url)`. The model returns JSON that matches `PaymentInfo`, with `sources[]`. A result with no sources is rejected and retried once, then stored as `failed`.
 - Model: Amazon Ergo-1.0 on Bedrock (default profile `us.amazon.ergo-1.0`, a reasoning model, 1.10 USD in / 3.30 USD out per 1M tokens, billed under Amazon Bedrock so the Bedrock budget alarm and AWS credits apply), tool use via the Converse API. Model ID is config (`BEDROCK_MODEL_ID`).
 - Inputs and abuse: `country` must be in the country table and the trip must have a stop in it (`refresh` and stop writes both check). Unknown codes never start a job.
 - `fetch` tool rules (SSRF): http and https only, ports 80 and 443 only. Resolve DNS first and refuse private, loopback, link-local and metadata addresses (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, ::1, fc00::/7, fe80::/10), including after redirects (follow at most 3, re-check each). Also refuse the Lambda runtime API on 127.0.0.1:9001. Response size cap 1 MB, timeout 10 s, text content types only.
 - Poisoning: fetched pages are untrusted and the result is cached for all users. Output is validated against a strict schema: enums for acceptance, length-limited strings (see openapi), unknown fields dropped, at most 10 sources. Web renders all text as plain text, never HTML or markdown.
-- Cost control: one job per country per 90 days, `refresh` limited to 1 per 24h per country (a conditional put of a marker row, written only after the research lock was taken; a refused refresh restores the row), per job at most 8 search/fetch calls, 60k characters of page text, 150k input tokens and 40k output tokens (reasoning counts as output; 8192 per call) (both attempts of a job share one budget), a per-account daily job cap in code (default 20, one slot per job, not per retry), and a CloudWatch/Budgets alarm. The Lambda fails soft (status `failed`) when the search key or Bedrock access is missing.
+- Cost control: one job per country per 90 days, `refresh` limited to 1 per 24h per country (a conditional put of a marker row, written only after the research lock was taken; a refused refresh restores the row), per job at most 8 search/fetch calls, 60k characters of page text, 150k input tokens and 40k output tokens (reasoning counts as output; 8192 per call) (both attempts of a job share one budget), a per-account daily job cap in code (default 20, one slot per job, not per retry), and a CloudWatch/Budgets alarm. The Lambda fails soft (status `failed`) when the search gateway or Bedrock access is missing.
 
 ## 9. Async flow
 
@@ -229,7 +229,7 @@ Country data: the backend owns a static table (code, name, currencies, IANA time
 - Research locally: an in-process queue replaces SQS. `RESEARCH_MODE=stub` returns canned data; `RESEARCH_MODE=bedrock` uses real AWS credentials. FX needs internet or a stub item.
 - `npm run dev` in `web/` serves `:5173` and proxies `/api/*` to `:3001`, stripping `/api`. The API has no prefix.
 - `make setup`, `make dev`, `make test`, `make build` at the root.
-- Not testable locally: Cognito hosted UI and PKCE callback, Google OAuth client creation (a human puts id and secret in Secrets Manager before the first deploy), Brave key, Bedrock model access. One manual login smoke test on `dev` covers Cognito.
+- Not testable locally: Cognito hosted UI and PKCE callback, Google OAuth client creation (a human puts id and secret in Secrets Manager before the first deploy), AgentCore web search, Bedrock model access. One manual login smoke test on `dev` covers Cognito.
 
 ## 11. Repo layout and ownership
 
@@ -263,7 +263,6 @@ Rules:
 ## 13. Open items
 
 - Prod AWS account ID.
-- Search API for grounding (Brave default, needs a key in each account).
 - Advisory links for non-US home countries.
 - Offline support for the mobile "today" view.
 - Soft delete (`deletedAt`, 30-day window) for stops and trips, so an auto-added editor cannot destroy a trip permanently. Parked by the owner for now; adding it later needs a `deletedAt` filter on every read.
@@ -278,7 +277,7 @@ These are the hand-off points between the backend, web and infra workers.
 | Bin | Purpose | Env vars |
 |---|---|---|
 | `api` | HTTP API (axum via `lambda_http`) | `TABLE_NAME`, `QUEUE_URL`, `FX_BASE_URL` (default `https://open.er-api.com/v6`), `STAGE` |
-| `research` | SQS consumer, Bedrock research | `TABLE_NAME`, `BEDROCK_MODEL_ID`, `SEARCH_SECRET_ARN`, `DAILY_JOB_CAP` |
+| `research` | SQS consumer, Bedrock research | `TABLE_NAME`, `BEDROCK_MODEL_ID`, `AGENTCORE_GATEWAY_URL`, `AGENTCORE_REGION`, `DAILY_JOB_CAP` |
 | `fx-refresh` | daily FX refresh | `TABLE_NAME`, `FX_BASE_URL` |
 
 - Build: `cargo lambda build --release --arm64` in `api/`. Output: `api/target/lambda/<bin>/bootstrap` for each bin (`api`, `research`, `fx-refresh`).

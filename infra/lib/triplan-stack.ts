@@ -5,6 +5,7 @@ import {
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as budgets from "aws-cdk-lib/aws-budgets";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
@@ -114,11 +115,6 @@ export class TriplanStack extends Stack {
       description: "Google OAuth web client. JSON: {\"client_id\":\"...\",\"client_secret\":\"...\"}",
       secretStringValue: SecretValue.unsafePlainText('{"client_id":"REPLACE_ME","client_secret":"REPLACE_ME"}'),
     });
-    const braveSecret = new secrets.Secret(this, "BraveSearchSecret", {
-      secretName: `triplan/${stage}/brave-api-key`,
-      description: "Brave Search API key (plain string)",
-      secretStringValue: SecretValue.unsafePlainText("REPLACE_ME"),
-    });
 
     // ---- Web hosting bucket (named, so the deploy role can be scoped to it) ----
     const webBucket = new s3.Bucket(this, "WebBucket", {
@@ -142,6 +138,55 @@ export class TriplanStack extends Stack {
       logRetention: logs.RetentionDays.ONE_MONTH,
       tracing: lambda.Tracing.DISABLED,
     };
+
+    // ---- Web search: AgentCore Gateway with the managed web-search connector (same region as the stack) ----
+    // The gateway authenticates callers with IAM (SigV4). The service role is the connector's outbound identity.
+    // Its gateway resource is a wildcard in this account and region: the gateway id is generated, and naming it here
+    // would make the role, the gateway and the target depend on each other in a cycle.
+    const gatewayRole = new iam.Role(this, "SearchGatewayRole", {
+      description: "AgentCore Gateway service role: lets the gateway call the managed web search tool",
+      assumedBy: new iam.ServicePrincipal("bedrock-agentcore.amazonaws.com", {
+        conditions: {
+          StringEquals: { "aws:SourceAccount": this.account },
+          ArnLike: { "aws:SourceArn": `arn:${this.partition}:bedrock-agentcore:${this.region}:${this.account}:gateway/*` },
+        },
+      }),
+      inlinePolicies: {
+        webSearch: new iam.PolicyDocument({
+          statements: [
+            new iam.PolicyStatement({
+              actions: ["bedrock-agentcore:InvokeGateway"],
+              resources: [`arn:${this.partition}:bedrock-agentcore:${this.region}:${this.account}:gateway/*`],
+            }),
+            new iam.PolicyStatement({
+              actions: ["bedrock-agentcore:InvokeWebSearch"],
+              resources: [`arn:${this.partition}:bedrock-agentcore:${this.region}:aws:tool/web-search.v1`],
+            }),
+          ],
+        }),
+      },
+    });
+    const searchGateway = new agentcore.CfnGateway(this, "SearchGateway", {
+      name: `triplan-${stage}-search`,
+      description: "Web search for country research (AgentCore Web Search connector)",
+      protocolType: "MCP",
+      authorizerType: "AWS_IAM",
+      roleArn: gatewayRole.roleArn,
+    });
+    const searchTarget = new agentcore.CfnGatewayTarget(this, "WebSearchTarget", {
+      name: "web-search-tool",
+      gatewayIdentifier: searchGateway.attrGatewayIdentifier,
+      targetConfiguration: {
+        mcp: {
+          connector: {
+            source: { connectorId: "web-search" },
+            configurations: [{ name: "WebSearch", parameterValues: {} }],
+          },
+        },
+      },
+      credentialProviderConfigurations: [{ credentialProviderType: "GATEWAY_IAM_ROLE" }],
+    });
+    searchTarget.node.addDependency(gatewayRole);
 
     const dlq = new sqs.Queue(this, "ResearchDlq", { retentionPeriod: Duration.days(14), enforceSSL: true });
     const researchTimeout = Duration.minutes(5);
@@ -178,12 +223,15 @@ export class TriplanStack extends Stack {
       environment: {
         TABLE_NAME: this.table.tableName,
         BEDROCK_MODEL_ID: modelId,
-        SEARCH_SECRET_ARN: braveSecret.secretArn,
+        AGENTCORE_GATEWAY_URL: searchGateway.attrGatewayUrl,
+        AGENTCORE_REGION: this.region,
         DAILY_JOB_CAP: String(props.dailyJobCap ?? 50),
       },
     });
     this.table.grantReadWriteData(researchFn);
-    braveSecret.grantRead(researchFn);
+    researchFn.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ["bedrock-agentcore:InvokeGateway"], resources: [searchGateway.attrGatewayArn] }),
+    );
     researchFn.addEventSource(new SqsEventSource(queue, { batchSize: 1 }));
     // Bedrock: the inference profile plus the underlying foundation model in every region the profile routes to.
     // A full ARN override is used as is; the foundation id comes from its last path segment.
@@ -459,7 +507,7 @@ export class TriplanStack extends Stack {
     out("CognitoRedirectUri", `${webOrigin}/auth/callback`, "VITE_COGNITO_REDIRECT_URI");
     out("CognitoLogoutUri", `${webOrigin}/`, "VITE_COGNITO_LOGOUT_URI");
     out("GoogleSecretArn", googleSecret.secretArn, "Fill with the Google OAuth client (manual step)");
-    out("BraveSecretArn", braveSecret.secretArn, "Fill with the Brave Search key (manual step)");
+    out("SearchGatewayUrl", searchGateway.attrGatewayUrl, "AgentCore Gateway (web search) MCP endpoint");
     out("GoogleRedirectUri", `${domain.baseUrl()}/oauth2/idpresponse`, "Authorized redirect URI for the Google OAuth client");
     out("StubLambdas", this.stubLambdas.join(",") || "none", "Lambdas built from the stub asset (must be none when deploying)");
   }

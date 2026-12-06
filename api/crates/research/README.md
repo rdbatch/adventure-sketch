@@ -7,7 +7,7 @@ Researches payment methods for one country (cash, Visa/Mastercard/Amex acceptanc
 | `RESEARCH_MODE` | What happens |
 |---|---|
 | `stub` | Canned data, no network. Default for the local server. |
-| `bedrock` | Real agent loop: Bedrock Converse + Brave search + safe fetch. Default in the Lambda. |
+| `bedrock` | Real agent loop: Bedrock Converse + AgentCore Web Search + safe fetch. Default in the Lambda. |
 
 The local server calls `triplan_research::local::start_from_env(store)`. It spawns an in-process worker and returns a `ResearchRequester`. The API calls `requester.request(country, now, force)` where SQS would be used in the cloud.
 
@@ -20,11 +20,14 @@ The local server calls `triplan_research::local::start_from_env(store)`. It spaw
 4. The Lambda role needs `bedrock:InvokeModel` on the profile **and** on the underlying foundation models in every region the profile routes to (see `api-research.md` handoff).
 5. Check with: `aws bedrock-runtime converse --region us-east-2 --model-id <profile> --messages '[{"role":"user","content":[{"text":"hi"}]}]'`.
 
-### 2. Brave Search API key (once per account)
-1. Create an account at https://brave.com/search/api/ and subscribe to a plan (the free tier is enough for dev; one job uses at most 10 search+fetch calls).
-2. Put the key in the Secrets Manager secret that infra created (`SEARCH_SECRET_ARN`), as a plain string or JSON `{"apiKey":"<key>"}`:
-   `aws secretsmanager put-secret-value --region us-east-2 --secret-id <arn> --secret-string '{"apiKey":"<key>"}'`
-3. Without a key, jobs end as `failed` (1 hour expiry). Nothing crashes.
+### 2. Web search (Amazon Bedrock AgentCore Web Search; nothing to put in a secret)
+The stack creates an AgentCore Gateway in us-east-2 (inbound auth `AWS_IAM`) with the managed `web-search` connector as a target. Its service role may call `bedrock-agentcore:InvokeWebSearch` on `arn:aws:bedrock-agentcore:us-east-2:aws:tool/web-search.v1`. The research Lambda role may call `bedrock-agentcore:InvokeGateway` on that one gateway only. Lambda env: `AGENTCORE_GATEWAY_URL` (the gateway MCP endpoint) and `AGENTCORE_REGION`.
+
+- Search queries stay inside AWS. No third-party search key or account.
+- Cost: $7 per 1,000 queries after the free monthly queries (shared by the whole account or organization). A job makes at most 8 tool calls (search and fetch together), so at most 8 queries (the cap is 8 tool calls), and one job runs per country per 90 days. A full refresh of 50 countries is under 400 queries, about $3.
+- Before the first deploy, check that Web Search is offered in us-east-2 for your account (console: Bedrock AgentCore > Gateways > Add target > Web Search) and that the account's AgentCore Gateway quotas allow one gateway. The deploying role (CDK CloudFormation execution role from `cdk bootstrap`) must be allowed to manage `bedrock-agentcore` gateways; the default admin policy does.
+- Without `AGENTCORE_GATEWAY_URL`, or if the gateway answers with an error, the job ends as `failed` (1 hour expiry). Nothing crashes.
+- Client: `src/search.rs` speaks MCP over HTTPS (`initialize`, `tools/list`, `tools/call`), SigV4-signed for service `bedrock-agentcore`. Results are untrusted text, wrapped like fetched pages.
 
 ## Safety rules (summary)
 
@@ -35,4 +38,4 @@ The local server calls `triplan_research::local::start_from_env(store)`. It spaw
 
 ## Tests
 
-`cargo test -p triplan-research` runs offline. Bedrock, Brave, DNS and HTTP are behind traits (`Llm`, `Searcher`, `Resolver`/`Transport`) with scripted fakes. Not covered offline: the DynamoDB store (only item mapping is tested), the Bedrock SDK call, and real DNS.
+`cargo test -p triplan-research` runs offline. Bedrock, AgentCore search, DNS and HTTP are behind traits (`Llm`, `Searcher`, `Resolver`/`Transport`) with scripted fakes. Not covered offline: the DynamoDB store (only item mapping is tested), the Bedrock SDK call, and real DNS.
