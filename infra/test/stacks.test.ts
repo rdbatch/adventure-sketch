@@ -14,6 +14,12 @@ const build = (stage: "dev" | "prod" = "dev", extra = {}) => {
 describe("TriplanStack dev", () => {
   const { t } = build();
 
+  test("stage waits for the shared route it has route settings for", () => {
+    const routes = t.findResources("AWS::ApiGatewayV2::Route", { Properties: { RouteKey: "GET /shared/{proxy+}" } });
+    const stage: any = Object.values(t.findResources("AWS::ApiGatewayV2::Stage"))[0];
+    expect(stage.DependsOn).toEqual(expect.arrayContaining(Object.keys(routes)));
+  });
+
   test("table: on-demand, TTL, GSI1 and GSI2, retained", () => {
     t.hasResourceProperties("AWS::DynamoDB::Table", {
       BillingMode: "PAY_PER_REQUEST",

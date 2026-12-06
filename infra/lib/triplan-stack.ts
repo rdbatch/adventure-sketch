@@ -415,13 +415,14 @@ export class TriplanStack extends Stack {
       [apigwv2.HttpMethod.GET, "/meta/countries"],
       [apigwv2.HttpMethod.GET, "/shared/{proxy+}"],
     ];
+    const sharedRoutes: apigwv2.HttpRoute[] = [];
     for (const [method, p] of publicRoutes) {
-      this.httpApi.addRoutes({
+      sharedRoutes.push(...this.httpApi.addRoutes({
         path: p,
         methods: [method],
         integration,
         authorizer: new apigwv2.HttpNoneAuthorizer(),
-      });
+      }));
     }
     this.httpApi.addRoutes({
       path: "/{proxy+}",
@@ -438,6 +439,8 @@ export class TriplanStack extends Stack {
     cfnStage.routeSettings = {
       "GET /shared/{proxy+}": { ThrottlingBurstLimit: 100, ThrottlingRateLimit: 50 },
     };
+    // The stage must be created after the route it has settings for, or CloudFormation fails with "Unable to find Route".
+    for (const r of sharedRoutes) cfnStage.node.addDependency(r);
 
     // ---- Alarms and budget ----
     const alarmTopic = new sns.Topic(this, "AlarmTopic", { enforceSSL: true });
