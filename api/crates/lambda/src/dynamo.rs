@@ -83,13 +83,18 @@ fn s_of<'a>(r: &'a Row, k: &str) -> &'a str {
     r.get(k).and_then(Value::as_str).unwrap_or("")
 }
 
-/// (expression, uses `#v`/`:v`)
-fn cond_expr(c: &Cond) -> Option<(&'static str, Option<u64>)> {
+/// (expression, value of `:v` and the attribute name behind `#v`)
+type CondValue = Option<(&'static str, i64)>;
+fn cond_expr(c: &Cond) -> Option<(&'static str, CondValue)> {
     match c {
         Cond::None => None,
         Cond::NotExists => Some(("attribute_not_exists(PK)", None)),
         Cond::Exists => Some(("attribute_exists(PK)", None)),
-        Cond::Version(n) => Some(("#v = :v", Some(*n))),
+        Cond::Version(n) => Some(("#v = :v", Some(("version", *n as i64)))),
+        Cond::AtBefore(cut) => Some((
+            "attribute_not_exists(PK) OR attribute_not_exists(#v) OR #v < :v",
+            Some(("at", *cut)),
+        )),
     }
 }
 
@@ -198,9 +203,9 @@ impl DynamoStore {
             .set_item(Some(item_of(row)));
         if let Some((expr, v)) = cond_expr(cond) {
             p = p.condition_expression(expr);
-            if let Some(n) = v {
+            if let Some((attr, n)) = v {
                 p = p
-                    .expression_attribute_names("#v", "version")
+                    .expression_attribute_names("#v", attr)
                     .expression_attribute_values(":v", AttributeValue::N(n.to_string()));
             }
         }
@@ -269,9 +274,9 @@ impl Store for DynamoStore {
             .set_item(Some(item_of(&row)));
         if let Some((expr, v)) = cond_expr(&cond) {
             req = req.condition_expression(expr);
-            if let Some(n) = v {
+            if let Some((attr, n)) = v {
                 req = req
-                    .expression_attribute_names("#v", "version")
+                    .expression_attribute_names("#v", attr)
                     .expression_attribute_values(":v", AttributeValue::N(n.to_string()));
             }
         }

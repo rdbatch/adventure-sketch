@@ -101,7 +101,7 @@ describe("shared view", () => {
     const t = seedTrip();
     t.lodgings.push({ id: "l1", version: 1, name: "Secret Hotel", confirmation: "ABC123", checkInDate: addDays(localToday(), -1), checkOutDate: addDays(localToday(), 3) });
     t.days.push({ date: localToday(), version: 1, entries: [{ id: "e1", version: 1, title: "Private dinner" }] });
-    t.links.push({ id: "link_1", token: "tok", sections, createdAt: "2026-01-01T00:00:00Z" });
+    t.links.push({ id: "link_1", token: "tok", hint: "tok", sections, createdAt: "2026-01-01T00:00:00Z" });
     return t;
   };
 
@@ -140,6 +140,19 @@ describe("shared view", () => {
   it("shows a plain message for a dead link", async () => {
     open("/s/nope");
     expect(await screen.findByText(/does not work/)).toBeInTheDocument();
+  });
+});
+
+describe("share links", () => {
+  it("shows the link once at creation, then only metadata", async () => {
+    const t = seedTrip();
+    const user = userEvent.setup();
+    open(`/trips/${t.meta.id}/sharing`);
+    await user.click(await screen.findByRole("button", { name: "Create share link" }));
+    expect(await screen.findByText(/will not be shown again/)).toBeInTheDocument();
+    expect(screen.getByText(/\/s\/share\d+/)).toBeInTheDocument();
+    expect(screen.getByText(/Link ending in/)).toBeInTheDocument();
+    expect(screen.getAllByText(/share\d+/)).toHaveLength(1); // only the one-time box carries the token
   });
 });
 

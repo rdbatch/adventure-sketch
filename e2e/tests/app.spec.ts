@@ -156,7 +156,13 @@ test("share link with limited sections, opened logged out", async ({ browser, re
   await p.getByRole("button", { name: "Create share link" }).click();
   const url = (await p.locator("code.url").first().textContent())!;
   expect(url).toMatch(/\/s\//);
+  await expect(p.getByText("will not be shown again")).toBeVisible();
   await shot(p, "09-sharing");
+  // the server keeps no raw token: after a reload the list shows metadata only
+  await p.reload();
+  await expect(p.getByText("for mum")).toBeVisible();
+  await expect(p.getByText(/Link ending in/)).toBeVisible();
+  await expect(p.locator("code.url")).toHaveCount(0);
 
   const anon = await browser.newContext({ viewport: { width: 1100, height: 900 } });
   const a = await anon.newPage();

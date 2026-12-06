@@ -30,7 +30,7 @@ The local server calls `triplan_research::local::start_from_env(store)`. It spaw
 
 - `fetch`: http/https only, ports 80/443, DNS resolved first, all addresses checked (private, loopback, link-local, metadata, CGNAT, ULA, IPv4-mapped IPv6), connection pinned to the checked address, redirects followed by hand (max 3, each re-checked), 1 MB and 10 s caps, text content types only.
 - Pages and search snippets reach the model wrapped in `<untrusted_page>` / `<untrusted_search_results>` and the system prompt tells the model to ignore instructions in them.
-- Caps per job: 10 tool calls, 12000 output tokens, 14 turns. Per-day cap: `DAILY_JOB_CAP` jobs (default 50) per table.
+- Caps per job (both attempts together): 8 tool calls, 60000 characters of page text, 150000 input tokens, 12000 output tokens, 14 turns per attempt. Per-day cap: `DAILY_JOB_CAP` jobs (default 20) per table, one slot per job.
 - Output schema: enums, 1000-char text, 200-char titles, at most 10 sources, unknown fields dropped, control characters stripped, **sources must be URLs the agent really saw** in a search result or fetch. No valid source: one retry, then `failed`.
 
 ## Tests

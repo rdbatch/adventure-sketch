@@ -30,6 +30,7 @@ impl BraveSearcher {
     }
     pub fn with_endpoint(key: String, endpoint: String) -> Result<Self, ResearchError> {
         let client = reqwest::Client::builder()
+            .no_proxy()
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())

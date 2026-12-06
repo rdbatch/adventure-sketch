@@ -8,7 +8,7 @@ import { Banner, CopyButton, Empty, EntityForm, Loading, useLoad } from "../ui";
 import { useTrip } from "./context";
 
 const SECTIONS = Object.keys(SECTION_LABEL) as S["Section"][];
-const shareUrl = (token: string) => `${window.location.origin}/s/${token}`;
+const shareUrl = (c: S["ShareLinkCreated"]) => c.url ?? `${window.location.origin}/s/${c.token}`;
 const inviteUrl = (token: string) => `${window.location.origin}/invite/${token}`;
 
 function Members() {
@@ -120,12 +120,25 @@ function ShareLinks() {
   const [label, setLabel] = useState("");
   const [expires, setExpires] = useState("");
   const [err, setErr] = useState<string>();
+  // The server keeps only a hash of the token, so the link exists in the browser only until the next action.
+  const [fresh, setFresh] = useState<string>();
   return (
     <section>
       <h3>Share links</h3>
       <p className="muted">Anyone with a link can read the sections you choose, without signing in. Notes are shared exactly as written, so check them first.</p>
       {(err || error) && <Banner>{err || error}</Banner>}
       {loading && !data && <Loading />}
+      {fresh && (
+        <div role="status" className="card">
+          <p>
+            <strong>Copy this link now. It will not be shown again.</strong>
+          </p>
+          <div className="row wrap">
+            <code className="url">{fresh}</code>
+            <CopyButton text={fresh} />
+          </div>
+        </div>
+      )}
       {data && data.length === 0 && <Empty>No share links yet.</Empty>}
       <ul className="cards">
         {(data ?? []).map((l) => (
@@ -138,9 +151,8 @@ function ShareLinks() {
               </span>
             </p>
             <div className="row wrap">
-              <code className="url">{shareUrl(l.token)}</code>
-              <CopyButton text={shareUrl(l.token)} />
-              <button className="secondary small danger" onClick={() => void api.revokeShareLink(trip.id, l.id).then(reload, (e) => setErr(errorMessage(e)))}>
+              <span className="muted">Link ending in …{l.hint}</span>
+              <button className="secondary small danger" onClick={() => void api.revokeShareLink(trip.id, l.id).then(() => (setFresh(undefined), reload()), (e) => setErr(errorMessage(e)))}>
                 Revoke
               </button>
             </div>
@@ -153,11 +165,12 @@ function ShareLinks() {
           e.preventDefault();
           if (!sections.length) return setErr("Pick at least one section to share.");
           try {
-            await api.createShareLink(trip.id, {
+            const created = await api.createShareLink(trip.id, {
               sections,
               ...(label ? { label } : {}),
               ...(expires ? { expiresAt: `${expires}T23:59:59Z` } : {}),
             });
+            setFresh(shareUrl(created));
             setErr(undefined);
             setLabel("");
             await reload();

@@ -22,6 +22,7 @@ struct ErApiResponse {
 impl ErApiSource {
     pub fn new(base_url: &str) -> Result<Self, FxError> {
         let client = reqwest::Client::builder()
+            .no_proxy()
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())

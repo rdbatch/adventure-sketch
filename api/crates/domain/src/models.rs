@@ -230,10 +230,21 @@ opt! {
         pub role: Role,
         pub expires_at: String,
     }
+    /// Link metadata. The token is never part of it: it is returned only by `createShareLink` (`ShareLinkCreated`).
     pub struct ShareLink {
+        pub id: String,
+        /// Last 4 characters of the token, to tell links apart.
+        pub hint: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub label: Option<String>,
+        pub sections: Vec<Section>,
+        pub expires_at: Option<String>,
+        pub created_at: String,
+    }
+    pub struct ShareLinkCreated {
         pub id: String,
         pub token: String,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub url: Option<String>,
+        pub hint: String,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub label: Option<String>,
         pub sections: Vec<Section>,
         pub expires_at: Option<String>,

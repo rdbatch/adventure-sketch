@@ -383,3 +383,66 @@ async fn fx_latest_item_round_trip() {
     let r = t.get("FX", "LATEST").await.unwrap().unwrap();
     assert_eq!(r["base"], "USD");
 }
+
+#[tokio::test]
+async fn research_job_is_owned_by_its_job_id() {
+    let Some(t) = setup() else { return };
+    use triplan_research::store::{DynamoPaymentStore, PaymentStore, Start};
+    use triplan_research::{Acceptance, CardAcceptance, PaymentData, Status};
+    let st = DynamoPaymentStore::new(t.store().await.client().clone(), t.table_name());
+    let data = PaymentData {
+        cash_usage: None,
+        card_acceptance: CardAcceptance {
+            visa: Acceptance::Common,
+            mastercard: Acceptance::Common,
+            amex: Acceptance::Unknown,
+            notes: None,
+        },
+        tips: None,
+        sources: vec![],
+    };
+    assert!(st.try_lock("AU", 100, 1000, false, "job1").await.unwrap());
+    assert!(!st.try_lock("AU", 101, 1001, false, "job2").await.unwrap());
+    assert_eq!(
+        st.start_job("AU", "job2", 102, 1002).await.unwrap(),
+        Start::Skip
+    );
+    assert_eq!(
+        st.start_job("AU", "job1", 102, 1002).await.unwrap(),
+        Start::First
+    );
+    assert_eq!(
+        st.start_job("AU", "job1", 103, 1003).await.unwrap(),
+        Start::Skip,
+        "duplicate delivery while running"
+    );
+    assert_eq!(st.get("AU").await.unwrap().unwrap().status, Status::Running);
+    assert_eq!(
+        st.start_job("AU", "job1", 1003, 2000).await.unwrap(),
+        Start::Resumed,
+        "crashed run, lock expired"
+    );
+    // a forced refresh replaces the owner; the old job can no longer write
+    assert!(st.try_lock("AU", 2001, 3000, true, "job3").await.unwrap());
+    assert!(!st.put_ready("AU", &data, 2002, "job1").await.unwrap());
+    assert!(!st.put_failed("AU", 2002, "job1").await.unwrap());
+    assert!(st.put_ready("AU", &data, 2002, "job3").await.unwrap());
+    let r = st.get("AU").await.unwrap().unwrap();
+    assert_eq!((r.status, r.job_id), (Status::Ready, None));
+    assert!(
+        !st.put_ready("AU", &data, 2003, "job3").await.unwrap(),
+        "owner is gone once ready"
+    );
+}
+
+#[tokio::test]
+async fn at_before_condition_is_atomic() {
+    let Some(t) = setup() else { return };
+    let marker = |at: i64| row(json!({"PK": "RESEARCHREFRESH#AU", "SK": "LAST", "at": at}));
+    t.put(marker(1000), Cond::AtBefore(500)).await.unwrap();
+    assert!(matches!(
+        t.put(marker(1100), Cond::AtBefore(500)).await,
+        Err(StoreError::ConditionFailed)
+    ));
+    t.put(marker(1200), Cond::AtBefore(1001)).await.unwrap();
+}

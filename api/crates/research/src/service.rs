@@ -1,8 +1,8 @@
 //! API side ([`ResearchRequester`]: take the lock, enqueue) and consumer side ([`Worker`]).
-use crate::store::{day_of, PaymentStore};
+use crate::store::{day_of, PaymentStore, Start};
 use crate::{
     valid_country_code, Acceptance, CardAcceptance, JobQueue, PaymentData, ResearchError,
-    Researcher, Source, Status, LOCK_SECS,
+    Researcher, Source, LOCK_SECS,
 };
 use std::sync::Arc;
 
@@ -12,6 +12,15 @@ pub enum RequestOutcome {
     Queued,
     /// A fresh ready/failed row exists, or another job holds the lock. Nothing sent.
     NotNeeded,
+    /// The [`RefreshGate`] said no after the lock was taken. The row is back as it was. Nothing sent.
+    RateLimited,
+}
+
+/// Runs after the lock is taken and before the message is sent. Used for the "1 refresh per country per 24 h" rule:
+/// the marker is written only for a request that really holds the lock, and with a conditional put.
+#[async_trait::async_trait]
+pub trait RefreshGate: Send + Sync {
+    async fn allow(&self, country: &str, now: i64) -> Result<bool, ResearchError>;
 }
 
 /// What the API calls on trip create, stop country change and `refresh`.
@@ -20,6 +29,14 @@ pub enum RequestOutcome {
 pub struct ResearchRequester {
     store: Arc<dyn PaymentStore>,
     queue: Arc<dyn JobQueue>,
+}
+
+/// A fresh random job id (128 bits, hex). It is the lock owner in the row and travels in the queue message.
+pub fn new_job_id() -> String {
+    use rand::RngCore;
+    let mut b = [0u8; 16];
+    rand::rngs::OsRng.fill_bytes(&mut b);
+    hex::encode(b)
 }
 
 impl ResearchRequester {
@@ -34,21 +51,48 @@ impl ResearchRequester {
         now: i64,
         force: bool,
     ) -> Result<RequestOutcome, ResearchError> {
+        self.request_gated(country, now, force, None).await
+    }
+
+    /// Like [`request`](Self::request), with a gate between the lock and the send.
+    pub async fn request_gated(
+        &self,
+        country: &str,
+        now: i64,
+        force: bool,
+        gate: Option<&dyn RefreshGate>,
+    ) -> Result<RequestOutcome, ResearchError> {
         if !valid_country_code(country) {
             return Err(ResearchError::Invalid(format!(
                 "bad country code {country:?}"
             )));
         }
+        let job_id = new_job_id();
+        let prev = if gate.is_some() {
+            self.store.get(country).await?
+        } else {
+            None
+        };
         if !self
             .store
-            .try_lock(country, now, now + LOCK_SECS, force)
+            .try_lock(country, now, now + LOCK_SECS, force, &job_id)
             .await?
         {
             return Ok(RequestOutcome::NotNeeded);
         }
-        if let Err(e) = self.queue.send(country).await {
+        if let Some(g) = gate {
+            let allowed = g.allow(country, now).await;
+            if !matches!(allowed, Ok(true)) {
+                let _ = self
+                    .store
+                    .restore(country, prev.as_ref(), now, &job_id)
+                    .await;
+                return allowed.map(|_| RequestOutcome::RateLimited);
+            }
+        }
+        if let Err(e) = self.queue.send(country, &job_id).await {
             // Do not leave the country locked for 15 minutes behind a message that was never sent.
-            let _ = self.store.put_failed(country, now).await;
+            let _ = self.store.put_failed(country, now, &job_id).await;
             return Err(e);
         }
         Ok(RequestOutcome::Queued)
@@ -59,7 +103,7 @@ impl ResearchRequester {
 pub enum JobOutcome {
     Ready,
     Failed,
-    /// Duplicate message, or the country is fresh/locked by someone else.
+    /// Duplicate or stale message, or the country is fresh/locked by another job.
     Skipped,
 }
 
@@ -83,48 +127,68 @@ impl Worker {
     }
 
     /// Err only for store failures (SQS then retries). A failed research is stored as `failed` and returns Ok.
-    pub async fn process(&self, country: &str, now: i64) -> Result<JobOutcome, ResearchError> {
+    ///
+    /// `job_id` is the id the API wrote into the lock. The worker claims the row with a conditional update on it, so
+    /// a duplicate delivery, or a message for a job that a refresh has since replaced, is skipped. The daily slot is
+    /// taken once per job (when the claim is the first), not per retry. A message without an id (manual enqueue) takes
+    /// the lock itself under a new id.
+    pub async fn process(
+        &self,
+        country: &str,
+        job_id: Option<&str>,
+        now: i64,
+    ) -> Result<JobOutcome, ResearchError> {
         if !valid_country_code(country) {
             return Ok(JobOutcome::Skipped);
         }
-        let row = self.store.get(country).await?;
-        match row {
-            Some(r) if r.status == Status::Ready && r.is_fresh(now) => {
-                return Ok(JobOutcome::Skipped)
-            }
-            // The API already took the lock for this job: go on.
-            Some(r) if r.status == Status::Pending && r.lock_until.is_some_and(|l| l > now) => {}
-            // Message without a lock (retry after expiry, manual enqueue): take it ourselves.
-            _ => {
+        let own;
+        let job_id = match job_id {
+            Some(j) if !j.is_empty() && j.len() <= 64 => j,
+            Some(_) => return Ok(JobOutcome::Skipped),
+            None => {
+                own = new_job_id();
                 if !self
                     .store
-                    .try_lock(country, now, now + LOCK_SECS, false)
+                    .try_lock(country, now, now + LOCK_SECS, false, &own)
                     .await?
                 {
                     return Ok(JobOutcome::Skipped);
                 }
+                &own
             }
-        }
-        if !self
+        };
+        let start = self
             .store
-            .take_daily_slot(&day_of(now), self.daily_cap, now)
-            .await?
+            .start_job(country, job_id, now, now + LOCK_SECS)
+            .await?;
+        if start == Start::Skip {
+            return Ok(JobOutcome::Skipped);
+        }
+        if start == Start::First
+            && !self
+                .store
+                .take_daily_slot(&day_of(now), self.daily_cap, now)
+                .await?
         {
             tracing::warn!(country, "daily research cap reached");
-            self.store.put_failed(country, now).await?;
+            self.store.put_failed(country, now, job_id).await?;
             return Ok(JobOutcome::Failed);
         }
-        match self.researcher.research(country).await {
-            Ok(data) => {
-                self.store.put_ready(country, &data, now).await?;
-                Ok(JobOutcome::Ready)
-            }
+        let (ok, out) = match self.researcher.research(country).await {
+            Ok(data) => (
+                self.store.put_ready(country, &data, now, job_id).await?,
+                JobOutcome::Ready,
+            ),
             Err(e) => {
                 tracing::warn!(country, error = %e, "research failed");
-                self.store.put_failed(country, now).await?;
-                Ok(JobOutcome::Failed)
+                (
+                    self.store.put_failed(country, now, job_id).await?,
+                    JobOutcome::Failed,
+                )
             }
-        }
+        };
+        // The row now belongs to another job (a refresh replaced the lock): nothing was written.
+        Ok(if ok { out } else { JobOutcome::Skipped })
     }
 }
 
@@ -160,13 +224,14 @@ impl Researcher for StubResearcher {
 pub(crate) mod tests {
     use super::*;
     use crate::store::MemoryPaymentStore;
+    use crate::{PaymentRecord, Status};
     use std::sync::Mutex;
 
     #[derive(Default)]
     pub struct VecQueue(pub Mutex<Vec<String>>, pub bool);
     #[async_trait::async_trait]
     impl JobQueue for VecQueue {
-        async fn send(&self, c: &str) -> Result<(), ResearchError> {
+        async fn send(&self, c: &str, _job_id: &str) -> Result<(), ResearchError> {
             if self.1 {
                 return Err(ResearchError::Store("sqs down".into()));
             }
@@ -181,6 +246,15 @@ pub(crate) mod tests {
         async fn research(&self, _: &str) -> Result<PaymentData, ResearchError> {
             Err(ResearchError::Invalid("no sources".into()))
         }
+    }
+
+    /// Locks `c` through the requester and returns the job id the API wrote into the row.
+    async fn enqueue(s: &Arc<MemoryPaymentStore>, c: &str, now: i64) -> String {
+        ResearchRequester::new(s.clone(), Arc::new(VecQueue::default()))
+            .request(c, now, false)
+            .await
+            .unwrap();
+        s.get(c).await.unwrap().unwrap().job_id.unwrap()
     }
 
     #[tokio::test]
@@ -199,7 +273,9 @@ pub(crate) mod tests {
             RequestOutcome::NotNeeded
         );
         assert_eq!(q.0.lock().unwrap().len(), 1);
-        assert_eq!(s.get("AU").await.unwrap().unwrap().status, Status::Pending);
+        let row = s.get("AU").await.unwrap().unwrap();
+        assert_eq!(row.status, Status::Pending);
+        assert_eq!(row.job_id.unwrap().len(), 32);
         assert!(r.request("../x", 100, false).await.is_err());
     }
 
@@ -215,21 +291,22 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn worker_stores_ready_with_year_expiry() {
+    async fn worker_stores_ready_with_ttl_and_ignores_the_duplicate() {
         let s = Arc::new(MemoryPaymentStore::default());
-        ResearchRequester::new(s.clone(), Arc::new(VecQueue::default()))
-            .request("AU", 100, false)
-            .await
-            .unwrap();
+        let j = enqueue(&s, "AU", 100).await;
         let w = Worker::new(s.clone(), Arc::new(StubResearcher), 10);
-        assert_eq!(w.process("AU", 110).await.unwrap(), JobOutcome::Ready);
+        assert_eq!(
+            w.process("AU", Some(&j), 110).await.unwrap(),
+            JobOutcome::Ready
+        );
         let r = s.get("AU").await.unwrap().unwrap();
         assert_eq!(
             (r.status, r.researched_at, r.expires_at),
             (Status::Ready, Some(110), 110 + crate::READY_TTL_SECS)
         );
+        assert_eq!(crate::READY_TTL_SECS, 90 * 24 * 3600);
         assert_eq!(
-            w.process("AU", 120).await.unwrap(),
+            w.process("AU", Some(&j), 120).await.unwrap(),
             JobOutcome::Skipped,
             "duplicate message"
         );
@@ -238,11 +315,82 @@ pub(crate) mod tests {
         assert!(info["cardAcceptance"]["visa"] == "widespread" && info["researchedAt"].is_string());
     }
 
+    /// Counts calls so a test can prove a duplicate did not run a second job.
+    struct Counting(std::sync::atomic::AtomicUsize);
+    #[async_trait::async_trait]
+    impl Researcher for Counting {
+        async fn research(&self, c: &str) -> Result<PaymentData, ResearchError> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            StubResearcher.research(c).await
+        }
+    }
+
+    #[tokio::test]
+    async fn duplicate_delivery_while_running_does_not_run_twice() {
+        let s = Arc::new(MemoryPaymentStore::default());
+        let j = enqueue(&s, "AU", 100).await;
+        // First delivery claims the job (and would be mid-research).
+        assert_eq!(
+            s.start_job("AU", &j, 101, 101 + LOCK_SECS).await.unwrap(),
+            Start::First
+        );
+        let r = Arc::new(Counting(Default::default()));
+        let w = Worker::new(s.clone(), r.clone(), 10);
+        assert_eq!(
+            w.process("AU", Some(&j), 102).await.unwrap(),
+            JobOutcome::Skipped
+        );
+        assert_eq!(r.0.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(s.get("AU").await.unwrap().unwrap().status, Status::Running);
+        assert_eq!(
+            serde_json::to_value(s.get("AU").await.unwrap().unwrap().to_info()).unwrap()["status"],
+            "pending",
+            "the API still says pending"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_replaced_job_cannot_overwrite_the_new_one() {
+        let s = Arc::new(MemoryPaymentStore::default());
+        let old = enqueue(&s, "AU", 100).await;
+        s.start_job("AU", &old, 101, 101 + LOCK_SECS).await.unwrap();
+        // Lock expires, a forced refresh takes the country under a new job id.
+        let later = 100 + 2 * LOCK_SECS;
+        assert!(s
+            .try_lock("AU", later, later + LOCK_SECS, true, "new")
+            .await
+            .unwrap());
+        assert!(!s
+            .put_ready(
+                "AU",
+                &StubResearcher.research("AU").await.unwrap(),
+                later,
+                &old
+            )
+            .await
+            .unwrap());
+        assert!(!s.put_failed("AU", later, &old).await.unwrap());
+        assert_eq!(s.get("AU").await.unwrap().unwrap().status, Status::Pending);
+        let w = Worker::new(s.clone(), Arc::new(StubResearcher), 10);
+        assert_eq!(
+            w.process("AU", Some(&old), later + 1).await.unwrap(),
+            JobOutcome::Skipped,
+            "stale message for the old job"
+        );
+        assert_eq!(
+            w.process("AU", Some("new"), later + 1).await.unwrap(),
+            JobOutcome::Ready
+        );
+    }
+
     #[tokio::test]
     async fn failed_research_is_stored_with_short_expiry() {
         let s = Arc::new(MemoryPaymentStore::default());
         let w = Worker::new(s.clone(), Arc::new(Failing), 10);
-        assert_eq!(w.process("AU", 100).await.unwrap(), JobOutcome::Failed);
+        assert_eq!(
+            w.process("AU", None, 100).await.unwrap(),
+            JobOutcome::Failed
+        );
         let r = s.get("AU").await.unwrap().unwrap();
         assert_eq!(
             (r.status, r.expires_at),
@@ -255,29 +403,74 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn daily_slot_is_taken_once_per_job_not_per_retry() {
+        let s = Arc::new(MemoryPaymentStore::default());
+        let j = enqueue(&s, "AU", 100).await;
+        // Crashed run: claimed (slot taken), never finished. SQS redelivers after the lock expired.
+        assert_eq!(
+            s.start_job("AU", &j, 101, 101 + LOCK_SECS).await.unwrap(),
+            Start::First
+        );
+        assert!(s.take_daily_slot(&day_of(101), 1, 101).await.unwrap());
+        let retry = 101 + LOCK_SECS + 1;
+        let w = Worker::new(s.clone(), Arc::new(StubResearcher), 1);
+        assert_eq!(
+            w.process("AU", Some(&j), retry).await.unwrap(),
+            JobOutcome::Ready,
+            "cap of 1 is already used by this very job, the retry must not need a second slot"
+        );
+    }
+
+    #[tokio::test]
     async fn daily_cap_fails_the_job_without_researching() {
         let s = Arc::new(MemoryPaymentStore::default());
         let w = Worker::new(s.clone(), Arc::new(StubResearcher), 1);
-        assert_eq!(w.process("AU", 100).await.unwrap(), JobOutcome::Ready);
-        assert_eq!(w.process("JP", 101).await.unwrap(), JobOutcome::Failed);
+        assert_eq!(w.process("AU", None, 100).await.unwrap(), JobOutcome::Ready);
+        assert_eq!(
+            w.process("JP", None, 101).await.unwrap(),
+            JobOutcome::Failed
+        );
         assert_eq!(s.get("JP").await.unwrap().unwrap().status, Status::Failed);
         assert_eq!(
-            w.process("FR", 100 + 86_400).await.unwrap(),
+            w.process("FR", None, 100 + 86_400).await.unwrap(),
             JobOutcome::Ready,
             "next day, new budget"
         );
     }
 
     #[tokio::test]
-    async fn worker_respects_someone_elses_live_lock() {
+    async fn worker_respects_someone_elses_live_lock_and_fresh_rows() {
         let s = Arc::new(MemoryPaymentStore::default());
-        s.try_lock("AU", 100, 100 + LOCK_SECS, false).await.unwrap();
-        // Worker sees a pending row with a live lock: that is the API's lock for this very job, so it runs.
+        let j = enqueue(&s, "AU", 100).await;
         let w = Worker::new(s.clone(), Arc::new(StubResearcher), 10);
-        assert_eq!(w.process("AU", 105).await.unwrap(), JobOutcome::Ready);
+        // A message without an id (manual enqueue) must not break the API's live lock.
+        assert_eq!(
+            w.process("AU", None, 105).await.unwrap(),
+            JobOutcome::Skipped
+        );
+        // A message with a wrong id is a stranger too.
+        assert_eq!(
+            w.process("AU", Some("other"), 105).await.unwrap(),
+            JobOutcome::Skipped
+        );
+        assert_eq!(
+            w.process("AU", Some(&j), 105).await.unwrap(),
+            JobOutcome::Ready
+        );
         // A fresh failed row is not retried by a stray message.
-        s.put_failed("JP", 200).await.unwrap();
-        assert_eq!(w.process("JP", 210).await.unwrap(), JobOutcome::Skipped);
+        s.insert(PaymentRecord {
+            country: "JP".into(),
+            status: Status::Failed,
+            data: None,
+            researched_at: Some(200),
+            expires_at: 200 + crate::FAILED_TTL_SECS,
+            lock_until: None,
+            job_id: None,
+        });
+        assert_eq!(
+            w.process("JP", None, 210).await.unwrap(),
+            JobOutcome::Skipped
+        );
     }
 
     #[tokio::test]
@@ -287,6 +480,9 @@ pub(crate) mod tests {
             Arc::new(StubResearcher),
             10,
         );
-        assert_eq!(w.process("<script>", 1).await.unwrap(), JobOutcome::Skipped);
+        assert_eq!(
+            w.process("<script>", None, 1).await.unwrap(),
+            JobOutcome::Skipped
+        );
     }
 }

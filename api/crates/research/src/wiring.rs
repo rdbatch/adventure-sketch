@@ -26,7 +26,7 @@ pub fn daily_cap_from_env() -> u32 {
     std::env::var("DAILY_JOB_CAP")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(50)
+        .unwrap_or(20)
 }
 
 /// Fails every job with `NotConfigured`, so the row becomes `failed` (fail soft) instead of the Lambda crashing.
@@ -95,11 +95,11 @@ impl SqsQueue {
 
 #[async_trait::async_trait]
 impl crate::JobQueue for SqsQueue {
-    async fn send(&self, country: &str) -> Result<(), ResearchError> {
+    async fn send(&self, country: &str, job_id: &str) -> Result<(), ResearchError> {
         self.client
             .send_message()
             .queue_url(&self.url)
-            .message_body(serde_json::json!({ "country": country }).to_string())
+            .message_body(serde_json::json!({ "country": country, "jobId": job_id }).to_string())
             .send()
             .await
             .map_err(|e| ResearchError::Store(format!("sqs: {e}")))?;

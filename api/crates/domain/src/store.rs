@@ -23,6 +23,8 @@ pub enum Cond {
     NotExists,
     Exists,
     Version(u64),
+    /// No row, or the number attribute `at` is below the given value (a rate-limit marker older than the cutoff).
+    AtBefore(i64),
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +109,9 @@ fn check(map: &Map2, row: &Row, cond: &Cond) -> Result<(), StoreError> {
         Cond::NotExists => cur.is_none(),
         Cond::Exists => cur.is_some(),
         Cond::Version(n) => cur.and_then(|c| c.get("version")).and_then(Value::as_u64) == Some(*n),
+        Cond::AtBefore(cut) => {
+            cur.is_none_or(|c| c.get("at").and_then(Value::as_i64).is_none_or(|a| a < *cut))
+        }
     };
     if ok {
         Ok(())

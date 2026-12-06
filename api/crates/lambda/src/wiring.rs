@@ -8,12 +8,12 @@ use chrono::{DateTime, Utc};
 use std::sync::Arc;
 use triplan_domain::models::{FxRate, PaymentInfo};
 use triplan_domain::ports::*;
-use triplan_domain::store::{Cond, Row, Store};
+use triplan_domain::store::{Cond, Row, Store, StoreError};
 use triplan_domain::App;
 use triplan_fx::{ddb::DynamoFxStore, memory::MemoryFxStore, source::ErApiSource, FxService};
-use triplan_research::service::{RequestOutcome, ResearchRequester};
+use triplan_research::service::{RefreshGate, RequestOutcome, ResearchRequester};
 use triplan_research::store::{DynamoPaymentStore, MemoryPaymentStore, PaymentStore};
-use triplan_research::{now_secs, wiring::SqsQueue};
+use triplan_research::{now_secs, wiring::SqsQueue, ResearchError};
 
 fn web_base_url() -> Option<String> {
     std::env::var("WEB_BASE_URL").ok().filter(|v| !v.is_empty())
@@ -77,45 +77,66 @@ pub struct ResearchAdapter {
     pub store: Arc<dyn Store>,
 }
 
+const REFRESH_EVERY_SECS: i64 = 24 * 3600;
+
+/// The refresh marker `RESEARCHREFRESH#<CC>/LAST` (`at` = epoch seconds), written with one conditional put.
+struct RefreshMarker(Arc<dyn Store>);
+
+#[async_trait]
+impl RefreshGate for RefreshMarker {
+    async fn allow(&self, country: &str, now: i64) -> Result<bool, ResearchError> {
+        let mut row = Row::new();
+        for (k, v) in [
+            ("PK", format!("RESEARCHREFRESH#{country}").into()),
+            ("SK", "LAST".into()),
+            ("at", now.into()),
+            ("ttl", (now + 2 * REFRESH_EVERY_SECS).into()),
+        ] {
+            row.insert(k.to_string(), v);
+        }
+        match self
+            .0
+            .put(row, Cond::AtBefore(now - REFRESH_EVERY_SECS + 1))
+            .await
+        {
+            Ok(()) => Ok(true),
+            Err(StoreError::ConditionFailed) => Ok(false),
+            Err(e) => Err(ResearchError::Store(e.to_string())),
+        }
+    }
+}
+
 #[async_trait]
 impl ResearchQueue for ResearchAdapter {
+    /// `force` (a refresh) is limited to one per country per 24 h, globally. Order: cheap read of the marker, the
+    /// research lock, then an atomic conditional put of the marker. A request that finds the country locked or
+    /// fresh never touches the marker, and two racing refreshes cannot both pass (lock first, marker second).
     async fn enqueue(&self, country: &str, force: bool) -> Result<EnqueueOutcome, String> {
         let now = now_secs();
+        let marker = RefreshMarker(self.store.clone());
         if force {
-            let pk = format!("RESEARCHREFRESH#{country}");
             let last = self
                 .store
-                .get(&pk, "LAST")
+                .get(&format!("RESEARCHREFRESH#{country}"), "LAST")
                 .await
                 .map_err(|e| e.to_string())?;
             if last
                 .and_then(|r| r.get("at").and_then(|a| a.as_i64()))
-                .is_some_and(|at| now - at < 24 * 3600)
+                .is_some_and(|at| now - at < REFRESH_EVERY_SECS)
             {
                 return Ok(EnqueueOutcome::RateLimited);
             }
-            let mut row = Row::new();
-            for (k, v) in [
-                ("PK", pk.into()),
-                ("SK", "LAST".into()),
-                ("at", now.into()),
-                ("ttl", (now + 2 * 24 * 3600).into()),
-            ] {
-                row.insert(k.to_string(), v);
-            }
-            self.store
-                .put(row, Cond::None)
-                .await
-                .map_err(|e| e.to_string())?;
         }
+        let gate: Option<&dyn RefreshGate> = if force { Some(&marker) } else { None };
         match self
             .requester
-            .request(country, now, force)
+            .request_gated(country, now, force, gate)
             .await
             .map_err(|e| e.to_string())?
         {
             RequestOutcome::Queued => Ok(EnqueueOutcome::Queued),
             RequestOutcome::NotNeeded => Ok(EnqueueOutcome::AlreadyFresh),
+            RequestOutcome::RateLimited => Ok(EnqueueOutcome::RateLimited),
         }
     }
 }
@@ -228,18 +249,19 @@ mod tests {
             a.enqueue("JP", false).await.unwrap(),
             EnqueueOutcome::AlreadyFresh
         ); // pending row holds the lock
-           // one forced refresh is allowed per day (queued, or blocked by a lock that is still held)
-        assert!(matches!(
-            a.enqueue("JP", true).await.unwrap(),
-            EnqueueOutcome::Queued | EnqueueOutcome::AlreadyFresh
-        ));
+        let p = PaymentAdapter(pay.clone());
+        wait_ready(&p).await;
+        // a refresh that finds a fresh row is allowed once, then limited for 24 h
+        assert_eq!(a.enqueue("JP", true).await.unwrap(), EnqueueOutcome::Queued);
         assert_eq!(
             a.enqueue("JP", true).await.unwrap(),
             EnqueueOutcome::RateLimited
         );
-        // the in-process worker finishes the job and the read path sees a ready row
-        let p = PaymentAdapter(pay);
-        for _ in 0..50 {
+        wait_ready(&p).await;
+    }
+
+    async fn wait_ready(p: &PaymentAdapter) {
+        for _ in 0..100 {
             if p.get("JP", Utc::now())
                 .await
                 .is_some_and(|i| i.status == "ready")
@@ -249,5 +271,78 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         panic!("research job did not finish");
+    }
+
+    #[tokio::test]
+    async fn locked_refresh_does_not_burn_the_daily_marker() {
+        let pay = Arc::new(MemoryPaymentStore::default());
+        // A queue that never runs the job keeps the country locked.
+        let requester = ResearchRequester::new(pay.clone(), Arc::new(NullQueue));
+        let store = Arc::new(MemStore::new());
+        let a = ResearchAdapter {
+            requester,
+            store: store.clone(),
+        };
+        assert_eq!(
+            a.enqueue("JP", false).await.unwrap(),
+            EnqueueOutcome::Queued
+        );
+        // locked by the first job: the refresh finds no free lock and leaves the marker alone
+        assert_eq!(
+            a.enqueue("JP", true).await.unwrap(),
+            EnqueueOutcome::AlreadyFresh
+        );
+        assert!(store
+            .get("RESEARCHREFRESH#JP", "LAST")
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    struct NullQueue;
+    #[async_trait]
+    impl triplan_research::JobQueue for NullQueue {
+        async fn send(&self, _: &str, _: &str) -> Result<(), ResearchError> {
+            Ok(())
+        }
+    }
+
+    struct DenyAll;
+    #[async_trait]
+    impl RefreshGate for DenyAll {
+        async fn allow(&self, _: &str, _: i64) -> Result<bool, ResearchError> {
+            Ok(false)
+        }
+    }
+
+    #[tokio::test]
+    async fn marker_put_is_atomic_and_denial_restores_the_row() {
+        let store = Arc::new(MemStore::new());
+        let g = RefreshMarker(store.clone());
+        assert!(g.allow("JP", 1_000_000).await.unwrap());
+        assert!(
+            !g.allow("JP", 1_000_100).await.unwrap(),
+            "second put loses the condition"
+        );
+        assert!(g.allow("JP", 1_000_000 + REFRESH_EVERY_SECS).await.unwrap());
+        // denial after the lock: the ready row comes back
+        let pay = Arc::new(MemoryPaymentStore::default());
+        let rec = triplan_research::PaymentRecord {
+            country: "JP".into(),
+            status: triplan_research::Status::Ready,
+            data: None,
+            researched_at: Some(5),
+            expires_at: i64::MAX / 2,
+            lock_until: None,
+            job_id: None,
+        };
+        pay.insert(rec.clone());
+        let requester = ResearchRequester::new(pay.clone(), Arc::new(NullQueue));
+        let out = requester
+            .request_gated("JP", 100, true, Some(&DenyAll))
+            .await
+            .unwrap();
+        assert_eq!(out, RequestOutcome::RateLimited);
+        assert_eq!(pay.get("JP").await.unwrap(), Some(rec));
     }
 }

@@ -22,8 +22,9 @@ pub mod wiring;
 
 use serde::{Deserialize, Serialize};
 
-/// Ready rows live a year; failed rows block the country for one hour; pending rows hold the lock 15 min.
-pub const READY_TTL_SECS: i64 = 365 * 24 * 3600;
+/// Ready rows live 90 days (one poisoned page must not steer advice for a year); failed rows block the country
+/// for one hour; pending and running rows hold the lock 15 min.
+pub const READY_TTL_SECS: i64 = 90 * 24 * 3600;
 pub const FAILED_TTL_SECS: i64 = 3600;
 pub const LOCK_SECS: i64 = 15 * 60;
 /// Extra time DynamoDB TTL waits before cleanup. Never used for logic.
@@ -75,6 +76,8 @@ pub struct PaymentData {
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Pending,
+    /// A worker took the job (see `PaymentStore::start_job`). The API reports it as `pending`.
+    Running,
     Ready,
     Failed,
 }
@@ -83,6 +86,7 @@ impl Status {
     pub fn as_str(&self) -> &'static str {
         match self {
             Status::Pending => "pending",
+            Status::Running => "running",
             Status::Ready => "ready",
             Status::Failed => "failed",
         }
@@ -90,6 +94,7 @@ impl Status {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "pending" => Some(Status::Pending),
+            "running" => Some(Status::Running),
             "ready" => Some(Status::Ready),
             "failed" => Some(Status::Failed),
             _ => None,
@@ -106,6 +111,8 @@ pub struct PaymentRecord {
     pub researched_at: Option<i64>,
     pub expires_at: i64,
     pub lock_until: Option<i64>,
+    /// Owner of the lock: the id the API put in the queue message. Only this job may start or finish the row.
+    pub job_id: Option<String>,
 }
 
 /// API shape (`PaymentInfo` in docs/openapi.yaml).
@@ -127,7 +134,11 @@ impl PaymentRecord {
 
     pub fn to_info(&self) -> PaymentInfo {
         PaymentInfo {
-            status: self.status,
+            status: if self.status == Status::Running {
+                Status::Pending
+            } else {
+                self.status
+            },
             data: if self.status == Status::Ready {
                 self.data.clone()
             } else {
@@ -161,10 +172,10 @@ pub trait Researcher: Send + Sync {
     async fn research(&self, country: &str) -> Result<PaymentData, ResearchError>;
 }
 
-/// SQS (or local channel) boundary: one message per country.
+/// SQS (or local channel) boundary: one message per job, `{country, jobId}`.
 #[async_trait::async_trait]
 pub trait JobQueue: Send + Sync {
-    async fn send(&self, country: &str) -> Result<(), ResearchError>;
+    async fn send(&self, country: &str, job_id: &str) -> Result<(), ResearchError>;
 }
 
 pub fn valid_country_code(c: &str) -> bool {

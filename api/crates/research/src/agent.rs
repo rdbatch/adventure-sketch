@@ -12,10 +12,15 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
-    /// search + fetch calls per attempt.
+    /// search + fetch calls per job (all attempts together).
     pub max_tool_calls: usize,
-    /// Sum of output tokens over all model calls of one attempt.
+    /// Sum of output tokens over all model calls of one job.
     pub max_output_tokens: u32,
+    /// Sum of input tokens over all model calls of one job. Each turn resends the whole conversation, so this is the
+    /// number that grows fastest.
+    pub max_input_tokens: u32,
+    /// Characters of fetched page text handed to the model over one job.
+    pub max_page_chars: usize,
     pub max_turns: usize,
     /// Output tokens allowed in one model call.
     pub per_call_tokens: i32,
@@ -24,8 +29,10 @@ pub struct AgentConfig {
 impl Default for AgentConfig {
     fn default() -> Self {
         Self {
-            max_tool_calls: 10,
+            max_tool_calls: 8,
             max_output_tokens: 12_000,
+            max_input_tokens: 150_000,
+            max_page_chars: 60_000,
             max_turns: 14,
             per_call_tokens: 3_000,
         }
@@ -75,10 +82,40 @@ pub fn tools() -> Vec<ToolSpec> {
     ]
 }
 
+/// Neutralises `<untrusted...` and `</untrusted...` in any letter case, so a page can neither close nor fake our tags.
+fn escape_tags(body: &str) -> String {
+    // ASCII lowercasing keeps byte offsets, so indexes into `lower` are valid in `body`.
+    let lower = body.to_ascii_lowercase();
+    let (mut out, mut i) = (String::with_capacity(body.len()), 0);
+    while let Some(off) = lower[i..].find("<") {
+        let at = i + off;
+        let rest = &lower[at + 1..];
+        let skip = usize::from(rest.starts_with('/'));
+        if rest[skip..].starts_with("untrusted") {
+            out.push_str(&body[i..at]);
+            out.push_str(if skip == 1 { "<\\/" } else { "<\\" });
+            i = at + 1 + skip;
+        } else {
+            out.push_str(&body[i..=at]);
+            i = at + 1;
+        }
+    }
+    out.push_str(&body[i..]);
+    out
+}
+
 fn wrap(tag: &str, attr: &str, body: &str) -> String {
-    // A page must not be able to close our tag early.
-    let safe = body.replace("</untrusted", "<\\/untrusted");
+    let safe = escape_tags(body);
     format!("<{tag} {attr}>\n{safe}\n</{tag}>")
+}
+
+/// What one job has used so far. Shared by both attempts of `research`, so a retry cannot double the cost.
+#[derive(Default)]
+struct Budget {
+    calls: usize,
+    in_tokens: u32,
+    out_tokens: u32,
+    page_chars: usize,
 }
 
 pub struct AgentResearcher {
@@ -103,7 +140,11 @@ impl AgentResearcher {
         }
     }
 
-    async fn attempt(&self, country: &str) -> Result<PaymentData, ResearchError> {
+    async fn attempt(
+        &self,
+        country: &str,
+        used: &mut Budget,
+    ) -> Result<PaymentData, ResearchError> {
         let tools = tools();
         let mut msgs = vec![Message {
             role: Role::User,
@@ -112,13 +153,18 @@ impl AgentResearcher {
             ))],
         }];
         let mut observed: HashSet<String> = HashSet::new();
-        let (mut calls, mut out_tokens) = (0usize, 0u32);
         for _ in 0..self.cfg.max_turns {
+            if used.in_tokens >= self.cfg.max_input_tokens
+                || used.out_tokens >= self.cfg.max_output_tokens
+            {
+                return Err(ResearchError::Budget("token budget used up".into()));
+            }
             let resp = self
                 .llm
                 .converse(SYSTEM_PROMPT, &msgs, &tools, self.cfg.per_call_tokens)
                 .await?;
-            out_tokens += resp.output_tokens;
+            used.out_tokens += resp.output_tokens;
+            used.in_tokens += resp.input_tokens;
             msgs.push(Message {
                 role: Role::Assistant,
                 content: resp.content.clone(),
@@ -170,15 +216,15 @@ impl AgentResearcher {
                 if name == "submit_result" {
                     return validate(&input, &observed);
                 }
-                let (text, is_error) = if calls >= self.cfg.max_tool_calls {
+                let (text, is_error) = if used.calls >= self.cfg.max_tool_calls {
                     (
                         "Tool call limit reached. Call submit_result now with what you have."
                             .to_string(),
                         true,
                     )
                 } else {
-                    calls += 1;
-                    self.run_tool(&name, &input, &mut observed).await
+                    used.calls += 1;
+                    self.run_tool(&name, &input, &mut observed, used).await
                 };
                 results.push(Block::ToolResult { id, text, is_error });
             }
@@ -186,8 +232,17 @@ impl AgentResearcher {
                 role: Role::User,
                 content: results,
             });
-            if out_tokens >= self.cfg.max_output_tokens {
-                return Err(ResearchError::Budget(format!("output tokens {out_tokens}")));
+            if used.out_tokens >= self.cfg.max_output_tokens {
+                return Err(ResearchError::Budget(format!(
+                    "output tokens {}",
+                    used.out_tokens
+                )));
+            }
+            if used.in_tokens >= self.cfg.max_input_tokens {
+                return Err(ResearchError::Budget(format!(
+                    "input tokens {}",
+                    used.in_tokens
+                )));
             }
         }
         Err(ResearchError::Budget("turn limit".into()))
@@ -198,6 +253,7 @@ impl AgentResearcher {
         name: &str,
         input: &Value,
         observed: &mut HashSet<String>,
+        used: &mut Budget,
     ) -> (String, bool) {
         match name {
             "search" => {
@@ -232,8 +288,17 @@ impl AgentResearcher {
                 let Some(u) = input.get("url").and_then(Value::as_str) else {
                     return ("missing url".into(), true);
                 };
+                if used.page_chars >= self.cfg.max_page_chars {
+                    return (
+                        "Page budget used up. Call submit_result now with what you have.".into(),
+                        true,
+                    );
+                }
                 match self.fetcher.fetch(u).await {
                     Ok(p) => {
+                        let room = self.cfg.max_page_chars - used.page_chars;
+                        let text: String = p.text.chars().take(room).collect();
+                        used.page_chars += text.chars().count();
                         for x in [u, p.final_url.as_str()] {
                             if let Some(n) = norm_url(x) {
                                 observed.insert(n);
@@ -243,7 +308,7 @@ impl AgentResearcher {
                             wrap(
                                 "untrusted_page",
                                 &format!("url=\"{}\"", p.final_url.replace('"', "%22")),
-                                &p.text,
+                                &text,
                             ),
                             false,
                         )
@@ -260,10 +325,11 @@ impl AgentResearcher {
 impl Researcher for AgentResearcher {
     /// Validation failures retry once with a fresh conversation, then give up. Budget and model errors do not retry.
     async fn research(&self, country: &str) -> Result<PaymentData, ResearchError> {
-        match self.attempt(country).await {
+        let mut used = Budget::default();
+        match self.attempt(country, &mut used).await {
             Err(ResearchError::Invalid(first)) => {
                 tracing::warn!(%first, "research output invalid, retrying once");
-                self.attempt(country).await
+                self.attempt(country, &mut used).await
             }
             other => other,
         }
@@ -283,6 +349,7 @@ pub(crate) mod tests {
         pub turns: Mutex<Vec<Vec<Block>>>,
         pub seen: Mutex<Vec<Vec<Message>>>,
         pub tokens_per_turn: u32,
+        pub input_per_turn: u32,
     }
     impl ScriptedLlm {
         pub fn new(turns: Vec<Vec<Block>>) -> Arc<Self> {
@@ -290,6 +357,7 @@ pub(crate) mod tests {
                 turns: Mutex::new(turns),
                 seen: Mutex::default(),
                 tokens_per_turn: 100,
+                input_per_turn: 10,
             })
         }
     }
@@ -317,7 +385,7 @@ pub(crate) mod tests {
             Ok(LlmResponse {
                 content,
                 stop,
-                input_tokens: 10,
+                input_tokens: self.input_per_turn,
                 output_tokens: self.tokens_per_turn,
             })
         }
@@ -444,6 +512,89 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn tag_escape_is_case_insensitive_and_keeps_other_text() {
+        for evil in [
+            "</untrusted_page>",
+            "</UNTRUSTED_PAGE>",
+            "</UnTrUsTeD_page >",
+            "<Untrusted_search_results>",
+        ] {
+            let w = wrap("untrusted_page", "", &format!("a {evil} b"));
+            assert_eq!(
+                w.to_ascii_lowercase().matches("</untrusted_page>").count(),
+                1,
+                "only our own closing tag may remain: {w}"
+            );
+            assert!(w.ends_with(" b\n</untrusted_page>") && w.contains("a <\\"));
+            assert!(!w
+                .to_ascii_lowercase()
+                .contains("<untrusted_search_results>"));
+        }
+        assert_eq!(escape_tags("1 < 2 and <b>ünï</b>"), "1 < 2 and <b>ünï</b>");
+    }
+
+    #[test]
+    fn defaults_cap_calls_pages_and_input() {
+        let c = AgentConfig::default();
+        assert_eq!(
+            (c.max_tool_calls, c.max_page_chars, c.max_input_tokens),
+            (8, 60_000, 150_000)
+        );
+    }
+
+    #[tokio::test]
+    async fn page_text_is_capped_over_the_whole_job() {
+        let turns = vec![
+            tool("1", "fetch", json!({"url":"https://guide.example/au"})),
+            tool("2", "fetch", json!({"url":"https://guide.example/au"})),
+            tool("3", "fetch", json!({"url":"https://guide.example/au"})),
+            tool("4", "submit_result", good_submit()),
+        ];
+        let cfg = AgentConfig {
+            max_page_chars: 150,
+            ..Default::default()
+        };
+        let llm = ScriptedLlm::new(turns);
+        let (a, _, _) = agent(llm.clone(), &"z".repeat(100), cfg);
+        assert!(a.research("AU").await.is_ok());
+        let seen = llm.seen.lock().unwrap();
+        let text = |i: usize| match &seen[i].last().unwrap().content[0] {
+            Block::ToolResult { text, .. } => text.clone(),
+            o => panic!("{o:?}"),
+        };
+        assert_eq!(text(1).matches('z').count(), 100);
+        assert_eq!(
+            text(2).matches('z').count(),
+            50,
+            "second page cut to the room left"
+        );
+        assert!(text(3).contains("Page budget used up"));
+    }
+
+    #[tokio::test]
+    async fn input_tokens_count_against_the_budget() {
+        let turns: Vec<_> = (0..10)
+            .map(|i| tool(&i.to_string(), "search", json!({"query":"q"})))
+            .collect();
+        let llm = Arc::new(ScriptedLlm {
+            turns: Mutex::new(turns),
+            seen: Mutex::default(),
+            tokens_per_turn: 10,
+            input_per_turn: 60_000,
+        });
+        let (a, _, _) = agent(llm.clone(), "", AgentConfig::default());
+        assert!(matches!(
+            a.research("AU").await,
+            Err(ResearchError::Budget(m)) if m.contains("input")
+        ));
+        assert_eq!(
+            llm.seen.lock().unwrap().len(),
+            3,
+            "stops after 3 x 60k >= 150k"
+        );
+    }
+
     #[tokio::test]
     async fn token_budget_stops_the_job() {
         let turns: Vec<_> = (0..10)
@@ -453,6 +604,7 @@ pub(crate) mod tests {
             turns: Mutex::new(turns),
             seen: Mutex::default(),
             tokens_per_turn: 5000,
+            input_per_turn: 10,
         });
         let (a, _, _) = agent(llm, "", AgentConfig::default());
         assert!(matches!(

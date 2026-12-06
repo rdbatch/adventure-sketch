@@ -14,7 +14,7 @@ type Trip = {
   days: Day[];
   members: S["Member"][];
   invites: S["Invite"][];
-  links: S["ShareLink"][];
+  links: (S["ShareLink"] & { token: string })[];
 };
 
 export const COUNTRIES: S["CountryMeta"][] = [
@@ -336,13 +336,14 @@ export const handlers = [
   }),
   http.post("*/invites/:token/accept", () => HttpResponse.json({ id: db.me.id, status: "active", role: "editor", tripId: "t1" })),
 
-  http.get("*/trips/:tripId/share-links", ({ params }) => HttpResponse.json(trip(params.tripId)?.links ?? [])),
+  http.get("*/trips/:tripId/share-links", ({ params }) => HttpResponse.json((trip(params.tripId)?.links ?? []).map((l) => ({ ...l, token: undefined })))),
   http.post("*/trips/:tripId/share-links", async ({ params, request }) => {
     const t = trip(params.tripId);
     if (!t) return notFound();
     const b = (await request.json()) as S["ShareLinkCreate"];
-    const l: S["ShareLink"] = { id: id("link_"), token: `share${db.n}`, label: b.label, sections: b.sections, expiresAt: b.expiresAt ?? null, createdAt: now() };
-    t.links.push(l);
+    const token = `share${db.n}`;
+    const l: S["ShareLinkCreated"] = { id: id("link_"), token, hint: token.slice(-4), url: `http://localhost/s/${token}`, label: b.label, sections: b.sections, expiresAt: b.expiresAt ?? null, createdAt: now() };
+    t.links.push({ id: l.id, token, hint: l.hint, label: l.label, sections: l.sections, expiresAt: l.expiresAt, createdAt: l.createdAt });
     return HttpResponse.json(l, { status: 201 });
   }),
   http.delete("*/trips/:tripId/share-links/:rowId", ({ params }) => {

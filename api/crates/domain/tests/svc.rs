@@ -897,6 +897,179 @@ async fn validation_and_cross_trip_references() {
     );
 }
 
+/// L9: ids that point into another trip are rejected (400) on every write that carries a reference.
+#[tokio::test]
+async fn cross_trip_references_are_rejected_on_every_write() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    let (t1, t2) = (
+        trip_with(&e, "own", json!({})).await,
+        trip_with(&e, "own", json!({})).await,
+    );
+    let a1 = e
+        .app
+        .create_stop("own", &t1, &obj(json!({"name": "A"})))
+        .await
+        .unwrap();
+    let a2 = e
+        .app
+        .create_stop("own", &t2, &obj(json!({"name": "B"})))
+        .await
+        .unwrap();
+    let item2 = e
+        .app
+        .create_item(
+            "own",
+            &t2,
+            &a2.id,
+            &obj(json!({"title": "other trip item"})),
+        )
+        .await
+        .unwrap();
+    let leg2 = e
+        .app
+        .create_leg(
+            "own",
+            &t2,
+            &obj(json!({"mode": "train", "toStopId": a2.id})),
+        )
+        .await
+        .unwrap();
+    let lodging1 = e
+        .app
+        .create_lodging("own", &t1, &obj(json!({"name": "H", "stopId": a1.id})))
+        .await
+        .unwrap();
+    let leg1 = e
+        .app
+        .create_leg(
+            "own",
+            &t1,
+            &obj(json!({"mode": "train", "toStopId": a1.id})),
+        )
+        .await
+        .unwrap();
+    let entry1 = e
+        .app
+        .create_entry("own", &t1, "2026-05-02", &obj(json!({"title": "e"})))
+        .await
+        .unwrap();
+    fn bad<T>(r: Result<T, ApiError>) -> u16 {
+        match r {
+            Err(x) => x.status(),
+            Ok(_) => 200,
+        }
+    }
+    // create paths
+    assert_eq!(
+        bad(e
+            .app
+            .create_leg(
+                "own",
+                &t1,
+                &obj(json!({"mode": "bus", "fromStopId": a2.id}))
+            )
+            .await),
+        400
+    );
+    assert_eq!(
+        bad(e
+            .app
+            .create_leg("own", &t1, &obj(json!({"mode": "bus", "toStopId": a2.id})))
+            .await),
+        400
+    );
+    assert_eq!(
+        bad(e
+            .app
+            .create_entry(
+                "own",
+                &t1,
+                "2026-05-02",
+                &obj(json!({"title": "x", "itemId": item2.id}))
+            )
+            .await),
+        400
+    );
+    assert_eq!(
+        bad(e
+            .app
+            .create_entry(
+                "own",
+                &t1,
+                "2026-05-02",
+                &obj(json!({"title": "x", "legId": leg2.id}))
+            )
+            .await),
+        400
+    );
+    // update paths
+    assert_eq!(
+        bad(e
+            .app
+            .update_lodging(
+                "own",
+                &t1,
+                &lodging1.id,
+                &obj(json!({"version": lodging1.version, "stopId": a2.id}))
+            )
+            .await),
+        400
+    );
+    assert_eq!(
+        bad(e
+            .app
+            .update_leg(
+                "own",
+                &t1,
+                &leg1.id,
+                &obj(json!({"version": leg1.version, "fromStopId": a2.id}))
+            )
+            .await),
+        400
+    );
+    assert_eq!(
+        bad(e
+            .app
+            .update_entry(
+                "own",
+                &t1,
+                "2026-05-02",
+                &entry1.id,
+                &obj(json!({"version": entry1.version, "itemId": item2.id}))
+            )
+            .await),
+        400
+    );
+    assert_eq!(
+        bad(e
+            .app
+            .update_entry(
+                "own",
+                &t1,
+                "2026-05-02",
+                &entry1.id,
+                &obj(json!({"version": entry1.version, "legId": leg2.id}))
+            )
+            .await),
+        400
+    );
+    // the same writes with ids of this trip work
+    assert_eq!(
+        bad(e
+            .app
+            .update_entry(
+                "own",
+                &t1,
+                "2026-05-02",
+                &entry1.id,
+                &obj(json!({"version": entry1.version, "legId": leg1.id}))
+            )
+            .await),
+        200
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // sharing: a test per section proves hidden data never appears
 
@@ -947,6 +1120,39 @@ async fn shareable(e: &Env) -> String {
         .await
         .unwrap();
     tid
+}
+
+/// L6: without `summary`, a link shows only the stops something visible points at.
+#[tokio::test]
+async fn shared_stops_are_limited_to_the_referenced_ones_without_summary() {
+    let e = env();
+    let tid = shareable(&e).await;
+    // a second stop with nothing in it, outside the days shown
+    e.app
+        .create_stop(
+            "own",
+            &tid,
+            &obj(json!({"name": "Hidden Town", "country": "JP", "arrivalDate": "2026-03-21", "departureDate": "2026-03-22"})),
+        )
+        .await
+        .unwrap();
+    let names = |t: &triplan_domain::SharedTrip| -> Vec<String> {
+        t.stops.iter().flatten().map(|s| s.name.clone()).collect()
+    };
+    for (sections, want) in [
+        (json!(["lists"]), vec!["Tokyo"]),
+        (json!(["days"]), vec!["Tokyo"]),
+        (json!(["lodging"]), vec![]),
+        (json!(["summary"]), vec!["Tokyo", "Hidden Town"]),
+    ] {
+        let link = e
+            .app
+            .create_share_link("own", &tid, &obj(json!({ "sections": sections })))
+            .await
+            .unwrap();
+        let t = e.app.shared_trip(&link.token).await.unwrap();
+        assert_eq!(names(&t), want, "sections {sections}");
+    }
 }
 
 /// Never present in any shared response, whatever the sections.
@@ -1070,6 +1276,24 @@ async fn shared_day_links_are_filtered_by_section() {
         .unwrap();
     let d = &e.app.shared_trip(&full.token).await.unwrap().days.unwrap()[0];
     assert!(d.entries[0].item_id.is_some() && d.entries[0].leg_id.is_some());
+}
+
+#[tokio::test]
+async fn raw_share_token_is_never_stored_or_listed() {
+    let e = env();
+    let tid = shareable(&e).await;
+    let l = e
+        .app
+        .create_share_link("own", &tid, &obj(json!({"sections": ["summary"]})))
+        .await
+        .unwrap();
+    assert!(l.token.ends_with(&l.hint) && l.hint.len() == 4);
+    let listed =
+        serde_json::to_string(&e.app.list_share_links("own", &tid).await.unwrap()).unwrap();
+    assert!(!listed.contains(&l.token) && listed.contains(&l.hint));
+    let rows = serde_json::to_string(&e.store.scan_all().await.unwrap()).unwrap();
+    assert!(!rows.contains(&l.token), "raw token found in a stored row");
+    assert!(e.app.shared_trip(&l.token).await.is_ok());
 }
 
 #[tokio::test]

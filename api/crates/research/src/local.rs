@@ -11,13 +11,13 @@ use crate::{now_secs, JobQueue, ResearchError, Researcher};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
-pub struct LocalQueue(mpsc::UnboundedSender<String>);
+pub struct LocalQueue(mpsc::UnboundedSender<(String, String)>);
 
 #[async_trait::async_trait]
 impl JobQueue for LocalQueue {
-    async fn send(&self, country: &str) -> Result<(), ResearchError> {
+    async fn send(&self, country: &str, job_id: &str) -> Result<(), ResearchError> {
         self.0
-            .send(country.to_string())
+            .send((country.to_string(), job_id.to_string()))
             .map_err(|_| ResearchError::Store("local worker stopped".into()))
     }
 }
@@ -29,11 +29,11 @@ pub fn start(
     researcher: Arc<dyn Researcher>,
     daily_cap: u32,
 ) -> ResearchRequester {
-    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let (tx, mut rx) = mpsc::unbounded_channel::<(String, String)>();
     let worker = Worker::new(store.clone(), researcher, daily_cap);
     tokio::spawn(async move {
-        while let Some(country) = rx.recv().await {
-            if let Err(e) = worker.process(&country, now_secs()).await {
+        while let Some((country, job_id)) = rx.recv().await {
+            if let Err(e) = worker.process(&country, Some(&job_id), now_secs()).await {
                 tracing::error!(%country, error = %e, "local research job failed");
             }
         }

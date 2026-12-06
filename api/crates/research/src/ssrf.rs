@@ -33,6 +33,7 @@ fn v4_blocked(ip: Ipv4Addr) -> bool {
         || (o[0] == 100 && (o[1] & 0xc0) == 64) // 100.64/10 CGNAT
         || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0/24
         || (o[0] == 198 && (o[1] & 0xfe) == 18) // 198.18/15
+        || (o[0] == 192 && o[1] == 88 && o[2] == 99) // 192.88.99/24 6to4 relay anycast
         || o[0] >= 240
         || o[0] == 0
 }
@@ -59,7 +60,8 @@ fn v6_blocked(ip: Ipv6Addr) -> bool {
     if s[0] == 0x2002 {
         return v4_blocked(embedded(s[1], s[2]));
     }
-    false
+    // 64:ff9b:1::/48 local-use NAT64 and 2001::/32 Teredo tunnel to arbitrary IPv4 hosts: refuse outright.
+    (s[..3] == [0x64, 0xff9b, 1]) || (s[0] == 0x2001 && s[1] == 0)
 }
 
 pub fn is_blocked_ip(ip: IpAddr) -> bool {
@@ -148,6 +150,8 @@ impl Transport for ReqwestTransport {
     async fn get(&self, url: &Url, addr: SocketAddr) -> Result<RawResponse, FetchError> {
         let fail = |e: reqwest::Error| FetchError::Failed(e.to_string());
         let mut b = reqwest::Client::builder()
+            // HTTP(S)_PROXY from the environment must never route around the checked, pinned address.
+            .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
             .timeout(TIMEOUT)
@@ -337,6 +341,11 @@ mod tests {
             "64:ff9b::a00:1",
             "2002:7f00:1::",
             "ff02::1",
+            "2001::1",
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "64:ff9b:1::1",
+            "64:ff9b:1:ffff::8.8.8.8",
+            "192.88.99.1",
         ] {
             assert!(is_blocked_ip(ip(s)), "{s} should be blocked");
         }
@@ -351,6 +360,9 @@ mod tests {
             "172.32.0.1",
             "2606:4700:4700::1111",
             "::ffff:8.8.8.8",
+            "2001:db9::1",
+            "2001:1::1",
+            "192.88.100.1",
         ] {
             assert!(!is_blocked_ip(ip(s)), "{s} should be allowed");
         }

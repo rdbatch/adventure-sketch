@@ -605,7 +605,7 @@ export interface paths {
         put?: never;
         /**
          * Create a read-only link exposing chosen sections (owner/editor)
-         * @description Max 20 links per trip. The section-to-data map is in DESIGN section 6. Free-text notes are shared as written.
+         * @description Max 20 links per trip. The section-to-data map is in DESIGN section 6. Free-text notes are shared as written. The response is the only one that carries the token and URL; only a hash is stored, so list and update return metadata only.
          */
         post: operations["createShareLink"];
         delete?: never;
@@ -1217,18 +1217,24 @@ export interface components {
             /** Format: date-time */
             expiresAt?: string | null;
         };
+        /** @description Link metadata. The token and URL are never part of it; they are returned once, by createShareLink. */
         ShareLink: {
             id: string;
-            /** @description 256-bit random, base64url. Stored hashed; returned to owner/editor on read. */
-            token: string;
-            /** Format: uri */
-            url?: string;
+            /** @description Last 4 characters of the token, to tell links apart. */
+            hint: string;
             label?: string;
             sections: components["schemas"]["Section"][];
             /** Format: date-time */
             expiresAt?: string | null;
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @description Response of createShareLink. The only place the token and URL appear. The server stores only a hash, so they cannot be shown again. */
+        ShareLinkCreated: components["schemas"]["ShareLink"] & {
+            /** @description 256-bit random, base64url. Shown once. */
+            token: string;
+            /** Format: uri */
+            url?: string;
         };
         DestinationList: {
             /** @description True when the user (or the share-link owner) has no homeCountry */
@@ -2702,7 +2708,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ShareLink"];
+                    "application/json": components["schemas"]["ShareLinkCreated"];
                 };
             };
             400: components["responses"]["BadRequest"];

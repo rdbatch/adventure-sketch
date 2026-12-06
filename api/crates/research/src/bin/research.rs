@@ -1,5 +1,5 @@
 //! SQS-triggered Lambda. Batch size 1, message body `{"country":"AU"}`.
-//! Env: TABLE_NAME, BEDROCK_MODEL_ID, SEARCH_SECRET_ARN, DAILY_JOB_CAP (default 50), RESEARCH_MODE (default bedrock).
+//! Env: TABLE_NAME, BEDROCK_MODEL_ID, SEARCH_SECRET_ARN, DAILY_JOB_CAP (default 20), RESEARCH_MODE (default bedrock).
 use aws_lambda_events::event::sqs::SqsEvent;
 use lambda_runtime::{service_fn, Error, LambdaEvent};
 use std::sync::Arc;
@@ -28,16 +28,19 @@ async fn main() -> Result<(), Error> {
         async move {
             for rec in ev.payload.records {
                 let body = rec.body.unwrap_or_default();
-                let country = serde_json::from_str::<serde_json::Value>(&body)
-                    .ok()
-                    .and_then(|v| v.get("country")?.as_str().map(str::to_string));
+                let msg = serde_json::from_str::<serde_json::Value>(&body).ok();
+                let field = |k: &str| {
+                    msg.as_ref()
+                        .and_then(|v| v.get(k)?.as_str().map(str::to_string))
+                };
+                let (country, job_id) = (field("country"), field("jobId"));
                 let Some(country) = country else {
                     tracing::error!("dropping malformed message");
                     continue;
                 };
                 // Err (store failure) makes SQS retry; research failures are stored as `failed` and return Ok.
                 let out: JobOutcome = worker
-                    .process(&country, now_secs())
+                    .process(&country, job_id.as_deref(), now_secs())
                     .await
                     .map_err(|e| Error::from(e.to_string()))?;
                 tracing::info!(%country, ?out, "research job");

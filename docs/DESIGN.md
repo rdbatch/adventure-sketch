@@ -32,7 +32,7 @@ EventBridge daily ──> Lambda "fx-refresh" ──> open.er-api.com ──> Dy
 
 - Web hosting: S3 + CloudFront. `/api/*` is routed to the API on the same domain (see 14).
 - Routing and auth: API Gateway has `ANY /{proxy+}` with the JWT authorizer, plus explicit unauthenticated routes `GET /health`, `GET /meta/countries` and `GET /shared/{proxy+}`. These match `security: []` in openapi (infra tests that the lists agree). The Lambda also rejects a missing claim on every non-public path.
-- `/shared/*` has API Gateway throttling (and optionally a WAF rate rule). Shared responses are `Cache-Control: private, no-store`. Request paths of `/shared/*` are never logged (the token is in the URL). The web `/s/*` page sends `Referrer-Policy: no-referrer`.
+- `/shared/*` has API Gateway throttling and a per-IP WAF rate rule on the CloudFront distribution. A CloudFront web ACL must live in us-east-1, so the WAF is its own stack (`Triplan<Stage>Waf`, cross-region references) next to the us-east-2 app stack; skip it with `-c waf=false`. Both Lambdas have reserved concurrency (api 20, research 2) to cap spend and DynamoDB load; the account needs at least 10 unreserved executions left. Shared responses are `Cache-Control: private, no-store`. Request paths of `/shared/*` are never logged (the token is in the URL). The web `/s/*` page sends `Referrer-Policy: no-referrer`.
 
 ## 3. Entity model
 
@@ -51,7 +51,7 @@ EventBridge daily ──> Lambda "fx-refresh" ──> open.er-api.com ──> Dy
 | Leg | id, version, mode, from/to, departAt, departTz, arriveAt, arriveTz, carrier, number |
 | Day | date, version, title, note |
 | DayEntry | id, version, date, rank, time, title, links to item or leg |
-| ShareLink | id, token hash, tripId, sections[], expiresAt?, label |
+| ShareLink | id, token hash, hint (last 4 of the token), tripId, sections[], expiresAt?, label |
 | FX latest (global) | one item: base, asOf, rates map |
 | PaymentInfo (global) | country, status, data, researchedAt, expiresAt, lockUntil |
 
@@ -91,11 +91,11 @@ Table `triplan` (on-demand billing). Keys: `PK`, `SK`. GSI1: `GSI1PK`, `GSI1SK` 
 | Leg | `TRIP#<tid>` | `LEG#<lid>` | version |
 | Day | `TRIP#<tid>` | `DAY#<yyyy-mm-dd>` | version, title, note |
 | Day entry | `TRIP#<tid>` | `DAY#<yyyy-mm-dd>#ENTRY#<eid>` | version, rank |
-| ShareLink | `TRIP#<tid>` | `SHARE#<id>` | GSI2PK=`SHARE#<token-hash>`, GSI2SK=`SHARE` |
+| ShareLink | `TRIP#<tid>` | `SHARE#<id>` | tokenHash, hint, sections, label, expiresAt, createdAt; GSI2PK=`SHARE#<token-hash>`, GSI2SK=`SHARE` |
 | FX latest (global) | `FX` | `LATEST` | base, asOf, rates (map, about 5 KB) |
 | Payment info (global) | `PAY#<country>` | `INFO` | status, data, researchedAt, expiresAt, lockUntil, ttl |
 
-IDs are ULIDs, so lists sort by creation time. Tokens are stored as SHA-256 hashes; the raw token is shown once (invites). Share links are listed with their token to owner/editors, so the SHARE row also stores the raw token (accepted; KMS encryption is the upgrade).
+IDs are ULIDs, so lists sort by creation time. Tokens are stored as SHA-256 hashes only; the raw token is never stored. An invite token is returned once, by `createInvite`. A share link token and URL are returned once, by `createShareLink` (`ShareLinkCreated`); list and update return metadata only (id, label, sections, expiresAt, createdAt, `hint` = last 4 characters). A lost link cannot be recovered: revoke it and create a new one. The web app shows the new link in a one-time box ("copy now, it will not be shown again").
 
 Note on the Day sort: `DAY#<date>` sorts before `DAY#<date>#ENTRY#...`, so one `begins_with("DAY#")` query returns days with their entries in order.
 
@@ -156,7 +156,7 @@ The owner role cannot be granted, changed or removed through the API. Ownership 
 - A person can see who auto-adds them (`GET /me/added-by`) and opt out (`DELETE /me/added-by/{ownerId}`). The owner's list does not change and shows no signal. A person can leave any trip they joined (`POST /trips/{id}/leave`); the owner cannot leave.
 - Adding a companion later does not change existing trips. Removing one also leaves existing trips as they are.
 - Collaborators can be added ad hoc: `POST /trips/{id}/members` (email, role editor or viewer, owner only). `PATCH` changes role to editor or viewer. `DELETE /trips/{id}/members/{memberId}` removes. `memberId` is the user id, or `pend_<ulid>` for a pending member. No emails appear in paths.
-- Link invites: `POST /trips/{id}/invites` creates a single-use token bound to one email, 7-day expiry. `GET /trips/{id}/invites` lists them and `DELETE .../{inviteId}` revokes. `POST /invites/{token}/accept` requires sign-in and the caller's verified email to equal the invite email, else 403. Expired or used: 410.
+- Link invites: `POST /trips/{id}/invites` creates a single-use token bound to one email, 7-day expiry. `GET /trips/{id}/invites` lists them and `DELETE .../{inviteId}` revokes. `POST /invites/{token}/accept` requires sign-in and the caller's verified email to equal the invite email, else 403. Expired or used: 410. The invite is marked used and the member row is created in one transaction.
 
 ### Share links
 - A read-only URL `https://<web>/s/<token>`. The token is 256 random bits, base64url. No login. Max 20 per trip.
@@ -175,7 +175,7 @@ Section-to-data map:
 | `days` | days and entries. `DayEntry.itemId` is kept only when `lists` or `skipped` is shared, `legId` only when `legs` is shared. |
 | `destinations` | `/shared/{token}/destinations`, using the owner's home currency. |
 
-Stops are exposed by `summary`, and also by `lists` or `days` in the reduced form needed to label them. Free-text `notes` fields are shared as written. The web app warns the owner of this when creating a link.
+Stops are exposed in full by `summary`. Without `summary`, `lists`, `skipped` and `days` expose only the stops that something visible points at (a visible item, a day's stop), reduced to name, country and dates, so a link for one list does not reveal the whole route. Sections that carry ids of other objects (`lodging` with `stopId`, `legs` with `fromStopId` and `toStopId`, `days` with `itemId` and `legId`) expose those ids even when the object they name is hidden; the ids are opaque ULIDs and carry no data. Free-text `notes` fields are shared as written. The web app warns the owner of this when creating a link.
 
 - `GET /shared/{token}/today` needs `days`. Every other field of `SharedTodayView` appears only when its section is shared (`stop`=summary, `lodging`=lodging, `legs`=legs, `destination`=destinations).
 - Links can expire and can be revoked. A revoked token returns 404.
@@ -193,9 +193,10 @@ FX:
 
 Payment research:
 - Row `PAY#<country>/INFO`. Logic uses explicit fields, not DynamoDB TTL (TTL deletion can lag 48 hours and DynamoDB Local does not run it). `ttl` is only for cleanup.
-- `ready`: `expiresAt = researchedAt + 365d`. Readers treat a row past `expiresAt` as stale.
-- `failed`: `expiresAt = now + 1h` so a failure does not block the country for a year.
+- `ready`: `expiresAt = researchedAt + 90d` (a poisoned page must not steer advice for a year). Readers treat a row past `expiresAt` as stale.
+- `failed`: `expiresAt = now + 1h` so a failure does not block the country for long.
 - `pending`: `lockUntil = now + 15min`. Starting research is a conditional put: `attribute_not_exists OR lockUntil < now` (and not a fresh ready row). Only one job per country runs.
+- Job owner: the API writes a random `jobId` into the pending row (lock) and into the SQS message `{country, jobId}`. The worker flips `pending` to `running` with a conditional update on `jobId` (also allowed for `running` with an expired lock, a retry of a crashed run) and skips everything else (duplicate delivery, a job replaced by a refresh). `ready` and `failed` are written conditionally on the same `jobId`, so a stale job cannot overwrite. The daily job slot is taken when the claim is the first, so retries do not use a second one. The API reports `running` as `pending`.
 - Content is about the destination only, shared across users and trips.
 - Advisory link: built from a static table in the domain crate (country slug). Only shown when the home country is US. Other home countries are an open item.
 - Foreign means `stop.country != user.homeCountry`. Without a homeCountry, `GET destinations` returns `needsHomeCountry: true` and no items, so web can prompt.
@@ -211,7 +212,7 @@ Country data: the backend owns a static table (code, name, currencies, IANA time
 - Inputs and abuse: `country` must be in the country table and the trip must have a stop in it (`refresh` and stop writes both check). Unknown codes never start a job.
 - `fetch` tool rules (SSRF): http and https only, ports 80 and 443 only. Resolve DNS first and refuse private, loopback, link-local and metadata addresses (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, ::1, fc00::/7, fe80::/10), including after redirects (follow at most 3, re-check each). Also refuse the Lambda runtime API on 127.0.0.1:9001. Response size cap 1 MB, timeout 10 s, text content types only.
 - Poisoning: fetched pages are untrusted and the result is cached for all users. Output is validated against a strict schema: enums for acceptance, length-limited strings (see openapi), unknown fields dropped, at most 10 sources. Web renders all text as plain text, never HTML or markdown.
-- Cost control: one job per country per year, `refresh` limited to 1 per 24h per country, a cap on tool calls (at most 10) and output tokens per job, a per-account daily job cap in code, and a CloudWatch/Budgets alarm. The Lambda fails soft (status `failed`) when the search key or Bedrock access is missing.
+- Cost control: one job per country per 90 days, `refresh` limited to 1 per 24h per country (a conditional put of a marker row, written only after the research lock was taken; a refused refresh restores the row), per job at most 8 search/fetch calls, 60k characters of page text, 150k input tokens and 12k output tokens (both attempts of a job share one budget), a per-account daily job cap in code (default 20, one slot per job, not per retry), and a CloudWatch/Budgets alarm. The Lambda fails soft (status `failed`) when the search key or Bedrock access is missing.
 
 ## 9. Async flow
 

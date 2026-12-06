@@ -1212,7 +1212,7 @@ paths:
       - sharing
       operationId: createShareLink
       summary: Create a read-only link exposing chosen sections (owner/editor)
-      description: Max 20 links per trip. The section-to-data map is in DESIGN section 6. Free-text notes are shared as written.
+      description: Max 20 links per trip. The section-to-data map is in DESIGN section 6. Free-text notes are shared as written. The response is the only one that carries the token and URL; only a hash is stored, so list and update return metadata only.
       requestBody:
         required: true
         content:
@@ -1225,7 +1225,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ShareLink'
+                $ref: '#/components/schemas/ShareLinkCreated'
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -2704,20 +2704,18 @@ components:
           format: date-time
     ShareLink:
       type: object
+      description: Link metadata. The token and URL are never part of it; they are returned once, by createShareLink.
       required:
       - id
-      - token
+      - hint
       - sections
       - createdAt
       properties:
         id:
           type: string
-        token:
+        hint:
           type: string
-          description: 256-bit random, base64url. Stored hashed; returned to owner/editor on read.
-        url:
-          type: string
-          format: uri
+          description: Last 4 characters of the token, to tell links apart.
         label:
           type: string
           maxLength: 100
@@ -2736,6 +2734,20 @@ components:
         createdAt:
           type: string
           format: date-time
+    ShareLinkCreated:
+      description: Response of createShareLink. The only place the token and URL appear. The server stores only a hash, so they cannot be shown again.
+      allOf:
+      - $ref: '#/components/schemas/ShareLink'
+      - type: object
+        required:
+        - token
+        properties:
+          token:
+            type: string
+            description: 256-bit random, base64url. Shown once.
+          url:
+            type: string
+            format: uri
     DestinationList:
       type: object
       required:

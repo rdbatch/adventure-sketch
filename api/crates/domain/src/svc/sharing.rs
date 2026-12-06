@@ -146,24 +146,35 @@ fn shared_day(
     }
 }
 
-fn exposed_stops(b: &Bundle, sections: &[Section]) -> Vec<SharedStop> {
+/// Stops a link may show. `summary` shares every stop in full. Without it, `lists`, `skipped` and `days` show only the
+/// stops that something visible points at (a visible item, a day), reduced to name, country and dates. `extra` is the
+/// stop of the day a Today view is about.
+fn exposed_stops(
+    b: &Bundle,
+    sections: &[Section],
+    items: &[SharedItem],
+    extra: Option<&str>,
+) -> Vec<SharedStop> {
     if sections.contains(&Section::Summary) {
-        b.stops.iter().map(full_stop).collect()
-    } else if [Section::Lists, Section::Skipped, Section::Days]
-        .iter()
-        .any(|s| sections.contains(s))
-    {
-        b.stops.iter().map(label_stop).collect()
-    } else {
-        vec![]
+        return b.stops.iter().map(full_stop).collect();
     }
+    let mut used: Vec<&str> = items.iter().map(|i| i.stop_id.as_str()).collect();
+    if sections.contains(&Section::Days) {
+        used.extend(b.days.iter().filter_map(|d| d.stop_id.as_deref()));
+        used.extend(extra);
+    }
+    b.stops
+        .iter()
+        .filter(|s| used.contains(&s.id.as_str()))
+        .map(label_stop)
+        .collect()
 }
 
 /// The `GET /shared/{token}` body for the given sections.
 pub fn build_shared_trip(b: &Bundle, sections: &[Section]) -> SharedTrip {
     let has = |s: Section| sections.contains(&s);
-    let stops = exposed_stops(b, sections);
     let items = visible_items(b, sections);
+    let stops = exposed_stops(b, sections, &items, None);
     SharedTrip {
         name: b.meta.name.clone(),
         start_date: b.meta.start_date.clone().filter(|_| has(Section::Summary)),
@@ -191,8 +202,8 @@ pub fn build_shared_today(
 ) -> SharedTodayView {
     let has = |s: Section| sections.contains(&s);
     let ds = c.date.format("%Y-%m-%d").to_string();
-    let stops = exposed_stops(b, sections);
     let items = visible_items(b, sections);
+    let stops = exposed_stops(b, sections, &items, c.stop.as_ref().map(|s| s.id.as_str()));
     let mut day = b
         .days
         .iter()
@@ -250,14 +261,9 @@ fn parse_expiry(v: &Value) -> ApiResult<Option<String>> {
 
 impl App {
     fn link_view(&self, r: &Row) -> ShareLink {
-        let token = s(r, "token").unwrap_or("").to_string();
         ShareLink {
             id: s(r, "id").unwrap_or("").into(),
-            url: self
-                .web_base_url
-                .as_ref()
-                .map(|b| format!("{}/s/{token}", b.trim_end_matches('/'))),
-            token,
+            hint: s(r, "hint").unwrap_or("").into(),
             label: s(r, "label").map(String::from),
             sections: r
                 .get("sections")
@@ -284,7 +290,7 @@ impl App {
         uid: &str,
         tid: &str,
         body: &Map<String, Value>,
-    ) -> ApiResult<ShareLink> {
+    ) -> ApiResult<ShareLinkCreated> {
         self.need(tid, uid, Role::Editor).await?;
         let sections = parse_sections(body.get("sections").unwrap_or(&Value::Null))?;
         let label = body
@@ -309,15 +315,18 @@ impl App {
             return Err(ApiError::bad("at most 20 share links per trip"));
         }
         let (id, token) = (new_id(), new_token());
-        // shortcut: the raw token is stored so owners and editors can read their links back (the contract returns it
-        // in every ShareLink). Lookup uses the hash. Upgrade: encrypt the token with a KMS key if that matters.
+        // The raw token is never stored: only its hash (lookup) and its last 4 characters (hint).
         let hash = sha256_hex(&token);
+        let hint: String = {
+            let c: Vec<char> = token.chars().collect();
+            c[c.len().saturating_sub(4)..].iter().collect()
+        };
         let mut r = Row::new();
         for (k, v) in [
             ("PK", json!(trip_pk(tid))),
             ("SK", json!(format!("SHARE#{id}"))),
             ("id", json!(id)),
-            ("token", json!(token)),
+            ("hint", json!(hint)),
             ("tokenHash", json!(hash)),
             ("sections", json!(sections)),
             ("createdAt", json!(self.now_s())),
@@ -333,7 +342,20 @@ impl App {
             r.insert("expiresAt".into(), e.into());
         }
         self.store.put(r.clone(), Cond::NotExists).await?;
-        Ok(self.link_view(&r))
+        let v = self.link_view(&r);
+        Ok(ShareLinkCreated {
+            url: self
+                .web_base_url
+                .as_ref()
+                .map(|b| format!("{}/s/{token}", b.trim_end_matches('/'))),
+            token,
+            id: v.id,
+            hint: v.hint,
+            label: v.label,
+            sections: v.sections,
+            expires_at: v.expires_at,
+            created_at: v.created_at,
+        })
     }
 
     pub async fn update_share_link(

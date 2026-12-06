@@ -289,18 +289,19 @@ impl App {
         let version = inv.get("version").and_then(Value::as_u64).unwrap_or(1);
         inv.insert("usedAt".into(), self.now_s().into());
         inv.insert("version".into(), (version + 1).into());
-        // single use: only one caller wins this write
-        self.store
-            .put(inv, Cond::Version(version))
-            .await
-            .map_err(|e| match e {
-                StoreError::ConditionFailed => ApiError::Gone,
-                o => o.into(),
-            })?;
+        // Single use: only one caller wins the version condition. The invite and the member row are written in one
+        // transaction, so a failure cannot spend the invite without making the caller a member.
+        let mut ops = vec![Op::Put(inv, Cond::Version(version))];
         if self.role(&tid, &id.sub).await.is_err() {
-            let row = self.build_member_row(&tid, &id.sub, role).await?;
-            self.store.put(row, Cond::NotExists).await?;
+            ops.push(Op::Put(
+                self.build_member_row(&tid, &id.sub, role).await?,
+                Cond::NotExists,
+            ));
         }
+        self.store.transact(ops).await.map_err(|e| match e {
+            StoreError::ConditionFailed => ApiError::Gone,
+            o => o.into(),
+        })?;
         let mut m = self.member_view_of(&tid, &id.sub).await?;
         m.trip_id = Some(tid);
         Ok(m)
