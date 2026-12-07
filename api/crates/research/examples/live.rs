@@ -10,7 +10,7 @@ use std::sync::Arc;
 use triplan_research::agent::{AgentConfig, AgentResearcher};
 use triplan_research::llm::{BedrockLlm, Llm, LlmResponse, Message, ToolSpec};
 use triplan_research::search::{AgentCoreSearcher, Hit, Searcher};
-use triplan_research::ssrf::SafeFetcher;
+use triplan_research::ssrf::{FetchError, Fetcher, Page, SafeFetcher};
 use triplan_research::{ResearchError, Researcher};
 
 struct TraceLlm(BedrockLlm);
@@ -52,8 +52,29 @@ impl Searcher for TraceSearch {
     }
 }
 
+struct TraceFetch(SafeFetcher);
+#[async_trait::async_trait]
+impl Fetcher for TraceFetch {
+    async fn fetch(&self, u: &str) -> Result<Page, FetchError> {
+        let r = self.0.fetch(u).await;
+        match &r {
+            Ok(p) => eprintln!(
+                "[fetch] {u} -> ok final={} chars={}",
+                p.final_url,
+                p.text.chars().count()
+            ),
+            Err(e) => eprintln!("[fetch] {u} -> error: {e}"),
+        }
+        r
+    }
+}
+
 #[tokio::main]
 async fn main() {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_max_level(tracing::Level::WARN)
+        .init();
     let conf = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
     let model = std::env::var("BEDROCK_MODEL_ID").expect("BEDROCK_MODEL_ID");
     let url = std::env::var("AGENTCORE_GATEWAY_URL").expect("AGENTCORE_GATEWAY_URL");
@@ -68,7 +89,7 @@ async fn main() {
     let r = AgentResearcher::new(
         Arc::new(TraceLlm(llm)),
         Arc::new(TraceSearch(search)),
-        Arc::new(SafeFetcher::system()),
+        Arc::new(TraceFetch(SafeFetcher::system())),
         AgentConfig::default(),
     );
     let mut failed = false;

@@ -180,7 +180,7 @@ impl Worker {
                 JobOutcome::Ready,
             ),
             Err(e) => {
-                tracing::warn!(country, error = %e, "research failed");
+                tracing::warn!(country, error = %e, code = e.code(), "research failed");
                 (
                     self.store.put_failed(country, now, job_id).await?,
                     JobOutcome::Failed,

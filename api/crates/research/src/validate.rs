@@ -72,7 +72,7 @@ fn text(v: &Value, key: &str, max: usize) -> Result<Option<String>, ResearchErro
 fn acceptance(v: &Value, key: &str) -> Result<Acceptance, ResearchError> {
     match v.get(key) {
         None | Some(Value::Null) => Ok(Acceptance::Unknown),
-        Some(Value::String(s)) => match s.as_str() {
+        Some(Value::String(s)) => match s.trim().to_lowercase().as_str() {
             "widespread" => Ok(Acceptance::Widespread),
             "common" => Ok(Acceptance::Common),
             "limited" => Ok(Acceptance::Limited),
@@ -87,15 +87,61 @@ fn acceptance(v: &Value, key: &str) -> Result<Acceptance, ResearchError> {
     }
 }
 
+/// The model's `sources` as a list of items (objects or URL strings). Tolerates what models really send:
+/// a JSON array, a single object, a JSON-encoded array in a string, or URLs in one string.
+/// None when `sources` is absent or of another type.
+fn source_items(v: Option<&Value>) -> Option<Vec<Value>> {
+    match v? {
+        Value::Array(a) => Some(a.clone()),
+        Value::Object(_) => Some(vec![v?.clone()]),
+        Value::String(t) => match serde_json::from_str::<Value>(t.trim()) {
+            Ok(Value::Array(a)) => Some(a),
+            Ok(o @ Value::Object(_)) => Some(vec![o]),
+            _ => Some(
+                t.split(|c: char| c.is_whitespace() || c == ',')
+                    .filter(|x| !x.is_empty())
+                    .map(|x| Value::String(x.to_string()))
+                    .collect(),
+            ),
+        },
+        _ => None,
+    }
+}
+
+/// Short reason code for logs, from a validation message. No secrets, no model text.
+pub fn reason_code(msg: &str) -> &'static str {
+    if msg.starts_with("sources must be") {
+        "sources_missing"
+    } else if msg.starts_with("at least one source") {
+        "sources_not_seen"
+    } else if msg.contains("is not one of") {
+        "bad_enum"
+    } else if msg.starts_with("no content") {
+        "no_content"
+    } else if msg.contains("must be a string") || msg.contains("must be an object") {
+        "bad_type"
+    } else if msg.contains("cut off") {
+        "cut_off"
+    } else {
+        "other"
+    }
+}
+
 /// Canonical form used to compare source URLs with observed URLs.
 pub fn norm_url(u: &str) -> Option<String> {
     let p = url::Url::parse(u).ok()?;
     if !matches!(p.scheme(), "http" | "https") {
         return None;
     }
-    let mut p = p;
-    p.set_fragment(None);
-    Some(p.as_str().trim_end_matches('/').to_string())
+    // Same page whether the model (or a redirect) wrote http or https, with or without www, a fragment or a final slash.
+    let host = p.host_str()?.trim_start_matches("www.").to_string();
+    let port = p.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let q = p.query().map(|q| format!("?{q}")).unwrap_or_default();
+    Some(
+        format!("{host}{port}{}{q}", p.path())
+            .trim_end_matches('/')
+            .to_string(),
+    )
 }
 
 /// `observed`: normalized URLs from search results and fetched pages.
@@ -120,15 +166,24 @@ pub fn validate(v: &Value, observed: &HashSet<String>) -> Result<PaymentData, Re
             None
         },
     };
-    let raw = match v.get("sources") {
-        Some(Value::Array(a)) => a,
-        _ => return bad("sources must be an array with at least one URL"),
+    let Some(raw) = source_items(v.get("sources")) else {
+        return bad("sources must be an array with at least one URL");
     };
     let mut seen = HashSet::new();
     let mut sources = Vec::new();
-    for s in raw {
-        let Some(u) = s.get("url").and_then(Value::as_str) else {
-            continue;
+    for s in &raw {
+        let (u, title_v) = match s {
+            Value::String(u) => (u.as_str(), None),
+            Value::Object(_) => {
+                let Some(u) = ["url", "uri", "link", "href"]
+                    .iter()
+                    .find_map(|k| s.get(*k).and_then(Value::as_str))
+                else {
+                    continue;
+                };
+                (u, s.get("title").and_then(Value::as_str))
+            }
+            _ => continue,
         };
         if u.len() > MAX_URL {
             continue;
@@ -137,10 +192,7 @@ pub fn validate(v: &Value, observed: &HashSet<String>) -> Result<PaymentData, Re
         if !observed.contains(&n) || !seen.insert(n) {
             continue;
         }
-        let title = s
-            .get("title")
-            .and_then(Value::as_str)
-            .and_then(|t| clean(t, MAX_TITLE));
+        let title = title_v.and_then(|t| clean(t, MAX_TITLE));
         sources.push(Source {
             url: u.to_string(),
             title,
@@ -182,6 +234,45 @@ mod tests {
         let out = serde_json::to_value(&d).unwrap();
         assert!(out.get("isAdmin").is_none() && out["cardAcceptance"].get("evil").is_none());
         assert!(out["sources"][0].get("extra").is_none());
+    }
+
+    #[test]
+    fn accepts_the_source_shapes_models_send() {
+        let obs = seen(&["https://a.example/p", "https://b.example/q"]);
+        let mk = |s: Value| json!({"cashUsage":"x","sources":s});
+        for s in [
+            json!(["https://a.example/p"]),
+            json!({"url":"https://a.example/p"}),
+            json!("https://a.example/p"),
+            json!("https://a.example/p, https://b.example/q"),
+            json!("[{\"url\":\"https://a.example/p\",\"title\":\"A\"}]"),
+            json!([{"link":"https://a.example/p"}]),
+        ] {
+            assert!(validate(&mk(s.clone()), &obs).is_ok(), "{s}");
+        }
+        assert!(validate(&mk(json!(5)), &obs).is_err());
+        assert!(validate(&mk(json!([])), &obs).is_err());
+    }
+
+    #[test]
+    fn card_levels_ignore_case_and_spaces() {
+        let v = json!({"cashUsage":"x","cardAcceptance":{"visa":" Limited ","amex":"RARE"},"sources":["https://a.example"]});
+        let d = validate(&v, &seen(&["https://a.example"])).unwrap();
+        assert_eq!(d.card_acceptance.visa, Acceptance::Limited);
+        assert_eq!(d.card_acceptance.amex, Acceptance::Rare);
+    }
+
+    #[test]
+    fn reason_codes() {
+        assert_eq!(
+            reason_code("sources must be an array with at least one URL"),
+            "sources_missing"
+        );
+        assert_eq!(
+            reason_code("at least one source URL that you found"),
+            "sources_not_seen"
+        );
+        assert_eq!(reason_code("visa: 'x' is not one of a|b"), "bad_enum");
     }
 
     #[test]

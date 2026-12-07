@@ -166,6 +166,19 @@ pub enum ResearchError {
     Store(String),
 }
 
+impl ResearchError {
+    /// Short reason code for logs (no secrets, no model text).
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Invalid(m) => validate::reason_code(m),
+            Self::Budget(_) => "budget",
+            Self::NotConfigured(_) => "not_configured",
+            Self::Model(_) => "model",
+            Self::Store(_) => "store",
+        }
+    }
+}
+
 /// Produces research for a country. Implementations: [`agent::AgentResearcher`], [`service::StubResearcher`].
 #[async_trait::async_trait]
 pub trait Researcher: Send + Sync {
