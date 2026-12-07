@@ -41,6 +41,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/meta/cities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * City typeahead. Case and accent insensitive prefix match, biggest cities first.
+         * @description Static GeoNames data (CC BY 4.0), bundled with the API. Needs a sign-in so it cannot be scraped anonymously; `Cache-Control: private, max-age=86400`. Fewer than 2 characters returns an empty list. Every result has a country that is in the country table and a valid IANA zone, so it can be used as a Stop as is.
+         */
+        get: operations["searchCities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -777,6 +797,16 @@ export interface components {
          * @enum {string}
          */
         LegMode: "flight" | "train" | "ferry" | "bus" | "car" | "other";
+        CitySuggestion: {
+            name: string;
+            /** @description Only when it differs from name */
+            asciiName?: string;
+            country: components["schemas"]["Country"];
+            countryName: string;
+            /** @description IANA zone */
+            timezone: string;
+            population: number;
+        };
         CountryMeta: {
             code: components["schemas"]["Country"];
             name: string;
@@ -862,7 +892,6 @@ export interface components {
         };
         StopFields: {
             name?: string;
-            region?: string;
             country?: components["schemas"]["Country"];
             timezone?: string;
             /** Format: date */
@@ -881,6 +910,8 @@ export interface components {
             name: string;
             id: string;
             version: number;
+            /** @description Only in GET /trips/{tripId}, only for a stop in a country other than the viewer's home country (and only when the viewer's home country has an advisory source). Never stored. */
+            readonly advisoryUrl?: string;
         };
         ItemFields: {
             title?: string;
@@ -1034,7 +1065,6 @@ export interface components {
         SharedStop: {
             id: string;
             name: string;
-            region?: string;
             country?: components["schemas"]["Country"];
             timezone?: string;
             /** Format: date */
@@ -1409,6 +1439,31 @@ export interface operations {
                     "application/json": components["schemas"]["CountryMeta"][];
                 };
             };
+        };
+    };
+    searchCities: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitySuggestion"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     getMe: {

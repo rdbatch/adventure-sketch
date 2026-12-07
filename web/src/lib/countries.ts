@@ -17,4 +17,4 @@ export function useCountries(): S["CountryMeta"][] {
   return useLoad(loadCountries, []).data ?? [];
 }
 
-export const countryOptions = (cs: S["CountryMeta"][]) => cs.map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }));
+export const countryOptions = (cs: S["CountryMeta"][]) => cs.map((c) => ({ value: c.code, label: c.name }));

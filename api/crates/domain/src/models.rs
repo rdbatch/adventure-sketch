@@ -116,13 +116,14 @@ opt! {
         pub id: String,
         pub version: u64,
         pub name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")] pub region: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub country: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub timezone: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub arrival_date: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub departure_date: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub rank: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub notes: Option<String>,
+        /// Read only, set by GET /trips/{id} for stops in a country other than the viewer's home country. Never stored.
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub advisory_url: Option<String>,
     }
     pub struct Item {
         pub id: String,
@@ -250,6 +251,14 @@ opt! {
         pub expires_at: Option<String>,
         pub created_at: String,
     }
+    pub struct CitySuggestion {
+        pub name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub ascii_name: Option<String>,
+        pub country: String,
+        pub country_name: String,
+        pub timezone: String,
+        pub population: u64,
+    }
     pub struct CountryMeta {
         pub code: String,
         pub name: String,
@@ -311,7 +320,6 @@ opt! {
     pub struct SharedStop {
         pub id: String,
         pub name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")] pub region: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub country: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub timezone: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub arrival_date: Option<String>,
@@ -447,7 +455,6 @@ pub fn merge<T: DeserializeOwned>(
 
 pub const STOP_FIELDS: &[&str] = &[
     "name",
-    "region",
     "country",
     "timezone",
     "arrivalDate",

@@ -7,23 +7,21 @@ import { useTrip } from "./context";
 import { CityList, LegList, LodgingList, StayByDay, ItemLine } from "./views";
 import type { S } from "../api/client";
 
-export function stopFields(countries: S["CountryMeta"][]): FieldSpec[] {
+const allZones = (): string[] => (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
+
+/** Time zone choices: the country's zones first, then every zone, plus the current value (a picked city may use a zone the list lacks). */
+export function zoneOptions(countries: S["CountryMeta"][], v: Record<string, string>) {
+  const own = countries.find((c) => c.code === v.country)?.timezones ?? [];
+  const zones = [...new Set([...own, ...(v.timezone ? [v.timezone] : []), ...allZones()])];
+  return zones.map((z) => ({ value: z, label: z }));
+}
+
+export function stopFields(countries: S["CountryMeta"][], trip?: { startDate?: string; endDate?: string }): FieldSpec[] {
   return [
-    { key: "name", label: "City or place name", required: true },
-    { key: "region", label: "Region" },
+    { key: "name", label: "City or place name", type: "city", required: true, hint: "Start typing to pick a city. Any other place name works too." },
     { key: "country", label: "Country", type: "select", options: countryOptions(countries) },
-    {
-      key: "timezone",
-      label: "Time zone",
-      type: "select",
-      options: (v) => {
-        const zones = countries.find((c) => c.code === v.country)?.timezones ?? [];
-        const all = zones.length ? zones : (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
-        return all.map((z) => ({ value: z, label: z }));
-      },
-    },
-    { key: "arrivalDate", label: "Arrive", type: "date" },
-    { key: "departureDate", label: "Depart", type: "date" },
+    { key: "timezone", label: "Time zone", type: "select", options: (v) => zoneOptions(countries, v) },
+    { key: "arrivalDate", key2: "departureDate", label: "Dates", type: "dateRange", min: () => trip?.startDate, max: () => trip?.endDate },
     { key: "notes", label: "Notes", type: "textarea" },
   ];
 }
@@ -53,8 +51,7 @@ function TripHeader() {
         initial={{ version: trip.version, name: trip.name, startDate: trip.startDate, endDate: trip.endDate, description: trip.description }}
         fields={[
           { key: "name", label: "Trip name", required: true },
-          { key: "startDate", label: "Start date", type: "date" },
-          { key: "endDate", label: "End date", type: "date" },
+          { key: "startDate", key2: "endDate", label: "Trip dates", type: "dateRange" },
           { key: "description", label: "Description", type: "textarea" },
         ]}
         onCancel={() => setEditing(false)}
@@ -103,7 +100,7 @@ export function Summary() {
             canEdit &&
             (editId === s.id ? (
               <EntityForm
-                fields={stopFields(countries)}
+                fields={stopFields(countries, trip)}
                 initial={s}
                 onCancel={() => setEditId(undefined)}
                 onSubmit={async (v) => {
@@ -130,7 +127,7 @@ export function Summary() {
         {canEdit &&
           (adding ? (
             <EntityForm
-              fields={stopFields(countries)}
+              fields={stopFields(countries, trip)}
               submitLabel="Add city"
               onCancel={() => setAdding(false)}
               onSubmit={async (v) => {

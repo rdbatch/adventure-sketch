@@ -28,3 +28,19 @@ export async function loginAs(browser: Browser, user: string): Promise<Page> {
 }
 
 export const shot = (page: Page, name: string) => page.screenshot({ path: `screenshots/${name}.png`, scale: "css" });
+
+/** Opens the date range picker under `label`, pages to the months and clicks the first and the last day. */
+export async function pickRange(page: Page, label: string, from: string, to: string) {
+  const form = page.locator("form").filter({ has: page.locator(`label:text-is("${label}")`) }).last();
+  await form.locator(`label:text-is("${label}")`).locator("xpath=following-sibling::*[1]//button").first().click();
+  const panel = page.getByRole("dialog", { name: new RegExp(label) });
+  for (const d of [from, to]) {
+    const cell = panel.locator(`button[data-date="${d}"]`);
+    for (let i = 0; i < 24 && !(await cell.count()); i++) {
+      const next = new Date(d) > new Date(await panel.locator("button[data-date]").first().getAttribute("data-date") as string);
+      await panel.getByRole("button", { name: next ? "Next month" : "Previous month" }).click();
+    }
+    await cell.click();
+  }
+  await expect(panel).toBeHidden();
+}

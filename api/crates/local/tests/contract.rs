@@ -157,6 +157,20 @@ async fn every_operation_matches_the_contract() {
         .unwrap()
         .iter()
         .any(|x| x["code"] == "JP"));
+    c.call("GET", "/meta/cities?q=tok", &[], None, None, 401)
+        .await;
+    let cities = c
+        .call(
+            "GET",
+            "/meta/cities?q=tok&limit=3",
+            &[],
+            Some(alice),
+            None,
+            200,
+        )
+        .await;
+    assert_eq!(cities[0]["name"], "Tokyo");
+    assert_eq!(cities[0]["timezone"], "Asia/Tokyo");
     c.call("GET", "/me", &[], None, None, 401).await;
     c.call("GET", "/trips", &[], Some("Bearer nope"), None, 401)
         .await;

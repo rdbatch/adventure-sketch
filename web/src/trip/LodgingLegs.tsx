@@ -16,9 +16,8 @@ export function Lodging() {
   const fields: FieldSpec[] = [
     { key: "name", label: "Name", required: true },
     { key: "stopId", label: "City", type: "select", options: stops.map((s) => ({ value: s.id, label: s.name })) },
-    { key: "checkInDate", label: "Check in date", type: "date" },
+    { key: "checkInDate", key2: "checkOutDate", label: "Check in and out", type: "dateRange" },
     { key: "checkInTime", label: "Check in time", type: "time" },
-    { key: "checkOutDate", label: "Check out date", type: "date" },
     { key: "checkOutTime", label: "Check out time", type: "time" },
     { key: "address", label: "Address" },
     { key: "confirmation", label: "Confirmation number" },

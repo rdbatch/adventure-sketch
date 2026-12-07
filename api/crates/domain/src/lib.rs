@@ -1,5 +1,6 @@
 //! Domain: models, validation, country table and the application service. No AWS, no HTTP.
 //! Shapes must match docs/openapi.yaml.
+pub mod cities;
 pub mod countries;
 pub mod error;
 pub mod models;

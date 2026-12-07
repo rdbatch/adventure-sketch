@@ -118,6 +118,7 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/health", get(|| async { Json(Health::ok()) }))
         .route("/meta/countries", get(list_countries))
+        .route("/meta/cities", get(list_cities))
         .route("/me", get(get_me).put(update_me).delete(delete_me))
         .route("/me/companions", get(list_companions).post(add_companion))
         .route("/me/companions/:cid", delete(remove_companion))
@@ -198,6 +199,20 @@ async fn list_countries() -> impl IntoResponse {
     (
         [(header::CACHE_CONTROL, "public, max-age=86400")],
         Json(countries::all()),
+    )
+}
+
+#[derive(Deserialize)]
+struct CityQ {
+    q: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn list_cities(Auth(_): Auth, Query(q): Query<CityQ>) -> impl IntoResponse {
+    let found = triplan_domain::cities::search(q.q.as_deref().unwrap_or(""), q.limit.unwrap_or(8));
+    (
+        [(header::CACHE_CONTROL, "private, max-age=86400")],
+        Json(found),
     )
 }
 

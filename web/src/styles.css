@@ -33,3 +33,28 @@ button.secondary { background: #fff; color: var(--accent); } button.small { padd
 .url { overflow-wrap: anywhere; } .ai-note { font-style: italic; }
 @media (max-width: 520px) { main { padding: .6rem; } .form.row { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+/* city typeahead */
+.combo { position: relative; }
+.combo-list { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: .2rem 0; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.12); max-height: 18rem; overflow-y: auto; }
+.combo-list[hidden] { display: none; }
+.combo-list li { padding: .45rem .75rem; cursor: pointer; overflow-wrap: anywhere; } .combo-list li.active, .combo-list li:hover { background: #e3efff; }
+
+/* date range picker */
+.daterange { position: relative; }
+.daterange-trigger { width: 100%; text-align: left; color: var(--fg); border-color: var(--line); overflow-wrap: anywhere; }
+.daterange-panel { position: absolute; z-index: 30; left: 0; top: 100%; margin-top: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .75rem; box-shadow: 0 8px 24px rgba(0,0,0,.16); max-width: calc(100vw - 2rem); box-sizing: border-box; }
+.daterange-help { margin: 0 0 .4rem; font-size: .85rem; }
+.daterange-months { display: flex; gap: 1.5rem; }
+.daterange-month { width: 17.5rem; max-width: 100%; }
+.daterange-head { display: grid; grid-template-columns: 2.2rem 1fr 2.2rem; align-items: center; text-align: center; margin-bottom: .3rem; }
+.daterange-row, .daterange-days { display: grid; grid-template-columns: repeat(7, 1fr); }
+.daterange-dow { text-align: center; font-size: .75rem; color: var(--muted); padding: .2rem 0; }
+.daterange-day { padding: 0; height: 2.4rem; border: 0; border-radius: 0; background: transparent; color: var(--fg); font-variant-numeric: tabular-nums; }
+.daterange-day:hover:not(:disabled) { background: #e3efff; }
+.daterange-day.in { background: #d6e6ff; }
+.daterange-day.edge { background: var(--accent); color: #fff; border-radius: 6px; }
+.daterange-day.today { font-weight: 700; text-decoration: underline; }
+.daterange-day:disabled { color: #b5bac6; opacity: 1; cursor: not-allowed; }
+.daterange-day:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; position: relative; }
+.daterange-panel .row { margin-top: .5rem; justify-content: space-between; }

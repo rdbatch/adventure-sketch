@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage } from "./api/client";
+import { CityInput } from "./CityInput";
+import { DateRange } from "./DateRange";
 
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T>();
@@ -68,10 +70,15 @@ export type Option = { value: string; label: string };
 export type FieldSpec = {
   key: string;
   label: string;
-  type?: "text" | "date" | "time" | "datetime-local" | "textarea" | "select" | "number" | "url";
+  type?: "text" | "city" | "dateRange" | "date" | "time" | "datetime-local" | "textarea" | "select" | "number" | "url";
   options?: Option[] | ((values: Record<string, string>) => Option[]);
   required?: boolean;
   hint?: string;
+  /** dateRange: `key` is the start, `key2` the end. */
+  key2?: string;
+  /** dateRange: the days that can be picked. */
+  min?: (values: Record<string, string>) => string | undefined;
+  max?: (values: Record<string, string>) => string | undefined;
 };
 
 /** A small form driven by a field list. Empty fields are returned as "" so callers decide how to clear. */
@@ -88,7 +95,7 @@ export function EntityForm({
   onSubmit: (values: Record<string, string>) => Promise<unknown> | unknown;
   onCancel?: () => void;
 }) {
-  const fromInitial = () => Object.fromEntries(fields.map((f) => [f.key, String((initial as Record<string, unknown>)[f.key] ?? "")]));
+  const fromInitial = () => Object.fromEntries(fields.flatMap((f) => [f.key, f.key2].filter((k): k is string => !!k).map((k) => [k, String((initial as Record<string, unknown>)[k] ?? "")])));
   const [values, setValues] = useState<Record<string, string>>(fromInitial);
   // After "Reload latest" the entity has a new version: show the fresh values instead of the stale draft.
   const version = (initial as { version?: number }).version;
@@ -121,7 +128,25 @@ export function EntityForm({
         return (
           <div className="field" key={f.key}>
             <label htmlFor={id}>{f.label}</label>
-            {f.type === "textarea" ? (
+            {f.type === "city" ? (
+              <CityInput
+                id={id}
+                value={values[f.key]}
+                required={f.required}
+                onText={set}
+                onPick={(c) => setValues((p) => ({ ...p, [f.key]: c.name, country: c.country, timezone: c.timezone }))}
+              />
+            ) : f.type === "dateRange" && f.key2 ? (
+              <DateRange
+                id={id}
+                label={f.label}
+                start={values[f.key]}
+                end={values[f.key2]}
+                min={f.min?.(values)}
+                max={f.max?.(values)}
+                onChange={(a, b) => setValues((p) => ({ ...p, [f.key]: a, [f.key2!]: b }))}
+              />
+            ) : f.type === "textarea" ? (
               <textarea id={id} value={values[f.key]} rows={3} maxLength={5000} onChange={(e) => set(e.target.value)} />
             ) : f.type === "select" ? (
               <select id={id} value={values[f.key]} onChange={(e) => set(e.target.value)}>

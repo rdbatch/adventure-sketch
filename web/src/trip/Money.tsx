@@ -88,7 +88,6 @@ export function DestinationCards({ list, onRefresh, canRefresh }: { list: S["Des
             <p className="muted">No exchange rate yet.</p>
           )}
           <Payment p={d.payments} canRefresh={canRefresh} onRefresh={() => onRefresh?.(d.country)} />
-          {d.advisoryUrl && <p><SafeLink url={d.advisoryUrl}>Official travel advisory</SafeLink></p>}
         </li>
       ))}
     </ul>

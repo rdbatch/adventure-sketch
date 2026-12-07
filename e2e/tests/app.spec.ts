@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { call, iso, loginAs, RUN, shot } from "./helpers";
+import { call, iso, loginAs, pickRange, RUN, shot } from "./helpers";
 
 const ann = `ann-${RUN}`;
 const bob = `bob-${RUN}`;
@@ -53,23 +53,26 @@ test("trip dates, cities, lists, lodging, travel, day entries, skip", async () =
   const p = annPage;
   await p.goto(`/trips/${tripId}/summary`);
   await p.getByRole("button", { name: "Edit trip details" }).click();
-  await p.getByLabel("Start date").fill(iso(-1));
-  await p.getByLabel("End date").fill(iso(4));
+  await pickRange(p, "Trip dates", iso(-1), iso(4));
   await p.getByRole("button", { name: "Save" }).click();
   await expect(p.getByRole("button", { name: "Edit trip details" })).toBeVisible();
 
-  const addCity = async (name: string, country: string, arr: string, dep: string, tz: string) => {
+  // Typeahead: typing fills name, country and time zone. Dates come from the range picker.
+  const addCity = async (typed: string, name: string, country: string, tz: string, arr: string, dep: string) => {
     await p.getByRole("button", { name: "Add a city" }).click();
-    await p.getByLabel("City or place name").fill(name);
-    await p.getByLabel("Country").selectOption(country);
-    await p.getByLabel("Time zone").selectOption(tz);
-    await p.getByLabel("Arrive").fill(arr);
-    await p.getByLabel("Depart").fill(dep);
+    await p.getByLabel("City or place name").fill(typed);
+    const opt = p.getByRole("option", { name: new RegExp(`^${name}, Japan`) }).first();
+    await expect(opt).toBeVisible();
+    if (name === "Tokyo") await shot(p, "12-add-city-typeahead");
+    await opt.click();
+    await expect(p.getByLabel("Country")).toHaveValue(country);
+    await expect(p.getByLabel("Time zone")).toHaveValue(tz);
+    await pickRange(p, "Dates", arr, dep);
     await p.getByRole("button", { name: "Add city" }).click();
-    await expect(p.getByText(name).first()).toBeVisible();
+    await expect(p.getByRole("heading", { name })).toBeVisible();
   };
-  await addCity("Tokyo", "JP", iso(-1), iso(2), "Asia/Tokyo");
-  await addCity("Kyoto", "JP", iso(2), iso(4), "Asia/Tokyo");
+  await addCity("tok", "Tokyo", "JP", "Asia/Tokyo", iso(-1), iso(2));
+  await addCity("kyo", "Kyoto", "JP", "Asia/Tokyo", iso(2), iso(4));
   await shot(p, "03-summary");
 
   // lists
@@ -98,8 +101,7 @@ test("trip dates, cities, lists, lodging, travel, day entries, skip", async () =
   await p.getByRole("button", { name: "Add lodging" }).click();
   await p.getByLabel("Name").fill("Hotel Gracery");
   await p.getByLabel("City").selectOption({ label: "Tokyo" });
-  await p.getByLabel("Check in date").fill(iso(-1));
-  await p.getByLabel("Check out date").fill(iso(2));
+  await pickRange(p, "Check in and out", iso(-1), iso(2));
   await p.getByLabel("Address").fill("1-19-1 Kabukicho");
   await p.getByRole("button", { name: "Add lodging" }).last().click();
   await expect(p.getByText("Hotel Gracery").first()).toBeVisible();
@@ -210,7 +212,45 @@ test("money tab: stub research ready (local stub resolves instantly), stub FX", 
   await expect(p.getByRole("heading", { name: "Japan", exact: true })).toBeVisible();
   await expect(p.getByText(/AI-generated, verify/)).toBeVisible({ timeout: 30_000 });
   await expect(p.getByText(/JPY|¥/).first()).toBeVisible();
+  await expect(p.getByText(/travel advisory/i)).toHaveCount(0); // moved to the Summary tab
   await shot(p, "11-money");
+
+  await p.goto(`/trips/${tripId}/summary`);
+  const links = p.getByRole("link", { name: "Travel advisory" });
+  await expect(links).toHaveCount(2); // Tokyo and Kyoto, both foreign for a US user
+  await expect(links.first()).toHaveAttribute("target", "_blank");
+  await expect(links.first()).toHaveAttribute("rel", /noopener/);
+  await shot(p, "13-summary-advisory");
+});
+
+test("date range picker: keyboard, same-day, limits, two months wide and one month on a phone", async () => {
+  const p = annPage;
+  await p.goto(`/trips/${tripId}/summary`);
+  await p.getByRole("button", { name: "Add a city" }).click();
+  await p.getByLabel("City or place name").fill("Osaka");
+  await p.getByRole("button", { name: "Dates, not set" }).click();
+  const panel = p.getByRole("dialog", { name: /Dates/ });
+  await expect(panel.getByRole("grid")).toHaveCount(2); // 1100 px wide
+  await expect(panel.locator(`button[data-date="${iso(-3)}"]`)).toBeDisabled(); // the trip runs from iso(-1)
+  await expect(panel.locator(`button[data-date="${iso(0)}"]`)).toBeFocused();
+  await p.keyboard.press("Enter"); // first day
+  await p.keyboard.press("Enter"); // same day = one day
+  await expect(p.getByRole("button", { name: /^Dates, \w{3}, \w{3} \d+, \d{4}$/ })).toBeVisible();
+  await p.getByRole("button", { name: /^Dates, \w{3}, \w{3} \d+, \d{4}$/ }).click();
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("Enter");
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("Enter");
+  await shot(p, "14-city-form-dates");
+  await p.setViewportSize({ width: 375, height: 760 });
+  await p.getByRole("button", { name: /^Dates, \w{3}, \w{3} \d+, \d{4} to / }).click();
+  await expect(panel.getByRole("grid")).toHaveCount(1);
+  expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await shot(p, "15-date-range-mobile");
+  await p.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await p.setViewportSize({ width: 1100, height: 900 });
+  await p.getByRole("button", { name: "Cancel" }).click();
 });
 
 test("invite flow opens the trip", async ({ browser, request }) => {

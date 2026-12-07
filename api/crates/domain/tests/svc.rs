@@ -1096,7 +1096,7 @@ async fn shareable(e: &Env) -> String {
         json!({"name": "Shared trip", "startDate": "2026-03-09", "endDate": "2026-03-20"}),
     )
     .await;
-    let st = e.app.create_stop("own", &tid, &obj(json!({"name": "Tokyo", "country": "JP", "timezone": "Asia/Tokyo", "arrivalDate": "2026-03-09", "departureDate": "2026-03-20", "notes": "MK_STOPNOTE", "region": "MK_REGION"}))).await.unwrap();
+    let st = e.app.create_stop("own", &tid, &obj(json!({"name": "Tokyo", "country": "JP", "timezone": "Asia/Tokyo", "arrivalDate": "2026-03-09", "departureDate": "2026-03-20", "notes": "MK_STOPNOTE"}))).await.unwrap();
     let a = e.app.create_item("own", &tid, &st.id, &obj(json!({"title": "MK_LISTITEM", "status": "planned", "skipReason": "MK_STALEREASON"}))).await.unwrap();
     e.app.create_item("own", &tid, &st.id, &obj(json!({"title": "MK_SKIPPEDITEM", "status": "skipped", "skipReason": "MK_SKIPREASON", "parentId": a.id}))).await.unwrap();
     e.app.create_lodging("own", &tid, &obj(json!({"name": "MK_LODGING", "stopId": st.id, "checkInDate": "2026-03-09", "checkOutDate": "2026-03-20", "confirmation": "MK_CONFIRM"}))).await.unwrap();
@@ -1230,7 +1230,7 @@ async fn shared_lists_hide_skipped_and_skipped_hides_lists() {
     assert!(items[0].skip_reason.is_none() && items[0].status != ItemStatus::Skipped);
     // stops show only label fields for lists
     let stop = &t.stops.unwrap()[0];
-    assert!(stop.notes.is_none() && stop.region.is_none() && stop.timezone.is_none());
+    assert!(stop.notes.is_none() && stop.timezone.is_none());
 
     let skipped = e
         .app

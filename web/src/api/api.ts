@@ -5,6 +5,7 @@ const t = (tripId: string) => ({ path: { tripId } });
 
 export const api = {
   countries: () => call(client.GET("/meta/countries")),
+  searchCities: (q: string, limit = 8) => call(client.GET("/meta/cities", { params: { query: { q, limit } } })),
   me: () => call(client.GET("/me")),
   updateMe: (body: S["UserUpdate"]) => call(client.PUT("/me", { body })),
   deleteMe: () => call(client.DELETE("/me")),

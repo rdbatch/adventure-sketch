@@ -7,7 +7,9 @@ import { Empty, SafeLink, Text } from "../ui";
 // Read-only building blocks shared by the member workspace and the public /s/<token> page.
 // Every string is rendered as React text, never as HTML.
 
-export function CityList({ stops, actions }: { stops: S["SharedStop"][]; actions?: (s: S["SharedStop"]) => ReactNode }) {
+type CityStop = S["SharedStop"] & { advisoryUrl?: string };
+
+export function CityList({ stops, actions }: { stops: CityStop[]; actions?: (s: CityStop) => ReactNode }) {
   if (!stops.length) return <Empty>No cities yet.</Empty>;
   return (
     <ol className="cards">
@@ -15,10 +17,15 @@ export function CityList({ stops, actions }: { stops: S["SharedStop"][]; actions
         <li key={s.id} className="card">
           <h4>{s.name}</h4>
           <p className="muted">
-            {[s.region, s.country].filter(Boolean).join(", ")}
+            {s.country}
             {s.country && (s.arrivalDate || s.departureDate) ? " · " : ""}
             {fmtRange(s.arrivalDate, s.departureDate)}
           </p>
+          {s.advisoryUrl && (
+            <p>
+              <SafeLink url={s.advisoryUrl}>Travel advisory</SafeLink>
+            </p>
+          )}
           <Text>{s.notes}</Text>
           {actions?.(s)}
         </li>

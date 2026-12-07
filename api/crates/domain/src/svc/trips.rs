@@ -292,10 +292,18 @@ impl App {
         let role = self.role(tid, uid).await?;
         let b = self.load_bundle(tid).await?;
         let members = self.members_view(&b).await?;
+        let (home, _) = self.home_of(uid).await?;
+        let mut stops = b.stops;
+        for s in &mut stops {
+            s.advisory_url = match (home.as_deref(), s.country.as_deref()) {
+                (Some(h), Some(c)) if h != c => crate::countries::advisory_url(h, c),
+                _ => None,
+            };
+        }
         Ok(TripDetail {
             trip: b.meta.to_trip(role),
             members,
-            stops: b.stops,
+            stops,
             items: b.items,
             lodgings: b.lodgings,
             legs: b.legs,

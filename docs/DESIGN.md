@@ -45,7 +45,7 @@ EventBridge daily ──> Lambda "fx-refresh" ──> open.er-api.com ──> Dy
 | Invite | id, token, tripId, email, role, expiresAt (single use, bound to one verified email) |
 | Companion | ownerId, id `cmp_<ulid>`, email, userId? (set after first login), status active/pending |
 | AutoAddOptOut | userId, ownerId (the user stopped being auto-added by that owner) |
-| Stop (city) | id, version, name, region?, country?, timezone?, arrival/departure dates?, rank |
+| Stop (city) | id, version, name, country?, timezone?, arrival/departure dates?, rank |
 | Item | id, version, stopId, title, category, status, notes, url, skipReason, parentId?, rank |
 | Lodging | id, version, stopId?, name, check-in/out date and time, confirmation |
 | Leg | id, version, mode, from/to, departAt, departTz, arriveAt, arriveTz, carrier, number |
@@ -63,7 +63,7 @@ Notes on the example doc (Australia.docx):
 - "W Brisbane // 3 nights // 3pm in, 12pm out" is a Lodging. Nights are derived from dates.
 - "DL318 BOS → LAX" is a Leg.
 - A Day's city is derived from the stop date ranges. It is not stored.
-- Multi-country trips work because country, region and timezone live on each Stop.
+- Multi-country trips work because country and timezone live on each Stop.
 
 Cross-trip references: every `stopId`, `parentId`, `itemId`, `legId`, `fromStopId`, `toStopId` in a request is checked to belong to the same trip. Otherwise 400.
 
@@ -311,3 +311,9 @@ Owner decision: every deployment (dev and prod) runs in **us-east-2**.
 - Lambda, DynamoDB, SQS, API Gateway, Secrets Manager, EventBridge: all us-east-2. The local server uses `AWS_REGION=us-east-2` too.
 - CloudFront is global. If a **custom domain** is used on CloudFront, its ACM certificate must be requested in **us-east-1** (a CloudFront rule), so the stack then needs a second, us-east-1 stack or a cross-region certificate construct. The default `*.cloudfront.net` domain needs none. No custom domain is planned yet; flag it if one is added. An API Gateway custom domain would use a us-east-2 certificate.
 - Bedrock: the model is called through an **inference profile** available in us-east-2 (for example a `us.` cross-region profile), not a bare foundation-model ID. The model ID or profile ARN is config (`BEDROCK_MODEL_ID`). IAM must allow `bedrock:InvokeModel` on the profile and on the underlying models in every region the profile routes to. Model access must be enabled in the account.
+
+## 16. City typeahead and dates
+- `GET /meta/cities?q=<prefix>&limit=8` (signed in, `Cache-Control: private, max-age=86400`) searches a GeoNames cities15000 extract (about 30,700 cities in the supported countries, 0.8 MB, embedded in the Lambda binary, parsed once per cold start). Case and accent insensitive prefix match on the name or ascii name, ranked by population. Data CC BY 4.0, see README.
+- A Stop has no region. Old rows with a `region` attribute are read as is (unknown attributes are ignored) and lose it on the next write.
+- `GET /trips/{id}` adds a read-only `advisoryUrl` to each stop in a country other than the viewer's home country. It is never stored. The Summary tab shows it as "Travel advisory"; the Money tab no longer does.
+- One `DateRange` component is used for trip dates, a city's arrive/depart and lodging check in/out.

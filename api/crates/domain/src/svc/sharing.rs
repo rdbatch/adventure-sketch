@@ -14,7 +14,6 @@ fn full_stop(s: &Stop) -> SharedStop {
     SharedStop {
         id: s.id.clone(),
         name: s.name.clone(),
-        region: s.region.clone(),
         country: s.country.clone(),
         timezone: s.timezone.clone(),
         arrival_date: s.arrival_date.clone(),

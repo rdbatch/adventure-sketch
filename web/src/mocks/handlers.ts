@@ -23,6 +23,13 @@ export const COUNTRIES: S["CountryMeta"][] = [
   { code: "JP", name: "Japan", currencies: ["JPY"], timezones: ["Asia/Tokyo"] },
 ];
 
+export const CITIES: S["CitySuggestion"][] = [
+  { name: "Tokyo", country: "JP", countryName: "Japan", timezone: "Asia/Tokyo", population: 35000000 },
+  { name: "Toledo", country: "US", countryName: "United States", timezone: "America/New_York", population: 270000 },
+  { name: "Sydney", country: "AU", countryName: "Australia", timezone: "Australia/Sydney", population: 4600000 },
+];
+const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 export const db = {
   me: { id: "dev-user", email: "dev@example.com" } as S["User"],
   trips: new Map<string, Trip>(),
@@ -56,7 +63,7 @@ export function addTrip(p: Partial<S["Trip"]> & { name: string }, extra: Partial
 const summary = (t: Trip): S["TripSummary"] => ({
   id: t.meta.id, name: t.meta.name, startDate: t.meta.startDate, endDate: t.meta.endDate, role: t.meta.role, private: t.meta.private, cities: t.stops.map((s) => s.name),
 });
-const detail = (t: Trip): S["TripDetail"] => ({ ...t.meta, members: t.members, stops: t.stops, items: t.items, lodgings: t.lodgings, legs: t.legs, days: t.days });
+const detail = (t: Trip): S["TripDetail"] => ({ ...t.meta, members: t.members, stops: t.stops.map((s) => (s.country && db.me.homeCountry && s.country !== db.me.homeCountry ? { ...s, advisoryUrl: `https://travel.state.gov/advisory/${s.country}` } : s)), items: t.items, lodgings: t.lodgings, legs: t.legs, days: t.days });
 
 type Versioned = { id: string; version: number };
 /** Merge-patch with the version check every update in the contract has. */
@@ -156,6 +163,12 @@ const trip = (tripId: string | readonly string[] | undefined) => db.trips.get(St
 
 export const handlers = [
   http.get("*/health", () => HttpResponse.json({ status: "ok", version: "mock" })),
+  http.get("*/meta/cities", ({ request }) => {
+    const u = new URL(request.url);
+    const q = fold(u.searchParams.get("q") ?? "");
+    const n = Number(u.searchParams.get("limit") ?? 8);
+    return HttpResponse.json(q.length < 2 ? [] : CITIES.filter((c) => fold(c.name).startsWith(q)).slice(0, n));
+  }),
   http.get("*/meta/countries", () => HttpResponse.json(COUNTRIES)),
 
   http.get("*/me", () => HttpResponse.json(db.me)),

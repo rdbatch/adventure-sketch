@@ -55,6 +55,42 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/CountryMeta'
+  /meta/cities:
+    get:
+      tags:
+      - system
+      operationId: searchCities
+      summary: City typeahead. Case and accent insensitive prefix match, biggest cities first.
+      description: 'Static GeoNames data (CC BY 4.0), bundled with the API. Needs a sign-in so it cannot be scraped
+        anonymously; `Cache-Control: private, max-age=86400`. Fewer than 2 characters returns an empty list.
+        Every result has a country that is in the country table and a valid IANA zone, so it can be used as a Stop as is.'
+      parameters:
+      - name: q
+        in: query
+        required: true
+        schema:
+          type: string
+          maxLength: 100
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 8
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CitySuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /me:
     get:
       tags:
@@ -1651,6 +1687,29 @@ components:
       - car
       - other
       default: other
+    CitySuggestion:
+      type: object
+      required:
+      - name
+      - country
+      - countryName
+      - timezone
+      - population
+      properties:
+        name:
+          type: string
+        asciiName:
+          type: string
+          description: Only when it differs from name
+        country:
+          $ref: '#/components/schemas/Country'
+        countryName:
+          type: string
+        timezone:
+          type: string
+          description: IANA zone
+        population:
+          type: integer
     CountryMeta:
       type: object
       required:
@@ -1858,9 +1917,6 @@ components:
         name:
           type: string
           maxLength: 200
-        region:
-          type: string
-          maxLength: 100
         country:
           $ref: '#/components/schemas/Country'
         timezone:
@@ -1910,6 +1966,11 @@ components:
           version:
             type: integer
             minimum: 1
+          advisoryUrl:
+            type: string
+            readOnly: true
+            description: Only in GET /trips/{tripId}, only for a stop in a country other than the viewer's home country (and only
+              when the viewer's home country has an advisory source). Never stored.
     ItemFields:
       type: object
       properties:
@@ -2289,8 +2350,6 @@ components:
         id:
           type: string
         name:
-          type: string
-        region:
           type: string
         country:
           $ref: '#/components/schemas/Country'

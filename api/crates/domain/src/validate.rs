@@ -129,7 +129,6 @@ pub fn trip(name_: &str, start: &Option<String>, end: &Option<String>) -> ApiRes
 
 pub fn stop(s: &Stop) -> ApiResult<()> {
     name("name", &s.name, 200)?;
-    len("region", &s.region, 100)?;
     country("country", &s.country)?;
     tz("timezone", &s.timezone)?;
     date("arrivalDate", &s.arrival_date)?;
