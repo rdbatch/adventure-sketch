@@ -74,8 +74,8 @@ describe("TriplanStack dev", () => {
     const envOf = (n: string) =>
       Object.keys(Object.values(fn(`triplan-dev-${n}`))[0].Properties.Environment.Variables).sort();
     expect(envOf("api")).toEqual(["FX_BASE_URL", "QUEUE_URL", "STAGE", "TABLE_NAME", "WEB_BASE_URL"]);
-    expect(envOf("research")).toEqual(["AGENTCORE_GATEWAY_URL", "AGENTCORE_REGION", "BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "TABLE_NAME"]);
-    expect(envOf("fx-refresh")).toEqual(["FX_BASE_URL", "TABLE_NAME"]);
+    expect(envOf("research")).toEqual(["AGENTCORE_GATEWAY_URL", "AGENTCORE_REGION", "BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "STAGE", "TABLE_NAME"]);
+    expect(envOf("fx-refresh")).toEqual(["FX_BASE_URL", "STAGE", "TABLE_NAME"]);
   });
 
   test("queue: DLQ after 3, SQS trigger batch 1, daily FX schedule", () => {

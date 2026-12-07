@@ -7,8 +7,6 @@ import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as budgets from "aws-cdk-lib/aws-budgets";
-import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
-import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as cognito from "aws-cdk-lib/aws-cognito";
@@ -26,6 +24,7 @@ import * as subs from "aws-cdk-lib/aws-sns-subscriptions";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import { Construct } from "constructs";
 import { lambdaCode, LambdaBin } from "./lambda-assets";
+import { logRetentionFor, Observability } from "./observability";
 
 export type Stage = "dev" | "prod";
 
@@ -71,6 +70,7 @@ export class TriplanStack extends Stack {
   public readonly userPoolClient: cognito.UserPoolClient;
   public readonly httpApi: apigwv2.HttpApi;
   public readonly distribution: cloudfront.Distribution;
+  public readonly observability: Observability;
   public readonly stubLambdas: LambdaBin[] = [];
 
   constructor(scope: Construct, id: string, props: TriplanStackProps) {
@@ -134,8 +134,8 @@ export class TriplanStack extends Stack {
       runtime: lambda.Runtime.PROVIDED_AL2023,
       architecture: lambda.Architecture.ARM_64,
       handler: "bootstrap",
-      logRetention: logs.RetentionDays.ONE_MONTH,
-      tracing: lambda.Tracing.DISABLED,
+      logRetention: logRetentionFor(stage),
+      tracing: lambda.Tracing.ACTIVE,
     };
 
     // ---- Web search: AgentCore Gateway with the managed web-search connector (same region as the stack) ----
@@ -223,6 +223,7 @@ export class TriplanStack extends Stack {
         AGENTCORE_GATEWAY_URL: searchGateway.attrGatewayUrl,
         AGENTCORE_REGION: this.region,
         DAILY_JOB_CAP: String(props.dailyJobCap ?? 50),
+        STAGE: stage, // metrics namespace Triplan/<stage>
       },
     });
     this.table.grantReadWriteData(researchFn);
@@ -250,7 +251,7 @@ export class TriplanStack extends Stack {
       code: code("fx-refresh"),
       memorySize: 256,
       timeout: Duration.seconds(60),
-      environment: { TABLE_NAME: this.table.tableName, FX_BASE_URL: "https://open.er-api.com/v6" },
+      environment: { TABLE_NAME: this.table.tableName, FX_BASE_URL: "https://open.er-api.com/v6", STAGE: stage },
     });
     this.table.grantReadWriteData(fxFn);
     new events.Rule(this, "FxDaily", {
@@ -265,7 +266,7 @@ export class TriplanStack extends Stack {
       handler: "index.handler",
       code: lambda.Code.fromAsset(path.join(__dirname, "..", "lambda", "pre-signup")),
       timeout: Duration.seconds(10),
-      logRetention: logs.RetentionDays.ONE_MONTH,
+      logRetention: logRetentionFor(stage),
     });
     // Referencing the pool ARN here would make a cycle (pool -> trigger -> policy -> pool), so scope by the stack's
     // tags instead: only pools tagged app=triplan and stage=<stage> (Tags.of(this) above tags the pool).
@@ -435,8 +436,24 @@ export class TriplanStack extends Stack {
       authorizer,
     });
 
-    // Throttle the public share route. Stage-wide defaults are modest too. No access log: share tokens are in the path.
+    // Throttle the public share route. Stage-wide defaults are modest too.
     const cfnStage = this.httpApi.defaultStage!.node.defaultChild as apigwv2.CfnStage;
+    // Access log: the route KEY (the template, e.g. `GET /shared/{proxy+}`), never the raw path: share tokens are in
+    // the path. No IP, no headers, no query string, no identity.
+    const accessLogs = new logs.LogGroup(this, "ApiAccessLogs", {
+      logGroupName: `/aws/vendedlogs/triplan-${stage}/api-access`,
+      retention: logRetentionFor(stage),
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    cfnStage.accessLogSettings = {
+      destinationArn: accessLogs.logGroupArn,
+      format: JSON.stringify({
+        requestId: "$context.requestId", routeKey: "$context.routeKey", status: "$context.status",
+        responseLatency: "$context.responseLatency", integrationLatency: "$context.integrationLatency",
+        integrationStatus: "$context.integrationStatus", errorMessage: "$context.error.messageString",
+        authorizerError: "$context.authorizer.error",
+      }),
+    };
     // API Gateway throttles per route, not per client, so these are a global ceiling. The per-IP limit is the WAF
     // rate rule on CloudFront (WafStack): sized so one abusive IP is blocked well before it can use the shared budget.
     cfnStage.defaultRouteSettings = { throttlingBurstLimit: 200, throttlingRateLimit: 100 };
@@ -446,36 +463,15 @@ export class TriplanStack extends Stack {
     // The stage must be created after the route it has settings for, or CloudFormation fails with "Unable to find Route".
     for (const r of sharedRoutes) cfnStage.node.addDependency(r);
 
-    // ---- Alarms and budget ----
+    // ---- Alarms, dashboard and saved queries (observability.ts) ----
     const alarmTopic = new sns.Topic(this, "AlarmTopic", { enforceSSL: true });
     if (props.alarmEmail) alarmTopic.addSubscription(new subs.EmailSubscription(props.alarmEmail));
-    const alarmAction = new cwActions.SnsAction(alarmTopic);
-    const researchRuns = new cloudwatch.Alarm(this, "ResearchRunsAlarm", {
-      alarmDescription: "Research (Bedrock) invocations per day above the job cap: cost guard",
-      metric: researchFn.metricInvocations({ period: Duration.days(1), statistic: "Sum" }),
-      threshold: (props.dailyJobCap ?? 50) * 2,
-      evaluationPeriods: 1,
-      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
-      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    this.observability = new Observability(this, "Observability", {
+      stage, region: this.region, alarmTopic, notify: !!props.alarmEmail,
+      apiFn, researchFn, fxFn, table: this.table, queue, dlq, httpApi: this.httpApi, distribution: this.distribution,
+      userPool: this.userPool, userPoolClientId: this.userPoolClient.userPoolClientId,
+      bedrockModelId: modelId, dailyJobCap: props.dailyJobCap ?? 50,
     });
-    researchRuns.addAlarmAction(alarmAction);
-    const dlqAlarm = new cloudwatch.Alarm(this, "ResearchDlqAlarm", {
-      alarmDescription: "Research messages landed in the DLQ",
-      metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5) }),
-      threshold: 1,
-      evaluationPeriods: 1,
-      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-    });
-    dlqAlarm.addAlarmAction(alarmAction);
-    const apiErrors = new cloudwatch.Alarm(this, "ApiErrorsAlarm", {
-      alarmDescription: "API Lambda errors",
-      metric: apiFn.metricErrors({ period: Duration.minutes(5) }),
-      threshold: 5,
-      evaluationPeriods: 1,
-      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-    });
-    apiErrors.addAlarmAction(alarmAction);
 
     // AWS Budgets needs a subscriber, so the budget exists only when an alarm email is given.
     if (props.alarmEmail) {
@@ -516,6 +512,7 @@ export class TriplanStack extends Stack {
     out("GoogleSecretArn", googleSecret.secretArn, "Fill with the Google OAuth client (manual step)");
     out("SearchGatewayUrl", searchGateway.attrGatewayUrl, "AgentCore Gateway (web search) MCP endpoint");
     out("GoogleRedirectUri", `${domain.baseUrl()}/oauth2/idpresponse`, "Authorized redirect URI for the Google OAuth client");
+    out("DashboardUrl", this.observability.dashboardUrl, "CloudWatch dashboard Triplan-<stage>: all metrics, alarms and real-user monitoring");
     out("StubLambdas", this.stubLambdas.join(",") || "none", "Lambdas built from the stub asset (must be none when deploying)");
   }
 }

@@ -4,6 +4,7 @@
 //! A request without an identity gets 401 on every non-public path.
 pub mod auth;
 pub mod dynamo;
+pub mod obs;
 pub mod wiring;
 
 use axum::{
@@ -35,7 +36,10 @@ impl From<ApiError> for E {
 impl IntoResponse for E {
     fn into_response(self) -> Response {
         if let ApiError::Internal(m) = &self.0 {
-            eprintln!("internal error: {m}");
+            eprintln!(
+                "{}",
+                json!({"level": "ERROR", "message": "internal error", "detail": m})
+            );
         }
         let status =
             StatusCode::from_u16(self.0.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
@@ -182,6 +186,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(shared)
         .fallback(|| async { E(ApiError::NotFound) })
         .layer(DefaultBodyLimit::max(256 * 1024))
+        .layer(middleware::from_fn(obs::metrics_layer))
         .with_state(app)
 }
 

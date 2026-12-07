@@ -1,0 +1,11 @@
+[package]
+name = "triplan-metrics"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "triplan_metrics"
+
+[dependencies]
+serde_json.workspace = true
+chrono.workspace = true

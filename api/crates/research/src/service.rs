@@ -5,6 +5,7 @@ use crate::{
     Researcher, Source, LOCK_SECS,
 };
 use std::sync::Arc;
+use triplan_metrics::{ms_since, Emf, Unit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestOutcome {
@@ -107,6 +108,15 @@ pub enum JobOutcome {
     Skipped,
 }
 
+#[derive(Default)]
+struct Info {
+    skip: &'static str,
+    code: Option<&'static str>,
+    started: bool,
+    cap_hit: bool,
+    ran: bool,
+}
+
 pub struct Worker {
     store: Arc<dyn PaymentStore>,
     researcher: Arc<dyn Researcher>,
@@ -138,6 +148,63 @@ impl Worker {
         job_id: Option<&str>,
         now: i64,
     ) -> Result<JobOutcome, ResearchError> {
+        let t = std::time::Instant::now();
+        let mut info = Info::default();
+        let out = self.process_inner(country, job_id, now, &mut info).await;
+        let outcome = match (&out, info.ran) {
+            (Ok(JobOutcome::Ready), _) => "ok",
+            (Ok(JobOutcome::Failed), _) => "failed",
+            (Ok(JobOutcome::Skipped), _) => info.skip,
+            (Err(_), _) => "failed",
+        };
+        let mut m = Emf::new()
+            .dim("Outcome", outcome)
+            .dim(
+                "Country",
+                if valid_country_code(country) {
+                    country
+                } else {
+                    "none"
+                },
+            )
+            .group(&[&["Outcome"], &["Outcome", "Country"]])
+            .metric("ResearchJobs", 1.0, Unit::Count);
+        if info.started {
+            m = m.group(&[&[]]).metric("ResearchStarted", 1.0, Unit::Count);
+        }
+        if info.cap_hit {
+            m = m.group(&[&[]]).metric("DailyCapHit", 1.0, Unit::Count);
+        }
+        if info.ran {
+            m = m
+                .group(&[&[]])
+                .metric("ResearchDurationMs", ms_since(t), Unit::Milliseconds);
+        }
+        m.emit();
+        // `failed` only: skipped jobs have no failure code. A store error (SQS retries it) is code `store`.
+        let code = match (&out, info.code) {
+            (Err(e), _) => Some(e.code()),
+            (Ok(JobOutcome::Failed), c) => Some(c.unwrap_or("other")),
+            _ => None,
+        };
+        if let Some(code) = code {
+            Emf::new()
+                .dim("Code", code)
+                .group(&[&["Code"]])
+                .metric("ResearchFailures", 1.0, Unit::Count)
+                .emit();
+        }
+        out
+    }
+
+    async fn process_inner(
+        &self,
+        country: &str,
+        job_id: Option<&str>,
+        now: i64,
+        info: &mut Info,
+    ) -> Result<JobOutcome, ResearchError> {
+        info.skip = "duplicate";
         if !valid_country_code(country) {
             return Ok(JobOutcome::Skipped);
         }
@@ -152,6 +219,7 @@ impl Worker {
                     .try_lock(country, now, now + LOCK_SECS, false, &own)
                     .await?
                 {
+                    info.skip = "skipped_cached";
                     return Ok(JobOutcome::Skipped);
                 }
                 &own
@@ -164,6 +232,7 @@ impl Worker {
         if start == Start::Skip {
             return Ok(JobOutcome::Skipped);
         }
+        info.started = start == Start::First;
         if start == Start::First
             && !self
                 .store
@@ -171,9 +240,12 @@ impl Worker {
                 .await?
         {
             tracing::warn!(country, "daily research cap reached");
+            info.cap_hit = true;
+            info.code = Some("daily_cap");
             self.store.put_failed(country, now, job_id).await?;
             return Ok(JobOutcome::Failed);
         }
+        info.ran = true;
         let (ok, out) = match self.researcher.research(country).await {
             Ok(data) => (
                 self.store.put_ready(country, &data, now, job_id).await?,
@@ -181,6 +253,7 @@ impl Worker {
             ),
             Err(e) => {
                 tracing::warn!(country, error = %e, code = e.code(), "research failed");
+                info.code = Some(e.code());
                 (
                     self.store.put_failed(country, now, job_id).await?,
                     JobOutcome::Failed,
@@ -419,6 +492,33 @@ pub(crate) mod tests {
             JobOutcome::Ready,
             "cap of 1 is already used by this very job, the retry must not need a second slot"
         );
+    }
+
+    fn dim(lines: &[serde_json::Value], metric: &str, d: &str) -> Vec<String> {
+        triplan_metrics::find(lines, metric)
+            .iter()
+            .map(|(_, l)| l[d].as_str().unwrap_or("").to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn worker_emits_outcome_failure_code_and_duration() {
+        let s = Arc::new(MemoryPaymentStore::default());
+        triplan_metrics::capture_start();
+        let w = Worker::new(s.clone(), Arc::new(Failing), 1);
+        w.process("AU", None, 100).await.unwrap();
+        w.process("AU", None, 101).await.unwrap(); // locked/failed row: skipped_cached
+        let w2 = Worker::new(s.clone(), Arc::new(StubResearcher), 0);
+        w2.process("JP", None, 102).await.unwrap(); // cap 0: daily cap hit
+        let l = triplan_metrics::capture_take();
+        assert_eq!(
+            dim(&l, "ResearchJobs", "Outcome"),
+            ["failed", "skipped_cached", "failed"]
+        );
+        assert_eq!(dim(&l, "ResearchFailures", "Code"), ["other", "daily_cap"]);
+        assert_eq!(triplan_metrics::find(&l, "ResearchDurationMs").len(), 1);
+        assert_eq!(triplan_metrics::find(&l, "ResearchStarted").len(), 2);
+        assert_eq!(triplan_metrics::find(&l, "DailyCapHit").len(), 1);
     }
 
     #[tokio::test]

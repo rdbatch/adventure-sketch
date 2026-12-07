@@ -1,6 +1,6 @@
 # TriPlan
 
-Collaborative trip-itinerary planner. Contract: [docs/DESIGN.md](docs/DESIGN.md) and [docs/openapi.yaml](docs/openapi.yaml) (API source of truth).
+Collaborative trip-itinerary planner. Contract: [docs/DESIGN.md](docs/DESIGN.md) and [docs/openapi.yaml](docs/openapi.yaml) (API source of truth). Monitoring: [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) (dashboard `Triplan-<stage>`, metrics, alarms).
 
 | Dir | Stack |
 |---|---|

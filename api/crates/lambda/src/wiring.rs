@@ -11,6 +11,7 @@ use triplan_domain::ports::*;
 use triplan_domain::store::{Cond, Row, Store, StoreError};
 use triplan_domain::App;
 use triplan_fx::{ddb::DynamoFxStore, memory::MemoryFxStore, source::ErApiSource, FxService};
+use triplan_metrics::{Emf, Unit};
 use triplan_research::service::{RefreshGate, RequestOutcome, ResearchRequester};
 use triplan_research::store::{DynamoPaymentStore, MemoryPaymentStore, PaymentStore};
 use triplan_research::{now_secs, wiring::SqsQueue, ResearchError};
@@ -128,12 +129,22 @@ impl ResearchQueue for ResearchAdapter {
             }
         }
         let gate: Option<&dyn RefreshGate> = if force { Some(&marker) } else { None };
-        match self
+        let out = self
             .requester
             .request_gated(country, now, force, gate)
-            .await
-            .map_err(|e| e.to_string())?
-        {
+            .await;
+        let label = match &out {
+            Ok(RequestOutcome::Queued) => "queued",
+            Ok(RequestOutcome::NotNeeded) => "already_fresh",
+            Ok(RequestOutcome::RateLimited) => "rate_limited",
+            Err(_) => "error",
+        };
+        Emf::new()
+            .dim("Outcome", label)
+            .group(&[&["Outcome"]])
+            .metric("ResearchRequests", 1.0, Unit::Count)
+            .emit();
+        match out.map_err(|e| e.to_string())? {
             RequestOutcome::Queued => Ok(EnqueueOutcome::Queued),
             RequestOutcome::NotNeeded => Ok(EnqueueOutcome::AlreadyFresh),
             RequestOutcome::RateLimited => Ok(EnqueueOutcome::RateLimited),
@@ -147,10 +158,19 @@ pub struct PaymentAdapter(pub Arc<dyn PaymentStore>);
 #[async_trait]
 impl PaymentInfoStore for PaymentAdapter {
     async fn get(&self, country: &str, now: DateTime<Utc>) -> Option<PaymentInfo> {
-        let rec = self.0.get(country).await.ok()??;
-        if !rec.is_fresh(now.timestamp()) {
-            return None;
-        }
+        let rec = self.0.get(country).await;
+        let (res, rec) = match rec {
+            Ok(Some(r)) if r.is_fresh(now.timestamp()) => ("hit", Some(r)),
+            Ok(Some(_)) => ("stale", None),
+            Ok(None) => ("miss", None),
+            Err(_) => ("error", None),
+        };
+        Emf::new()
+            .dim("Result", res)
+            .group(&[&["Result"]])
+            .metric("ResearchCacheReads", 1.0, Unit::Count)
+            .emit();
+        let rec = rec?;
         serde_json::from_value(serde_json::to_value(rec.to_info()).ok()?).ok()
     }
 }

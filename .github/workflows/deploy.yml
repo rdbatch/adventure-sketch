@@ -188,7 +188,7 @@ jobs:
           # Non-secret URLs for the run summary (the account id inside them is masked by GitHub).
           {
             echo "### $STACK outputs"
-            for k in WebUrl ApiUrl CognitoDomain GoogleRedirectUri SearchGatewayUrl; do echo "- $k: $(out "$k")"; done
+            for k in WebUrl ApiUrl DashboardUrl CognitoDomain GoogleRedirectUri SearchGatewayUrl; do echo "- $k: $(out "$k")"; done
           } >> "$GITHUB_STEP_SUMMARY"
           {
             echo "WEB_BUCKET=$(out WebBucketName)"

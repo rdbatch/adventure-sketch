@@ -25,6 +25,21 @@ fn other<E: std::fmt::Display>(e: E) -> StoreError {
     StoreError::Other(e.to_string())
 }
 
+/// An AWS SDK error, with its full cause chain in the message. Counts DynamoDB throttles.
+fn sdk<E: std::error::Error>(e: E) -> StoreError {
+    let m = aws_sdk_dynamodb::error::DisplayErrorContext(&e).to_string();
+    if m.contains("Throttl")
+        || m.contains("ProvisionedThroughputExceeded")
+        || m.contains("RequestLimitExceeded")
+    {
+        triplan_metrics::Emf::new()
+            .group(&[&[]])
+            .metric("DynamoThrottles", 1.0, triplan_metrics::Unit::Count)
+            .emit();
+    }
+    StoreError::Other(m)
+}
+
 /// JSON to attribute value.
 pub fn to_av(v: &Value) -> AttributeValue {
     match v {
@@ -121,7 +136,7 @@ impl DynamoStore {
 
     /// Creates the table with both GSIs when it does not exist (local development only).
     pub async fn ensure_table(&self) -> Result<(), StoreError> {
-        let names = self.client.list_tables().send().await.map_err(other)?;
+        let names = self.client.list_tables().send().await.map_err(sdk)?;
         if names.table_names().iter().any(|n| n == &self.table) {
             return Ok(());
         }
@@ -130,14 +145,14 @@ impl DynamoStore {
                 .attribute_name(n)
                 .attribute_type(ScalarAttributeType::S)
                 .build()
-                .map_err(other)
+                .map_err(sdk)
         };
         let ks = |n: &str, t: KeyType| {
             KeySchemaElement::builder()
                 .attribute_name(n)
                 .key_type(t)
                 .build()
-                .map_err(other)
+                .map_err(sdk)
         };
         // Same projections as infra/lib/triplan-stack.ts (keep in sync).
         let gsi = |name: &str, attrs: &[&str]| -> Result<GlobalSecondaryIndex, StoreError> {
@@ -152,7 +167,7 @@ impl DynamoStore {
                         .build(),
                 )
                 .build()
-                .map_err(other)
+                .map_err(sdk)
         };
         self.client
             .create_table()
@@ -193,7 +208,7 @@ impl DynamoStore {
             )?)
             .send()
             .await
-            .map_err(other)?;
+            .map_err(sdk)?;
         Ok(())
     }
 
@@ -209,7 +224,7 @@ impl DynamoStore {
                     .expression_attribute_values(":v", AttributeValue::N(n.to_string()));
             }
         }
-        p.build().map_err(other)
+        p.build().map_err(sdk)
     }
 
     async fn query_all(
@@ -241,7 +256,7 @@ impl DynamoStore {
                 Some(i) => q.index_name(i),
                 None => q.consistent_read(true),
             };
-            let page = q.send().await.map_err(other)?;
+            let page = q.send().await.map_err(sdk)?;
             out.extend(page.items().iter().map(row_of));
             match page.last_evaluated_key() {
                 Some(k) if !k.is_empty() => start = Some(k.clone()),
@@ -262,7 +277,7 @@ impl Store for DynamoStore {
             .consistent_read(true)
             .send()
             .await
-            .map_err(other)?;
+            .map_err(sdk)?;
         Ok(out.item().map(row_of))
     }
 
@@ -296,7 +311,7 @@ impl Store for DynamoStore {
             .set_key(Some(key(pk, sk)))
             .send()
             .await
-            .map_err(other)?;
+            .map_err(sdk)?;
         Ok(())
     }
 
@@ -342,7 +357,7 @@ impl Store for DynamoStore {
             .set_exclusive_start_key(start)
             .send()
             .await
-            .map_err(other)?;
+            .map_err(sdk)?;
         let next = out.last_evaluated_key().filter(|k| !k.is_empty()).map(|k| {
             let m: HashMap<&String, String> = k
                 .iter()
@@ -380,7 +395,7 @@ impl Store for DynamoStore {
                             .table_name(&self.table)
                             .set_key(Some(key(pk, sk)))
                             .build()
-                            .map_err(other)?,
+                            .map_err(sdk)?,
                     )
                     .build(),
             });
@@ -410,7 +425,7 @@ impl Store for DynamoStore {
                             DeleteRequest::builder()
                                 .set_key(Some(key(p, s)))
                                 .build()
-                                .map_err(other)?,
+                                .map_err(sdk)?,
                         )
                         .build())
                 })
@@ -422,7 +437,7 @@ impl Store for DynamoStore {
                     .request_items(&self.table, reqs)
                     .send()
                     .await
-                    .map_err(other)?;
+                    .map_err(sdk)?;
                 reqs = out
                     .unprocessed_items()
                     .and_then(|m| m.get(&self.table).cloned())
@@ -537,7 +552,7 @@ impl Store for TempTableStore {
                 .set_exclusive_start_key(start.take())
                 .send()
                 .await
-                .map_err(other)?;
+                .map_err(sdk)?;
             out.extend(page.items().iter().map(row_of));
             match page.last_evaluated_key() {
                 Some(k) if !k.is_empty() => start = Some(k.clone()),

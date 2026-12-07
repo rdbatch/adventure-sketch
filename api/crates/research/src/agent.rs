@@ -9,6 +9,8 @@ use crate::{PaymentData, ResearchError, Researcher};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Instant;
+use triplan_metrics::{ms_since, Emf, Unit};
 
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
@@ -144,6 +146,45 @@ struct Budget {
     in_tokens: u32,
     out_tokens: u32,
     page_chars: usize,
+    searches: u32,
+    fetches: u32,
+    fetch_failures: u32,
+    throttles: u32,
+    search_ms: Vec<f64>,
+    fetch_ms: Vec<f64>,
+}
+
+impl Budget {
+    /// One EMF line per job, whatever the outcome: tokens, tool calls, tool latency, Bedrock throttles.
+    fn emit(&self) {
+        let mut m = Emf::new()
+            .dim("Tool", "search")
+            .group(&[&["Tool"]])
+            .metric("ResearchToolCalls", f64::from(self.searches), Unit::Count)
+            .group(&[&[]])
+            .metric(
+                "ResearchInputTokens",
+                f64::from(self.in_tokens),
+                Unit::Count,
+            )
+            .metric(
+                "ResearchOutputTokens",
+                f64::from(self.out_tokens),
+                Unit::Count,
+            )
+            .metric("BedrockThrottles", f64::from(self.throttles), Unit::Count)
+            .metric("FetchFailures", f64::from(self.fetch_failures), Unit::Count)
+            .metrics("SearchLatencyMs", &self.search_ms, Unit::Milliseconds)
+            .metrics("FetchLatencyMs", &self.fetch_ms, Unit::Milliseconds);
+        m = m.prop("fetchCalls", self.fetches);
+        m.emit();
+        // The fetch count is its own line: one metric name, one dimension value per line.
+        Emf::new()
+            .dim("Tool", "fetch")
+            .group(&[&["Tool"]])
+            .metric("ResearchToolCalls", f64::from(self.fetches), Unit::Count)
+            .emit();
+    }
 }
 
 pub struct AgentResearcher {
@@ -190,10 +231,19 @@ impl AgentResearcher {
             {
                 return Err(ResearchError::Budget("token budget used up".into()));
             }
-            let resp = self
+            let resp = match self
                 .llm
                 .converse(SYSTEM_PROMPT, &msgs, &tools, self.cfg.per_call_tokens)
-                .await?;
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    if matches!(&e, ResearchError::Model(m) if m.contains("hrottl")) {
+                        used.throttles += 1;
+                    }
+                    return Err(e);
+                }
+            };
             used.out_tokens += resp.output_tokens;
             used.in_tokens += resp.input_tokens;
             msgs.push(Message {
@@ -331,7 +381,11 @@ impl AgentResearcher {
                 let Some(q) = q else {
                     return ("query must be one non-empty string".into(), true);
                 };
-                match self.searcher.search(q).await {
+                let t = Instant::now();
+                let found = self.searcher.search(q).await;
+                used.searches += 1;
+                used.search_ms.push(ms_since(t));
+                match found {
                     Ok(hits) => {
                         let mut body = String::new();
                         for h in &hits {
@@ -361,7 +415,14 @@ impl AgentResearcher {
                         true,
                     );
                 }
-                match self.fetcher.fetch(u).await {
+                let t = Instant::now();
+                let got = self.fetcher.fetch(u).await;
+                used.fetches += 1;
+                used.fetch_ms.push(ms_since(t));
+                if got.is_err() {
+                    used.fetch_failures += 1;
+                }
+                match got {
                     Ok(p) => {
                         let room = self.cfg.max_page_chars - used.page_chars;
                         let text: String = p.text.chars().take(room).collect();
@@ -394,13 +455,15 @@ impl Researcher for AgentResearcher {
     /// Validation failures retry once with a fresh conversation, then give up. Budget and model errors do not retry.
     async fn research(&self, country: &str) -> Result<PaymentData, ResearchError> {
         let mut used = Budget::default();
-        match self.attempt(country, &mut used).await {
+        let out = match self.attempt(country, &mut used).await {
             Err(ResearchError::Invalid(first)) => {
                 tracing::warn!(country, %first, "research output invalid, retrying once");
                 self.attempt(country, &mut used).await
             }
             other => other,
-        }
+        };
+        used.emit();
+        out
     }
 }
 
@@ -510,6 +573,31 @@ pub(crate) mod tests {
         });
         let s = Arc::new(FakeSearch(Mutex::new(0)));
         (AgentResearcher::new(llm, s.clone(), f.clone(), cfg), f, s)
+    }
+
+    #[tokio::test]
+    async fn job_emits_tool_calls_tokens_and_latency() {
+        triplan_metrics::capture_start();
+        let llm = ScriptedLlm::new(vec![
+            tool("1", "search", json!({"query":"AU payments"})),
+            tool("2", "fetch", json!({"url":"https://guide.example/au"})),
+            tool("3", "submit_result", good_submit()),
+        ]);
+        let (a, _, _) = agent(llm, "cards are everywhere", AgentConfig::default());
+        a.research("AU").await.unwrap();
+        let l = triplan_metrics::capture_take();
+        let calls: Vec<(String, f64)> = triplan_metrics::find(&l, "ResearchToolCalls")
+            .iter()
+            .map(|(v, l)| (l["Tool"].as_str().unwrap().to_string(), *v))
+            .collect();
+        assert_eq!(
+            calls,
+            [("search".to_string(), 1.0), ("fetch".to_string(), 1.0)]
+        );
+        assert_eq!(triplan_metrics::find(&l, "SearchLatencyMs").len(), 1);
+        assert_eq!(triplan_metrics::find(&l, "FetchLatencyMs").len(), 1);
+        assert_eq!(triplan_metrics::find(&l, "FetchFailures")[0].0, 0.0);
+        assert!(triplan_metrics::find(&l, "ResearchInputTokens").len() == 1);
     }
 
     #[tokio::test]

@@ -1,5 +1,6 @@
 use crate::{FxError, FxRate, FxStore, RatesSource, Snapshot, LOCK_SECS, SOURCE_TEXT, STALE_SECS};
 use std::sync::Arc;
+use triplan_metrics::{ms_since, Emf, Unit};
 
 #[derive(Debug, PartialEq)]
 pub enum RefreshOutcome {
@@ -24,12 +25,50 @@ impl FxService {
         Self { store, source }
     }
 
-    /// One source call, one write. Used by `fx-refresh` and by the read path when the item is missing.
+    /// One source call, one write. Used by `fx-refresh` (scheduled).
     pub async fn refresh(&self, now: i64) -> Result<RefreshOutcome, FxError> {
+        self.refresh_as(now, false).await
+    }
+
+    async fn refresh_as(&self, now: i64, on_demand: bool) -> Result<RefreshOutcome, FxError> {
+        let t = std::time::Instant::now();
+        let r = self.refresh_inner(now).await;
+        let result = match &r {
+            Ok(RefreshOutcome::Updated(_)) => "updated",
+            Ok(RefreshOutcome::Skipped) => "unchanged",
+            Err(_) => "error",
+        };
+        let mut m = Emf::new()
+            .dim("Result", result)
+            .group(&[&["Result"]])
+            .metric("FxRefresh", 1.0, Unit::Count)
+            .group(&[&[]])
+            .metric("FxRefreshDurationMs", ms_since(t), Unit::Milliseconds);
+        if on_demand {
+            m = m.metric("FxOnDemandFetches", 1.0, Unit::Count);
+        }
+        if let Err(e) = &r {
+            tracing::warn!(error = %e, "fx refresh error");
+        }
+        m.emit();
+        // Age is emitted after every refresh, even a failed one, so a stale gauge shows up without API traffic.
+        if let Ok(Some(s)) = self.store.get_latest().await {
+            age(&s, now).emit();
+        }
+        r
+    }
+
+    async fn refresh_inner(&self, now: i64) -> Result<RefreshOutcome, FxError> {
         if !self.store.try_lock(now, now + LOCK_SECS).await? {
             return Ok(RefreshOutcome::Skipped);
         }
-        let mut snap = self.source.fetch().await?;
+        let t = std::time::Instant::now();
+        let fetched = self.source.fetch().await;
+        Emf::new()
+            .group(&[&[]])
+            .metric("FxSourceLatencyMs", ms_since(t), Unit::Milliseconds)
+            .emit();
+        let mut snap = fetched?;
         snap.fetched_at = now;
         Ok(if self.store.put_latest(&snap).await? {
             RefreshOutcome::Updated(snap.as_of)
@@ -38,24 +77,49 @@ impl FxService {
         })
     }
 
+    fn read(&self, how: &str, s: &Snapshot, now: i64) {
+        age(s, now)
+            .dim("Result", how)
+            .group(&[&["Result"]])
+            .metric("FxReads", 1.0, Unit::Count)
+            .emit();
+    }
+
     /// Latest snapshot for the read path. Fail soft: a stale item is served if refresh fails.
     pub async fn snapshot(&self, now: i64) -> Result<Snapshot, FxError> {
         match self.store.get_latest().await? {
-            Some(s) if now - s.fetched_at <= STALE_SECS => Ok(s),
+            Some(s) if now - s.fetched_at <= STALE_SECS => {
+                self.read("cache", &s, now);
+                Ok(s)
+            }
             Some(s) => {
-                if let Err(e) = self.refresh(now).await {
+                let refreshed = self.refresh_as(now, true).await;
+                if let Err(e) = &refreshed {
                     tracing::warn!(error = %e, "fx refresh failed, serving last known rates");
                 }
-                Ok(self.store.get_latest().await.ok().flatten().unwrap_or(s))
+                let out = self.store.get_latest().await.ok().flatten().unwrap_or(s);
+                self.read(
+                    if refreshed.is_err() {
+                        "stale_fallback"
+                    } else {
+                        "refreshed"
+                    },
+                    &out,
+                    now,
+                );
+                Ok(out)
             }
             None => {
-                self.refresh(now)
+                self.refresh_as(now, true)
                     .await
                     .map_err(|e| FxError::Unavailable(e.to_string()))?;
-                self.store
+                let s = self
+                    .store
                     .get_latest()
                     .await?
-                    .ok_or_else(|| FxError::Unavailable("no rates yet".into()))
+                    .ok_or_else(|| FxError::Unavailable("no rates yet".into()))?;
+                self.read("refreshed", &s, now);
+                Ok(s)
             }
         }
     }
@@ -65,6 +129,15 @@ impl FxService {
         let s = self.snapshot(now).await?;
         cross(&s, base, quote)
     }
+}
+
+/// Gauge: hours since the stored rates were fetched. Returned as a builder so callers can add a group.
+fn age(s: &Snapshot, now: i64) -> Emf {
+    Emf::new().group(&[&[]]).metric(
+        "FxRateAgeHours",
+        ((now - s.fetched_at).max(0) as f64) / 3600.0,
+        Unit::None,
+    )
 }
 
 pub fn cross(s: &Snapshot, base: &str, quote: &str) -> Result<FxRate, FxError> {
@@ -188,6 +261,54 @@ mod tests {
         };
         let f = svc(&s.uri(), Arc::new(MemoryFxStore::with(newer)));
         assert_eq!(f.refresh(10).await.unwrap(), RefreshOutcome::Skipped);
+    }
+
+    fn results(lines: &[serde_json::Value], name: &str) -> Vec<String> {
+        triplan_metrics::find(lines, name)
+            .iter()
+            .map(|(_, l)| l["Result"].as_str().unwrap_or("").to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn emits_metrics_for_refresh_and_reads() {
+        triplan_metrics::capture_start();
+        let s = server(
+            ResponseTemplate::new(200).set_body_json(body(1_800_000_000)),
+            1,
+        )
+        .await;
+        let f = svc(&s.uri(), Arc::default());
+        f.rate("USD", "EUR", 1_800_000_100).await.unwrap(); // miss: on-demand fetch
+        f.rate("USD", "EUR", 1_800_000_100 + 7200).await.unwrap(); // cache hit, 2 h old
+        let lines = triplan_metrics::capture_take();
+        assert_eq!(results(&lines, "FxRefresh"), ["updated"]);
+        assert_eq!(triplan_metrics::find(&lines, "FxOnDemandFetches").len(), 1);
+        assert_eq!(triplan_metrics::find(&lines, "FxSourceLatencyMs").len(), 1);
+        assert_eq!(results(&lines, "FxReads"), ["refreshed", "cache"]);
+        let ages: Vec<f64> = triplan_metrics::find(&lines, "FxRateAgeHours")
+            .iter()
+            .map(|x| x.0)
+            .collect();
+        assert!((ages.last().unwrap() - 2.0).abs() < 0.01, "{ages:?}");
+    }
+
+    #[tokio::test]
+    async fn emits_error_and_stale_fallback() {
+        let old = Snapshot {
+            base: "USD".into(),
+            as_of: "2027-01-10".into(),
+            rates: [("USD".into(), 1.0), ("EUR".into(), 0.8)].into(),
+            fetched_at: 1000,
+        };
+        let s = server(ResponseTemplate::new(503), 1).await;
+        let f = svc(&s.uri(), Arc::new(MemoryFxStore::with(old)));
+        triplan_metrics::capture_start();
+        f.rate("USD", "EUR", 1000 + STALE_SECS + 10).await.unwrap();
+        let lines = triplan_metrics::capture_take();
+        assert_eq!(results(&lines, "FxRefresh"), ["error"]);
+        assert_eq!(results(&lines, "FxReads"), ["stale_fallback"]);
+        assert!(triplan_metrics::find(&lines, "FxRateAgeHours")[0].0 > 24.0);
     }
 
     #[test]
