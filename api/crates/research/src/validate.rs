@@ -25,10 +25,46 @@ pub fn clean(s: &str, max: usize) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
+/// Cap `s` at `max` chars without leaving a cut-off sentence: keep whole sentences up to the last
+/// sentence end below the cap. shortcut: with no sentence end in range, cut at the last space (or hard
+/// cut for text without spaces) and add "…"; upgrade if a real sentence splitter is needed.
+pub fn shorten(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let head: Vec<char> = s.chars().take(max).collect();
+    let next = s.chars().nth(max);
+    let is_end = |c: char| matches!(c, '.' | '!' | '?' | '。' | '！' | '？');
+    // A sentence end counts when whitespace follows it, or it is CJK, or it is the last kept char
+    // and the next char is whitespace.
+    let mut cut = None;
+    for i in (0..head.len()).rev() {
+        if !is_end(head[i]) {
+            continue;
+        }
+        let after = head.get(i + 1).copied().or(next);
+        if after.is_none_or(|c| c.is_whitespace()) || !head[i].is_ascii() {
+            cut = Some(i + 1);
+            break;
+        }
+    }
+    if let Some(n) = cut {
+        return head[..n].iter().collect::<String>().trim().to_string();
+    }
+    let room = &head[..max.saturating_sub(1)];
+    let n = room
+        .iter()
+        .rposition(|c| c.is_whitespace())
+        .unwrap_or(room.len());
+    let t: String = room[..n].iter().collect();
+    let t = t.trim_end_matches(|c: char| c.is_whitespace() || ",;:-".contains(c));
+    format!("{t}…")
+}
+
 fn text(v: &Value, key: &str, max: usize) -> Result<Option<String>, ResearchError> {
     match v.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => Ok(clean(s, max)),
+        Some(Value::String(s)) => Ok(clean(s, usize::MAX).map(|t| shorten(&t, max))),
         Some(_) => bad(format!("{key} must be a string")),
     }
 }
@@ -170,12 +206,47 @@ mod tests {
         let long = "a".repeat(5000);
         let v = json!({"cashUsage":format!("hi\u{0007}{long}"),"tips":"t","sources":[{"url":"https://a.example","title":long}]});
         let d = validate(&v, &seen(&["https://a.example"])).unwrap();
-        assert_eq!(d.cash_usage.as_ref().unwrap().chars().count(), MAX_TEXT);
-        assert!(!d.cash_usage.unwrap().contains('\u{7}'));
+        let c = d.cash_usage.unwrap();
+        assert!(c.chars().count() <= MAX_TEXT && c.ends_with('…'));
+        assert!(!c.contains('\u{7}'));
         assert_eq!(
             d.sources[0].title.as_ref().unwrap().chars().count(),
             MAX_TITLE
         );
+    }
+
+    #[test]
+    fn shortens_at_sentence_boundary() {
+        let t = "Cash is common. ".repeat(100);
+        let o = shorten(&t, 1000);
+        assert!(o.chars().count() <= 1000 && o.ends_with("common."));
+        // exact boundary: cap falls right after a period
+        assert_eq!(shorten("Aaa. Bbb. Ccc.", 9), "Aaa. Bbb.");
+        // short text untouched
+        assert_eq!(shorten("Fine.", 1000), "Fine.");
+    }
+
+    #[test]
+    fn shortens_without_sentence_end_at_word() {
+        let t = "word ".repeat(400);
+        let o = shorten(&t, 1000);
+        assert!(o.chars().count() <= 1000 && o.ends_with("word…"));
+        // abbreviations/decimals are not sentence ends
+        let o = shorten(&format!("Costs 3.5 yen {}", "x".repeat(30)), 20);
+        assert_eq!(o, "Costs 3.5 yen…");
+    }
+
+    #[test]
+    fn shortens_unicode_safely() {
+        let t = "現金はよく使われます。".repeat(200);
+        let o = shorten(&t, 1000);
+        assert!(o.chars().count() <= 1000 && o.ends_with('。'));
+        let nospace = "あ".repeat(2000);
+        let o = shorten(&nospace, 1000);
+        assert_eq!(o.chars().count(), 1000);
+        assert!(o.ends_with('…'));
+        let e = format!("{}é😀", "a ".repeat(600));
+        assert!(shorten(&e, 1000).chars().count() <= 1000);
     }
 
     #[test]
