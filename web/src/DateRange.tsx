@@ -23,6 +23,19 @@ export function shortRange(a?: string, b?: string) {
   return "";
 }
 
+/** The month (YYYY-MM) the picker opens on: the start if set, else the suggested month, else the min day (if in the future), else today. */
+export function initialViewMonth(start: string | undefined, suggested: string | undefined, min: string | undefined, today: string): string {
+  if (isDate(start)) return monthOf(start);
+  if (isDate(suggested)) return monthOf(suggested);
+  return monthOf(min && isDate(min) && min > today ? min : today);
+}
+
+/** The latest arrival or departure over all dated stops, else the trip start, else undefined. */
+export function suggestedMonthDate(stops: { arrivalDate?: string; departureDate?: string }[], tripStart?: string): string | undefined {
+  const all = stops.flatMap((s) => [s.arrivalDate, s.departureDate]).filter(isDate);
+  return all.length ? all.reduce((a, b) => (b > a ? b : a)) : isDate(tripStart) ? tripStart : undefined;
+}
+
 function useMonths() {
   const q = "(min-width: 760px)";
   const get = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(q).matches ? 2 : 1);
@@ -45,6 +58,8 @@ export function DateRange({
   onChange,
   min,
   max,
+  initialMonth,
+  suggestStart,
 }: {
   id: string;
   label: string;
@@ -54,13 +69,17 @@ export function DateRange({
   onChange: (start: string, end: string) => void;
   min?: string;
   max?: string;
+  /** A day whose month the picker opens on when no start is chosen. */
+  initialMonth?: string;
+  /** A day offered as a one-click "Start on" shortcut while no start is chosen. Never preselected. */
+  suggestStart?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState<string>();
   const months = useMonths();
-  const initial = isDate(start) ? start : min && isDate(min) && min > localToday() ? min : localToday();
+  const initial = isDate(start) ? start : isDate(initialMonth) ? initialMonth : min && isDate(min) && min > localToday() ? min : localToday();
   const [focus, setFocus] = useState(initial);
-  const [view, setView] = useState(monthOf(initial));
+  const [view, setView] = useState(initialViewMonth(start, initialMonth, min, localToday()));
   const [nav, setNav] = useState(0); // bumps when keyboard moves focus, to move DOM focus
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -94,7 +113,7 @@ export function DateRange({
   const openPanel = () => {
     const f = clamp(isDate(start) ? start : initial);
     setFocus(f);
-    setView(monthOf(f));
+    setView(initialViewMonth(start, initialMonth, min, localToday()));
     setOpen(true);
     setNav((n) => n + 1);
   };
@@ -153,8 +172,21 @@ export function DateRange({
       {open && (
         <div id={panelId} className="daterange-panel" role="dialog" aria-label={`${label}: choose dates`} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), close())}>
           <p className="muted daterange-help" role="status">
-            {picking ? "Now pick the last day." : "Pick the first day."}
+            {picking ? "Pick the last day" : isDate(start) ? `${text}. Change dates` : "Pick the first day"}
           </p>
+          {!isDate(start) && isDate(suggestStart) && okDay(suggestStart) && (
+            <button
+              type="button"
+              className="secondary small daterange-suggest"
+              onClick={() => {
+                onChange(suggestStart, "");
+                setFocus(suggestStart);
+                setView(monthOf(suggestStart));
+              }}
+            >
+              Start on {fmtDate(suggestStart)}
+            </button>
+          )}
           <div className="daterange-months">
             {Array.from({ length: months }, (_, i) => {
               const ym = addMonths(view, i);

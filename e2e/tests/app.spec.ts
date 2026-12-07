@@ -67,6 +67,16 @@ test("trip dates, cities, lists, lodging, travel, day entries, skip", async () =
     await opt.click();
     await expect(p.getByLabel("Country")).toHaveValue(country);
     await expect(p.getByLabel("Time zone")).toHaveValue(tz);
+    if (name === "Kyoto") {
+      // In sequence: the picker opens on the previous city's last day and offers it as a one-click start. Nothing is preselected.
+      await p.getByRole("button", { name: "Dates, not set" }).click();
+      const dlg = p.getByRole("dialog", { name: /Dates/ });
+      await expect(dlg.locator(`button[data-date="${arr}"]`)).toBeVisible();
+      await expect(dlg.getByRole("button", { name: /^Start on / })).toBeVisible();
+      await expect(p.getByRole("button", { name: "Dates, not set" })).toBeVisible();
+      await shot(p, "18-city-start-shortcut");
+      await p.keyboard.press("Escape");
+    }
     await pickRange(p, "Dates", arr, dep);
     await p.getByRole("button", { name: "Add city" }).click();
     await expect(p.getByRole("heading", { name })).toBeVisible();
@@ -232,12 +242,14 @@ test("date range picker: keyboard, same-day, limits, two months wide and one mon
   const panel = p.getByRole("dialog", { name: /Dates/ });
   await expect(panel.getByRole("grid")).toHaveCount(2); // 1100 px wide
   await expect(panel.locator(`button[data-date="${iso(-3)}"]`)).toBeDisabled(); // the trip runs from iso(-1)
-  await expect(panel.locator(`button[data-date="${iso(0)}"]`)).toBeFocused();
+  await expect(panel.locator(`button[data-date="${iso(4)}"]`)).toBeFocused(); // opens on the latest city date
+  await expect(panel.getByRole("button", { name: /^Start on / })).toBeVisible();
+  await expect(panel.locator(".daterange-help")).toHaveText("Pick the first day");
   await p.keyboard.press("Enter"); // first day
   await p.keyboard.press("Enter"); // same day = one day
   await expect(p.getByRole("button", { name: /^Dates, \w{3}, \w{3} \d+, \d{4}$/ })).toBeVisible();
   await p.getByRole("button", { name: /^Dates, \w{3}, \w{3} \d+, \d{4}$/ }).click();
-  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("ArrowLeft");
   await p.keyboard.press("Enter");
   await p.keyboard.press("ArrowRight");
   await p.keyboard.press("Enter");
@@ -251,6 +263,29 @@ test("date range picker: keyboard, same-day, limits, two months wide and one mon
   await expect(panel).toBeHidden();
   await p.setViewportSize({ width: 1100, height: 900 });
   await p.getByRole("button", { name: "Cancel" }).click();
+});
+
+test("empty Summary sections lead to the tab that adds the thing", async ({ request }) => {
+  const p = annPage;
+  const t = await call(request, ann, "POST", "/trips", { name: "Empty trip" });
+  expect(t.status).toBe(201);
+  await p.goto(`/trips/${t.body.id}/summary`);
+  for (const n of ["Add a city", "Add trip dates", "Add lodging", "Add travel"]) await expect(p.getByRole("button", { name: n })).toBeVisible();
+  await shot(p, "16-empty-summary");
+  await p.setViewportSize({ width: 375, height: 800 });
+  await shot(p, "17-empty-summary-mobile");
+  expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await p.setViewportSize({ width: 1100, height: 900 });
+  await p.getByRole("button", { name: "Add lodging" }).click();
+  await expect(p).toHaveURL(/\/lodging\?add=1/);
+  await expect(p.getByLabel("Name")).toBeVisible(); // the add form is already open
+  await p.goBack();
+  await p.getByRole("button", { name: "Add travel" }).click();
+  await expect(p).toHaveURL(/\/travel\?add=1/);
+  await expect(p.getByRole("button", { name: "Add leg" })).toBeVisible();
+  await p.goBack();
+  await p.getByRole("button", { name: "Add trip dates" }).click();
+  await expect(p.getByLabel("Trip name")).toBeVisible();
 });
 
 test("invite flow opens the trip", async ({ browser, request }) => {

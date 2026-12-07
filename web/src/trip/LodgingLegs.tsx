@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api/api";
 import type { S } from "../api/client";
 import { MODES } from "../lib/trip";
@@ -10,7 +11,8 @@ const KEEP = ["checkInDate", "checkOutDate", "checkInTime", "checkOutTime", "sto
 
 export function Lodging() {
   const { trip, canEdit, mutate } = useTrip();
-  const [adding, setAdding] = useState(false);
+  const [params] = useSearchParams();
+  const [adding, setAdding] = useState(params.get("add") === "1"); // from an empty Summary section
   const [editId, setEditId] = useState<string>();
   const stops = trip.stops ?? [];
   const fields: FieldSpec[] = [
@@ -73,7 +75,8 @@ export function Lodging() {
 
 export function Legs() {
   const { trip, canEdit, mutate } = useTrip();
-  const [adding, setAdding] = useState(false);
+  const [params] = useSearchParams();
+  const [adding, setAdding] = useState(params.get("add") === "1"); // from an empty Summary section
   const [editId, setEditId] = useState<string>();
   const stops = (trip.stops ?? []).map((s) => ({ value: s.id, label: s.name }));
   const fields: FieldSpec[] = [

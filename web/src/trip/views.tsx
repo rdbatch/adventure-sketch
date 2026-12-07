@@ -34,8 +34,8 @@ export function CityList({ stops, actions }: { stops: CityStop[]; actions?: (s: 
   );
 }
 
-export function LodgingList({ lodgings, stops, actions }: { lodgings: S["SharedLodging"][]; stops: S["SharedStop"][]; actions?: (l: S["SharedLodging"]) => ReactNode }) {
-  if (!lodgings.length) return <Empty>No lodging yet.</Empty>;
+export function LodgingList({ lodgings, stops, actions, emptyAction }: { lodgings: S["SharedLodging"][]; stops: S["SharedStop"][]; actions?: (l: S["SharedLodging"]) => ReactNode; emptyAction?: ReactNode }) {
+  if (!lodgings.length) return <Empty>No lodging yet. {emptyAction}</Empty>;
   const sorted = [...lodgings].sort((a, b) => (a.checkInDate ?? "9999").localeCompare(b.checkInDate ?? "9999"));
   return (
     <ul className="cards">
@@ -66,8 +66,8 @@ export function LodgingList({ lodgings, stops, actions }: { lodgings: S["SharedL
   );
 }
 
-export function LegList({ legs, actions }: { legs: S["SharedLeg"][]; actions?: (l: S["SharedLeg"]) => ReactNode }) {
-  if (!legs.length) return <Empty>No travel legs yet.</Empty>;
+export function LegList({ legs, actions, emptyAction }: { legs: S["SharedLeg"][]; actions?: (l: S["SharedLeg"]) => ReactNode; emptyAction?: ReactNode }) {
+  if (!legs.length) return <Empty>No travel legs yet. {emptyAction}</Empty>;
   const sorted = [...legs].sort((a, b) => (a.departAt ?? "9999").localeCompare(b.departAt ?? "9999"));
   return (
     <ul className="cards">
@@ -90,11 +90,11 @@ export function LegList({ legs, actions }: { legs: S["SharedLeg"][]; actions?: (
   );
 }
 
-export function StayByDay({ stops, lodgings, from, to }: { stops: S["SharedStop"][]; lodgings: S["SharedLodging"][]; from?: string; to?: string }) {
-  if (!from || !to || to < from) return <Empty>Add trip dates to see where you stay each day.</Empty>;
+export function StayByDay({ stops, lodgings, from, to, emptyAction }: { stops: S["SharedStop"][]; lodgings: S["SharedLodging"][]; from?: string; to?: string; emptyAction?: ReactNode }) {
+  if (!from || !to || to < from) return <Empty>Add trip dates to see your lodging for each day. {emptyAction}</Empty>;
   return (
     <table className="stay">
-      <caption className="sr-only">Where you stay each day</caption>
+      <caption className="sr-only">Lodging for each day</caption>
       <thead>
         <tr>
           <th scope="col">Day</th>

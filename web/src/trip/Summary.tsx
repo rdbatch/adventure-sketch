@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
 import { countryOptions, useCountries } from "../lib/countries";
-import { fmtRange } from "../lib/dates";
+import { fmtRange, isDate } from "../lib/dates";
+import { suggestedMonthDate } from "../DateRange";
 import { Empty, EntityForm, toBody, Text, type FieldSpec } from "../ui";
 import { useTrip } from "./context";
 import { CityList, LegList, LodgingList, StayByDay, ItemLine } from "./views";
@@ -16,19 +18,23 @@ export function zoneOptions(countries: S["CountryMeta"][], v: Record<string, str
   return zones.map((z) => ({ value: z, label: z }));
 }
 
-export function stopFields(countries: S["CountryMeta"][], trip?: { startDate?: string; endDate?: string }): FieldSpec[] {
+/** When adding a city: the previous city's departure (travel days are shared), taken from the last stop that has one. */
+export function previousDeparture(stops: { departureDate?: string }[]): string | undefined {
+  return [...stops].reverse().find((s) => isDate(s.departureDate))?.departureDate;
+}
+
+export function stopFields(countries: S["CountryMeta"][], trip?: { startDate?: string; endDate?: string }, adding?: { stops: S["Stop"][] }): FieldSpec[] {
   return [
     { key: "name", label: "City or place name", type: "city", required: true, hint: "Start typing to pick a city. Any other place name works too." },
     { key: "country", label: "Country", type: "select", options: countryOptions(countries) },
     { key: "timezone", label: "Time zone", type: "select", options: (v) => zoneOptions(countries, v) },
-    { key: "arrivalDate", key2: "departureDate", label: "Dates", type: "dateRange", min: () => trip?.startDate, max: () => trip?.endDate },
+    { key: "arrivalDate", key2: "departureDate", label: "Dates", type: "dateRange", min: () => trip?.startDate, max: () => trip?.endDate, ...(adding && { initialMonth: suggestedMonthDate(adding.stops, trip?.startDate), suggestStart: previousDeparture(adding.stops) }) },
     { key: "notes", label: "Notes", type: "textarea" },
   ];
 }
 
-function TripHeader() {
+function TripHeader({ editing, setEditing }: { editing: boolean; setEditing: (v: boolean) => void }) {
   const { trip, canEdit, isOwner, mutate } = useTrip();
-  const [editing, setEditing] = useState(false);
   const [isPrivate, setPrivate] = useState(trip.private);
   if (!editing)
     return (
@@ -80,16 +86,20 @@ function TripHeader() {
 export function Summary() {
   const { trip, canEdit, mutate } = useTrip();
   const countries = useCountries();
+  const nav = useNavigate();
   const [adding, setAdding] = useState(false);
+  const [editingTrip, setEditingTrip] = useState(false);
   const [editId, setEditId] = useState<string>();
   const stops = trip.stops ?? [];
+  // Empty-state buttons for people who can edit. They open the add form on the tab that owns it.
+  const goAdd = (tab: string, label: string) => canEdit && <button className="small" onClick={() => nav(`/trips/${trip.id}/${tab}?add=1`)}>{label}</button>;
   const skipped = (trip.items ?? []).filter((i) => i.status === "skipped");
 
   return (
     <div className="stack">
       <section>
         <h3>Trip</h3>
-        <TripHeader />
+        <TripHeader editing={editingTrip} setEditing={setEditingTrip} />
       </section>
 
       <section>
@@ -127,7 +137,7 @@ export function Summary() {
         {canEdit &&
           (adding ? (
             <EntityForm
-              fields={stopFields(countries, trip)}
+              fields={stopFields(countries, trip, { stops })}
               submitLabel="Add city"
               onCancel={() => setAdding(false)}
               onSubmit={async (v) => {
@@ -140,15 +150,15 @@ export function Summary() {
       </section>
 
       <section>
-        <h3>Where you stay</h3>
-        <LodgingList lodgings={trip.lodgings ?? []} stops={stops} />
+        <h3>Lodging</h3>
+        <LodgingList lodgings={trip.lodgings ?? []} stops={stops} emptyAction={goAdd("lodging", "Add lodging")} />
         <h4>Day by day</h4>
-        <StayByDay stops={stops} lodgings={trip.lodgings ?? []} from={trip.startDate} to={trip.endDate} />
+        <StayByDay stops={stops} lodgings={trip.lodgings ?? []} from={trip.startDate} to={trip.endDate} emptyAction={canEdit && <button className="small" onClick={() => { setEditingTrip(true); window.scrollTo({ top: 0 }); }}>Add trip dates</button>} />
       </section>
 
       <section>
         <h3>Getting around</h3>
-        <LegList legs={trip.legs ?? []} />
+        <LegList legs={trip.legs ?? []} emptyAction={goAdd("travel", "Add travel")} />
       </section>
 
       <section>

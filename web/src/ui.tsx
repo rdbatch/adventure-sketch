@@ -79,6 +79,9 @@ export type FieldSpec = {
   /** dateRange: the days that can be picked. */
   min?: (values: Record<string, string>) => string | undefined;
   max?: (values: Record<string, string>) => string | undefined;
+  /** dateRange: a day whose month the picker opens on, and a day offered as a "Start on" shortcut. */
+  initialMonth?: string;
+  suggestStart?: string;
 };
 
 /** A small form driven by a field list. Empty fields are returned as "" so callers decide how to clear. */
@@ -144,6 +147,8 @@ export function EntityForm({
                 end={values[f.key2]}
                 min={f.min?.(values)}
                 max={f.max?.(values)}
+                initialMonth={f.initialMonth}
+                suggestStart={f.suggestStart}
                 onChange={(a, b) => setValues((p) => ({ ...p, [f.key]: a, [f.key2!]: b }))}
               />
             ) : f.type === "textarea" ? (
