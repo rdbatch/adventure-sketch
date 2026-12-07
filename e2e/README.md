@@ -9,7 +9,7 @@ npx playwright install chromium   # once, installs in ~/.cache/ms-playwright
 npm test                          # builds and starts the API on :3101 and the web app on :5273
 ```
 
-Needs Rust and Node 20+. The first run compiles the API (minutes). Ports: `E2E_API_PORT`, `E2E_WEB_PORT`. Screenshots are written to `e2e/screenshots/`.
+Needs Rust and Node 20+. The first run compiles the API (minutes). Set `TRIPLAN_LOCAL_BIN` to a prebuilt `triplan-local` binary to skip cargo (CI does). Ports: `E2E_API_PORT`, `E2E_WEB_PORT`. Screenshots are written to `e2e/screenshots/`.
 
 ## Linux without root
 Headless Chromium needs system libraries (`libatk`, `libX11`, `libgbm`, fonts, ...). On a bare host run `npx playwright install-deps chromium` as root. Without root, unpack the RPMs/debs into a directory and set `LD_LIBRARY_PATH` and `FONTCONFIG_FILE` before `npm test`.
