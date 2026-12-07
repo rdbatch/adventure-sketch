@@ -1,4 +1,4 @@
-import { ArnFormat, CfnOutput, Duration, Stack } from "aws-cdk-lib";
+import { ArnFormat, CfnOutput, Duration, Fn, Stack } from "aws-cdk-lib";
 import { AwsCustomResource, AwsCustomResourcePolicy, PhysicalResourceId } from "aws-cdk-lib/custom-resources";
 import { RetentionDays } from "aws-cdk-lib/aws-logs";
 import * as cognito from "aws-cdk-lib/aws-cognito";
@@ -84,9 +84,9 @@ export class Rum extends Construct {
       roles: { unauthenticated: this.guestRole.roleArn },
     });
 
-    // RUM creates the log group /aws/vendedlogs/RUMService_<name><id> itself, with no expiry. Set one.
+    // RUM creates the log group /aws/vendedlogs/RUMService_<name><first 8 chars of id> itself, with no expiry. Set one.
     // shortcut: if the group does not exist yet this is skipped (ResourceNotFoundException ignored); re-deploy sets it.
-    const logGroupName = `/aws/vendedlogs/RUMService_${this.appMonitorName}${this.appMonitor.attrId}`;
+    const logGroupName = `/aws/vendedlogs/RUMService_${this.appMonitorName}${Fn.select(0, Fn.split("-", this.appMonitor.attrId))}`;
     const retention = new AwsCustomResource(this, "LogRetention", {
       onUpdate: {
         service: "CloudWatchLogs",

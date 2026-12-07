@@ -58,7 +58,7 @@ Published to the namespace `AWS/RUM` by default, with no extra setup. Dimension 
 | `NavigationFrustratedTransaction` | Sum | navigation over 8 s |
 | `RumEventPayloadSize` | SampleCount | event volume, so cost |
 
-Custom events are not metrics. Count them in Logs Insights on the log group `/aws/vendedlogs/RUMService_triplan-<stage><monitor id>` (filter on `event_type`).
+Custom events are not metrics. Count them in Logs Insights on the log group `/aws/vendedlogs/RUMService_triplan-<stage><first 8 characters of the monitor id>` (filter on `event_type`).
 
 ## Turn it off
 
