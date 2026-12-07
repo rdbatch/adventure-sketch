@@ -24,7 +24,8 @@ pub trait Searcher: Send + Sync {
     async fn search(&self, query: &str) -> Result<Vec<Hit>, ResearchError>;
 }
 
-const PROTOCOL_VERSION: &str = "2025-06-18";
+/// The AgentCore gateway supports only 2025-03-26 (it answers 400 "Unsupported protocol version" to newer ones).
+const PROTOCOL_VERSION: &str = "2025-03-26";
 const SIGNING_NAME: &str = "bedrock-agentcore";
 /// The connector's tool is named `WebSearch`; the gateway prefixes it with the target name (`<target>___WebSearch`).
 const TOOL_SUFFIX: &str = "WebSearch";
@@ -121,7 +122,17 @@ impl AgentCoreSearcher {
         }
         let mut resp = req.send().await.map_err(|e| err(e.to_string()))?;
         if !resp.status().is_success() {
-            return Err(err(format!("http {}", resp.status())));
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(err(format!(
+                "http {status}: {}",
+                body.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            )));
         }
         let sid = resp
             .headers()
@@ -278,6 +289,10 @@ mod tests {
     struct Gateway(std::sync::Arc<Mutex<Vec<String>>>, bool);
     impl Respond for Gateway {
         fn respond(&self, r: &Request) -> ResponseTemplate {
+            // Recorded from the real gateway: it only speaks 2025-03-26 and answers 400 to anything newer.
+            if r.headers.get("mcp-protocol-version").map(|h| h.as_bytes()) != Some(b"2025-03-26") {
+                return ResponseTemplate::new(400).set_body_string(r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32600,"message":"Unsupported protocol version","data":{"supported":["2025-03-26"]}}}"#);
+            }
             let v: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
             let m = v["method"].as_str().unwrap().to_string();
             self.0.lock().unwrap().push(m.clone());

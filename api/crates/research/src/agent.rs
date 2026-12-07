@@ -257,12 +257,15 @@ impl AgentResearcher {
     ) -> (String, bool) {
         match name {
             "search" => {
-                let Some(q) = input
-                    .get("query")
-                    .and_then(Value::as_str)
-                    .filter(|q| !q.trim().is_empty())
-                else {
-                    return ("missing query".into(), true);
+                // Some models send `query` as a list of strings; use the first non-empty one.
+                let q = match input.get("query") {
+                    Some(Value::String(s)) => Some(s.as_str()),
+                    Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).next(),
+                    _ => None,
+                }
+                .filter(|q| !q.trim().is_empty());
+                let Some(q) = q else {
+                    return ("query must be one non-empty string".into(), true);
                 };
                 match self.searcher.search(q).await {
                     Ok(hits) => {
@@ -455,6 +458,18 @@ pub(crate) mod tests {
         let d = a.research("AU").await.unwrap();
         assert_eq!(d.sources[0].url, "https://guide.example/au");
         assert_eq!((*f.calls.lock().unwrap(), *s.0.lock().unwrap()), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn list_query_is_searched_with_its_first_entry() {
+        let llm = ScriptedLlm::new(vec![
+            tool("1", "search", json!({"query":["AU payments","AU tips"]})),
+            tool("2", "fetch", json!({"url":"https://guide.example/au"})),
+            tool("3", "submit_result", good_submit()),
+        ]);
+        let (a, _, s) = agent(llm, "cards are everywhere", AgentConfig::default());
+        a.research("AU").await.unwrap();
+        assert_eq!(*s.0.lock().unwrap(), 1);
     }
 
     #[tokio::test]

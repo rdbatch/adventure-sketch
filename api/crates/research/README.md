@@ -39,3 +39,13 @@ The stack creates an AgentCore Gateway in us-east-2 (inbound auth `AWS_IAM`) wit
 ## Tests
 
 `cargo test -p triplan-research` runs offline. Bedrock, AgentCore search, DNS and HTTP are behind traits (`Llm`, `Searcher`, `Resolver`/`Transport`) with scripted fakes. Not covered offline: the DynamoDB store (only item mapping is tested), the Bedrock SDK call, and real DNS.
+
+## Live check against real services
+Runs the whole agent loop (real Bedrock + real AgentCore gateway, in-memory store, nothing written to AWS):
+
+```
+AWS_PROFILE=<dev profile> AWS_REGION=us-east-2 BEDROCK_MODEL_ID=us.amazon.ergo-1.0 \
+AGENTCORE_GATEWAY_URL=<gateway url from the stack outputs> \
+  cargo run -p triplan-research --example live -- JP AU
+```
+It prints each model turn and search result count, then the result. Exit code 1 if a country fails.
