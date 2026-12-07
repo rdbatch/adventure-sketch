@@ -1,4 +1,6 @@
-import { Link, Outlet, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { recordPage } from "./rum";
 import { logout, useAuthed } from "./auth/auth";
 import { AuthCallback, InviteAccept, Login, RequireAuth } from "./pages/Auth";
 import { Profile } from "./pages/Profile";
@@ -28,8 +30,17 @@ function Layout() {
   );
 }
 
+/** Reports each page view as a route template (/s/:token), never the real path. */
+function PageViews() {
+  const { pathname } = useLocation();
+  useEffect(() => recordPage(pathname), [pathname]);
+  return null;
+}
+
 export default function App() {
   return (
+    <>
+    <PageViews />
     <Routes>
       {/* Public: no login, no app chrome. */}
       <Route path="/s/:token" element={<main id="main"><Shared /></main>} />
@@ -44,5 +55,6 @@ export default function App() {
         <Route path="*" element={<p className="empty">Page not found. <Link to="/">Go to your trips</Link></p>} />
       </Route>
     </Routes>
+    </>
   );
 }

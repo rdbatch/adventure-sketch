@@ -4,6 +4,7 @@ import { errorMessage, type S } from "../api/client";
 import { countryOptions, useCountries } from "../lib/countries";
 import { fmtDate } from "../lib/dates";
 import { Banner, Empty, EntityForm, Loading, SafeLink, Text, useLoad } from "../ui";
+import { track } from "../rum";
 import { useTrip } from "./context";
 
 export function HomeCountryPrompt({ onSaved }: { onSaved: () => void }) {
@@ -64,10 +65,14 @@ export function InfoTip({ label, children }: { label: string; children: React.Re
 export function Payment({ p, country, onRefresh, canRefresh }: { p?: S["PaymentInfo"]; country?: string; onRefresh?: () => void; canRefresh?: boolean }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  const failed = p?.status === "failed";
+  useEffect(() => {
+    if (failed) track("research_failed_shown");
+  }, [failed]);
   if (!p) return <p className="muted">No payment research yet.</p>;
   const ready = p.status === "ready";
   const title = country ? `Payment tips: ${country}` : "Payment tips";
-  const refresh = canRefresh && onRefresh && (p.status !== "pending") ? <button className="secondary small" onClick={onRefresh}>Refresh research</button> : null;
+  const refresh = canRefresh && onRefresh && (p.status !== "pending") ? <button className="secondary small" onClick={() => { track("research_refresh_clicked"); onRefresh(); }}>Refresh research</button> : null;
   return (
     <div className={`fold${ready && open ? " is-open" : ""}`}>
       <div className="fold-head">

@@ -25,6 +25,7 @@ import * as sqs from "aws-cdk-lib/aws-sqs";
 import { Construct } from "constructs";
 import { lambdaCode, LambdaBin } from "./lambda-assets";
 import { logRetentionFor, Observability } from "./observability";
+import { Rum } from "./rum";
 
 export type Stage = "dev" | "prod";
 
@@ -333,7 +334,8 @@ export class TriplanStack extends Stack {
             "script-src 'self'",
             "style-src 'self' 'unsafe-inline'",
             "img-src 'self' data: https:",
-            `connect-src 'self' https://*.auth.${this.region}.amazoncognito.com`,
+            // RUM: events go to the data plane, credentials come from the Cognito identity endpoint.
+            `connect-src 'self' https://*.auth.${this.region}.amazoncognito.com https://dataplane.rum.${this.region}.amazonaws.com https://cognito-identity.${this.region}.amazonaws.com`,
             "frame-ancestors 'none'",
             "base-uri 'self'",
             "form-action 'self'",
@@ -494,6 +496,14 @@ export class TriplanStack extends Stack {
         })),
       });
     }
+
+    // ---- CloudWatch RUM (real user monitoring). Sample rate: context rumSampleRate, default 1.0 on dev, 0.1 on prod ----
+    new Rum(this, "Rum", {
+      stage,
+      domain: this.distribution.distributionDomainName,
+      sampleRate: Number(this.node.tryGetContext("rumSampleRate") ?? (isProd ? 0.1 : 1)),
+      enableXRay: this.node.tryGetContext("rumXRay") === "true",
+    });
 
     // ---- Outputs (read by deploy.yml, names are a contract) ----
     const out = (name: string, value: string, description: string) =>

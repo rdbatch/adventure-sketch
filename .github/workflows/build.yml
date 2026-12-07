@@ -121,6 +121,10 @@ jobs:
           VITE_COGNITO_CLIENT_ID: "@@COGNITO_CLIENT_ID@@"
           VITE_COGNITO_REDIRECT_URI: "@@COGNITO_REDIRECT_URI@@"
           VITE_COGNITO_LOGOUT_URI: "@@COGNITO_LOGOUT_URI@@"
+          VITE_RUM_APP_MONITOR_ID: "@@RUM_APP_MONITOR_ID@@"
+          VITE_RUM_IDENTITY_POOL_ID: "@@RUM_IDENTITY_POOL_ID@@"
+          VITE_RUM_REGION: "@@RUM_REGION@@"
+          VITE_RUM_SAMPLE_RATE: "@@RUM_SAMPLE_RATE@@"
         run: npm run build
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

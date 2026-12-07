@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { initRum } from "./rum";
+import { ErrorBoundary } from "./rum/ErrorBoundary";
 import "./styles.css";
 
 async function start() {
@@ -12,10 +14,17 @@ async function start() {
   }
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      <ErrorBoundary>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </ErrorBoundary>
     </StrictMode>,
   );
 }
-void start();
+void start().then(() => {
+  // After first paint, off the critical path. Skipped when RUM is not configured or the user opted out.
+  const go = () => void initRum().catch(() => undefined);
+  if ("requestIdleCallback" in window) window.requestIdleCallback(go, { timeout: 3000 });
+  else setTimeout(go, 1500);
+});

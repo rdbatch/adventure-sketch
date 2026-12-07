@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { track } from "./rum";
 import { addDays, fmtDate, isDate, localToday } from "./lib/dates";
 
 // One date range picker for every start/end pair (trip dates, city arrive/depart, lodging check in/out).
@@ -122,6 +123,7 @@ export function DateRange({
     if (!okDay(d)) return;
     if (picking && d >= start) {
       onChange(start, d);
+      track("date_range_picked");
       close();
     } else onChange(d, "");
   };

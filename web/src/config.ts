@@ -10,6 +10,11 @@ export const config = {
   cognitoRedirectUri: (env.VITE_COGNITO_REDIRECT_URI as string | undefined) || "",
   cognitoLogoutUri: (env.VITE_COGNITO_LOGOUT_URI as string | undefined) || "",
   cognitoIdp: (env.VITE_COGNITO_IDENTITY_PROVIDER as string | undefined) || "",
+  rumAppMonitorId: (env.VITE_RUM_APP_MONITOR_ID as string | undefined) || "",
+  rumIdentityPoolId: (env.VITE_RUM_IDENTITY_POOL_ID as string | undefined) || "",
+  rumRegion: (env.VITE_RUM_REGION as string | undefined) || "",
+  /** Share of sessions that send data. Set at build time; the stack's rumSampleRate is the same number. */
+  rumSampleRate: Number(env.VITE_RUM_SAMPLE_RATE ?? 1),
   mock: env.VITE_MOCK === "true",
 };
 

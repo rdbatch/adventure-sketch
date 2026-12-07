@@ -2,6 +2,8 @@
 
 Collaborative trip-itinerary planner. Contract: [docs/DESIGN.md](docs/DESIGN.md) and [docs/openapi.yaml](docs/openapi.yaml) (API source of truth). Monitoring: [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) (dashboard `Triplan-<stage>`, metrics, alarms).
 
+Real user monitoring (CloudWatch RUM): what is collected, privacy, cost, metrics: [docs/RUM.md](docs/RUM.md).
+
 | Dir | Stack |
 |---|---|
 | `api/` | Rust workspace (domain, lambda, local server) |

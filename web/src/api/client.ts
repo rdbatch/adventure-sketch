@@ -2,6 +2,7 @@ import createClient from "openapi-fetch";
 import type { components, paths } from "./schema";
 import { authHeader, clearAuth } from "../auth/auth";
 import { config } from "../config";
+import { trackHttp } from "../rum";
 
 export type S = components["schemas"];
 
@@ -31,7 +32,11 @@ client.use({
   },
   async onResponse({ request, response }) {
     if (response.status === 401 && request.headers.has("Authorization")) clearAuth();
+    trackHttp(request.url, request.method, response.status, response.statusText);
     return response;
+  },
+  onError({ request }) {
+    trackHttp(request.url, request.method, 0);
   },
 });
 
