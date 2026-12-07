@@ -150,6 +150,20 @@ jobs:
           role-to-assume: arn:aws:iam::${{ secrets.ACCOUNT_ID }}:role/triplan-github-deploy-${{ needs.resolve.outputs.stage }}
           aws-region: us-east-2
 
+      - name: Find the Google secret version
+        # Pins the Cognito Google IdP to the current secret version, so a rotated secret changes the template and the next
+        # deploy updates the IdP. Only the version id is read (ListSecretVersionIds), never the secret value. No secret yet
+        # (first deploy) or no permission yet (deploy role not updated): deploy unpinned and warn.
+        run: |
+          id=$(aws secretsmanager list-secret-version-ids --region us-east-2 --secret-id "triplan/$STAGE/google-oauth" \
+            --query "Versions[?contains(VersionStages,'AWSCURRENT')].VersionId | [0]" --output text 2>/dev/null) || id=""
+          if [[ "$id" =~ ^[0-9a-f-]{36}$ ]]; then
+            echo "GOOGLE_SECRET_VERSION_ID=$id" >> "$GITHUB_ENV"
+            echo "Google secret version: $id" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Could not read the Google secret version id (first deploy, or the deploy role lacks secretsmanager:ListSecretVersionIds). Deploying unpinned: a rotated secret will NOT reach Cognito."
+          fi
+
       - name: CDK deploy
         working-directory: infra
         env:

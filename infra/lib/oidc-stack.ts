@@ -90,6 +90,14 @@ export class OidcStack extends Stack {
       }),
     );
 
+    // deploy.yml: find the AWSCURRENT version id of the Google secret (an id, never the value; no GetSecretValue).
+    this.role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["secretsmanager:ListSecretVersionIds"],
+        resources: [`arn:${partition}:secretsmanager:${this.region}:${acct}:secret:triplan/${stage}/*`],
+      }),
+    );
+
     new CfnOutput(this, "DeployRoleArn", { value: this.role.roleArn, description: "AWS_DEPLOY_ROLE_ARN for the GitHub environment" });
   }
 }

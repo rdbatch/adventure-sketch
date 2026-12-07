@@ -83,7 +83,7 @@ The stack creates one secret with `REPLACE_ME` values, so the first deploy works
      --secret-string '{"client_id":"<id>","client_secret":"<secret>"}'
    ```
    Web search needs no key. The stack creates an AgentCore Gateway with the managed Web Search connector, and the research Lambda calls it with its IAM role (SigV4). Queries cost $7 per 1,000 after the monthly free queries (see `api/crates/research/README.md`).
-3. Run the Deploy workflow again. Cognito reads the Google secret only while CloudFormation deploys, so Google login works after this second run.
+3. Run the Deploy workflow again (same steps to rotate the Google secret later). CloudFormation reads a secret only when the resource using it is updated, so the Deploy job looks up the current secret version id (`secretsmanager:ListSecretVersionIds`, never the value) and passes it as `GOOGLE_SECRET_VERSION_ID`. The Cognito Google provider pins a `resolve:secretsmanager` reference ending in the version id, so a new secret version changes the template and updates the provider. The id is not secret. If the job warns that it could not read the version id, update the deploy role stack (see `infra/bootstrap/README.md`); without the id the deploy runs unpinned and a rotated secret does not reach Cognito.
 
 ### 7. Smoke test
 Take the URLs from the `TriplanDev` stack outputs (CloudFormation console, or `aws cloudformation describe-stacks --region us-east-2 --stack-name TriplanDev`).
@@ -177,6 +177,11 @@ Permissions policy (inline, attached to the role):
       ],
       "Effect": "Allow",
       "Resource": "arn:aws:cloudfront::<DEV_ACCOUNT_ID>:distribution/*"
+    },
+    {
+      "Action": "secretsmanager:ListSecretVersionIds",
+      "Effect": "Allow",
+      "Resource": "arn:aws:secretsmanager:us-east-2:<DEV_ACCOUNT_ID>:secret:triplan/dev/*"
     }
   ],
   "Version": "2012-10-17"
@@ -258,6 +263,11 @@ Permissions policy (inline, attached to the role):
       ],
       "Effect": "Allow",
       "Resource": "arn:aws:cloudfront::<PROD_ACCOUNT_ID>:distribution/*"
+    },
+    {
+      "Action": "secretsmanager:ListSecretVersionIds",
+      "Effect": "Allow",
+      "Resource": "arn:aws:secretsmanager:us-east-2:<PROD_ACCOUNT_ID>:secret:triplan/prod/*"
     }
   ],
   "Version": "2012-10-17"

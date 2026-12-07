@@ -218,3 +218,22 @@ describe("OidcStack", () => {
     });
   });
 });
+
+describe("Google IdP secret version pin", () => {
+  const idp = (extra = {}) => {
+    const r: any = Object.values(build("dev", extra).t.findResources("AWS::Cognito::UserPoolIdentityProvider"))[0];
+    return JSON.stringify(r.Properties.ProviderDetails);
+  };
+  const v1 = "11111111-1111-1111-1111-111111111111";
+  const v2 = "22222222-2222-2222-2222-222222222222";
+
+  test("both fields carry the version id in the resolve string", () => {
+    const d = idp({ googleSecretVersionId: v1 });
+    expect(d).toContain(`:SecretString:client_id::${v1}}}`);
+    expect(d).toContain(`:SecretString:client_secret::${v1}}}`);
+  });
+
+  test("a new secret version changes the IdP resource", () => {
+    expect(idp({ googleSecretVersionId: v1 })).not.toEqual(idp({ googleSecretVersionId: v2 }));
+  });
+});

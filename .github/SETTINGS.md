@@ -27,3 +27,8 @@ All third-party actions are pinned by commit SHA with the version in a comment. 
 - `npx cdk bootstrap aws://<account>/us-east-1` (per account).
 - Create or update the deploy role stack (`infra/bootstrap/README.md`) so it may assume the us-east-1 bootstrap roles.
 - Disable the WAF with `-c waf=false` if you do not want its cost (about 5 USD/month + 2 rules).
+
+## Rotating the Google OAuth secret
+1. `aws secretsmanager put-secret-value --region us-east-2 --secret-id triplan/<stage>/google-oauth --secret-string '{"client_id":"<id>","client_secret":"<secret>"}'`
+2. Run the Deploy workflow for that stage. The deploy job reads the AWSCURRENT version id (not the value) and passes `GOOGLE_SECRET_VERSION_ID` to CDK, so the Cognito Google provider changes. No GitHub variable is needed.
+3. The deploy role needs `secretsmanager:ListSecretVersionIds` on `triplan/<stage>/*`. After merging this change, update each deploy role stack once with the `aws cloudformation deploy` command in `infra/bootstrap/README.md`. Until then the job warns and deploys unpinned.

@@ -43,6 +43,9 @@ export interface TriplanStackProps extends StackProps {
   dailyJobCap?: number;
   /** WAF web ACL ARN (from WafStack in us-east-1) to attach to the CloudFront distribution. */
   webAclArn?: string;
+  /** Version id of the Google OAuth secret (not secret). Pins the dynamic references, so a new secret version changes
+   * the template and CloudFormation re-resolves them. The Deploy workflow looks up the AWSCURRENT id. Unset: unpinned. */
+  googleSecretVersionId?: string;
 }
 
 export const DEFAULT_BEDROCK_MODEL_ID = "us.amazon.ergo-1.0";
@@ -285,10 +288,16 @@ export class TriplanStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
       deletionProtection: isProd,
     });
+    // CloudFormation re-resolves a dynamic reference only when its resource is part of an update, so the version id is
+    // part of the reference: rotating the secret then changes the template and the IdP is updated.
+    const googleField = (jsonField: string) =>
+      props.googleSecretVersionId
+        ? SecretValue.secretsManager(googleSecret.secretArn, { jsonField, versionId: props.googleSecretVersionId })
+        : googleSecret.secretValueFromJson(jsonField);
     const google = new cognito.UserPoolIdentityProviderGoogle(this, "GoogleIdp", {
       userPool: this.userPool,
-      clientId: googleSecret.secretValueFromJson("client_id").unsafeUnwrap(),
-      clientSecretValue: googleSecret.secretValueFromJson("client_secret"),
+      clientId: googleField("client_id").unsafeUnwrap(),
+      clientSecretValue: googleField("client_secret"),
       scopes: ["openid", "email", "profile"],
       attributeMapping: {
         email: cognito.ProviderAttribute.GOOGLE_EMAIL,

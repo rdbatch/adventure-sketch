@@ -108,6 +108,10 @@ Resources:
                   - cloudfront:CreateInvalidation
                   - cloudfront:GetInvalidation
                 Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
+              # deploy workflow: find the AWSCURRENT version id of the Google secret (an id, never the value).
+              - Effect: Allow
+                Action: secretsmanager:ListSecretVersionIds
+                Resource: !Sub arn:${AWS::Partition}:secretsmanager:${WebRegion}:${AWS::AccountId}:secret:triplan/${Stage}/*
 
 Outputs:
   RoleArn:
