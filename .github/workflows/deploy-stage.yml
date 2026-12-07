@@ -156,6 +156,11 @@ jobs:
           fill "@@COGNITO_REDIRECT_URI@@" "$(out CognitoRedirectUri)"
           fill "@@COGNITO_LOGOUT_URI@@" "$(out CognitoLogoutUri)"
           if grep -rF "@@COGNITO_" web-dist; then echo "placeholder left in build"; exit 1; fi
+          # Non-secret URLs for the run summary (the account id inside them is masked by GitHub).
+          {
+            echo "### $STACK outputs"
+            for k in WebUrl ApiUrl CognitoDomain GoogleRedirectUri SearchGatewayUrl; do echo "- $k: $(out "$k")"; done
+          } >> "$GITHUB_STEP_SUMMARY"
           {
             echo "WEB_BUCKET=$(out WebBucketName)"
             echo "DISTRIBUTION_ID=$(out DistributionId)"
