@@ -220,10 +220,65 @@ test("money tab: stub research ready (local stub resolves instantly), stub FX", 
   await expect.poll(async () => (await call(request, ann, "GET", "/me")).body.homeCountry).toBe("US");
   await p.goto(`/trips/${tripId}/money`);
   await expect(p.getByRole("heading", { name: "Japan", exact: true })).toBeVisible();
-  await expect(p.getByText(/AI-generated, verify/)).toBeVisible({ timeout: 30_000 });
-  await expect(p.getByText(/JPY|¥/).first()).toBeVisible();
+  const toggle = p.getByRole("button", { name: /Payment tips: Japan/ });
+  await expect(toggle).toBeEnabled({ timeout: 30_000 });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false"); // collapsed by default
+  await expect(p.getByText(/AI-generated, verify/)).toBeHidden();
+  await expect(p.getByText(/JPY|¥/).first()).toBeVisible(); // currency and rate stay outside the fold
   await expect(p.getByText(/travel advisory/i)).toHaveCount(0); // moved to the Summary tab
   await shot(p, "11-money");
+  await toggle.click();
+  await expect(p.getByText(/AI-generated, verify/)).toBeVisible();
+  await shot(p, "11-money-open");
+  await toggle.focus();
+  await p.keyboard.press("Enter");
+  await expect(p.getByText(/AI-generated, verify/)).toBeHidden();
+
+  // rates attribution lives in a tooltip at the end of the rate line
+  // the local stub FX has no link, so give it the real attribution text
+  const SRC = "Rates By Exchange Rate API (https://www.exchangerate-api.com)";
+  await p.route("**/trips/*/destinations", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    for (const it of body.items) if (it.fx) it.fx.source = SRC;
+    await route.fulfill({ response: res, json: body });
+  });
+  await p.reload();
+  const tip = p.getByRole("button", { name: "Exchange rate source" });
+  await tip.hover();
+  await expect(p.getByRole("tooltip")).toContainText(/Rates by/i);
+  const link = p.getByRole("tooltip").getByRole("link");
+  await expect(link).toHaveAttribute("rel", /noopener/);
+  await link.hover(); // moving onto the link keeps it open
+  await expect(p.getByRole("tooltip")).toBeVisible();
+  await shot(p, "11-money-tooltip");
+  await p.mouse.move(0, 0);
+  await expect(p.getByRole("tooltip")).toBeHidden();
+  await tip.focus();
+  await expect(p.getByRole("tooltip")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await expect(p.getByRole("tooltip")).toBeHidden();
+  await p.unroute("**/trips/*/destinations");
+
+  // pending and failed states (the local stub resolves at once, so intercept the response)
+  for (const status of ["pending", "failed"] as const) {
+    await p.route("**/trips/*/destinations", async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      for (const it of body.items) it.payments = { status };
+      await route.fulfill({ response: res, json: body });
+    });
+    await p.reload();
+    const t = p.getByRole("button", { name: /Payment tips: Japan/ });
+    await expect(t).toBeDisabled();
+    if (status === "pending") await expect(p.getByRole("status")).toContainText("Researching");
+    else { await expect(p.getByText("Research failed for now")).toBeVisible(); await expect(p.getByRole("status")).toHaveCount(0); }
+    await shot(p, `11-money-${status}`);
+    await p.setViewportSize({ width: 375, height: 800 });
+    await shot(p, `11-money-${status}-375`);
+    await p.setViewportSize({ width: 1100, height: 900 });
+    await p.unroute("**/trips/*/destinations");
+  }
 
   await p.goto(`/trips/${tripId}/summary`);
   const links = p.getByRole("link", { name: "Travel advisory" });

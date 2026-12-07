@@ -58,3 +58,22 @@ button.secondary { background: #fff; color: var(--accent); } button.small { padd
 .daterange-day:disabled { color: #b5bac6; opacity: 1; cursor: not-allowed; }
 .daterange-day:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; position: relative; }
 .daterange-panel .row { margin-top: .5rem; justify-content: space-between; }
+.fold { border: 1px solid var(--line); border-radius: 6px; margin-top: .5rem; }
+.fold-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .25rem .5rem; flex-wrap: wrap; }
+.fold-toggle { flex: 1 1 auto; display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; text-align: left; background: none; border: 0; color: inherit; font: inherit; padding: .35rem 0; cursor: pointer; min-height: 2.25rem; }
+.fold-toggle:disabled { cursor: default; opacity: 1; color: inherit; }
+.fold-title { font-weight: 600; }
+.fold-failed { color: var(--danger); }
+.fold-body { padding: 0 .75rem .75rem; }
+.spinner-wrap { display: inline-flex; align-items: center; gap: .35rem; font-weight: 400; }
+.spinner { width: 1em; height: 1em; border: 2px solid var(--line); border-top-color: currentColor; border-radius: 50%; animation: spin .8s linear infinite; }
+.spinner-dot { display: none; width: .6em; height: .6em; border-radius: 50%; background: currentColor; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { display: none; } .spinner-dot { display: inline-block; } }
+.infotip { position: relative; display: inline-block; }
+.infotip-btn { width: 1.25rem; height: 1.25rem; min-height: 0; padding: 0; border-radius: 50%; font-size: .75rem; font-style: italic; font-weight: 700; line-height: 1; vertical-align: middle; }
+.infotip-body { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); top: 100%; width: max-content; max-width: min(18rem, 80vw); }
+.infotip-body[hidden] { display: none; }
+.infotip-body > * , .infotip-body { font-size: .85rem; }
+.infotip-body { background: var(--card); color: inherit; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.2); padding: .4rem .6rem; margin-top: .25rem; }
+.infotip-body::before { content: ""; position: absolute; left: 0; right: 0; top: -.35rem; height: .35rem; } /* hover bridge */

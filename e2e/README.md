@@ -16,4 +16,4 @@ Headless Chromium needs system libraries (`libatk`, `libX11`, `libgbm`, fonts, .
 
 ## What is covered
 Two dev users, companion add, trip create (companion auto-added, private trip not), cities, items (skip with reason), lodging, travel leg, day entries, Today card and highlight, 409 conflict and Reload, share link with limited sections opened logged out (hidden data absent in page and API), revoke, Money tab (stub research and FX), invite accept opens the trip.
-Not covered: pending research state (the local stub answers instantly; covered by web MSW tests), Cognito.
+Money tab also checks the collapsed panel, tooltip, and pending/failed states (response intercepted, since the stub answers instantly). Not covered: Cognito.
