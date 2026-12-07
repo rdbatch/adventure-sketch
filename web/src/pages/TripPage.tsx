@@ -10,7 +10,7 @@ import { Money } from "../trip/Money";
 import { Plan } from "../trip/Plan";
 import { Sharing } from "../trip/Sharing";
 import { Summary } from "../trip/Summary";
-import { TodayCard } from "../trip/views";
+import { TodayCard } from "../trip/days";
 import { Banner, Loading } from "../ui";
 
 const TABS = [
@@ -94,7 +94,7 @@ export function TripPage() {
       ) : (
         notice && <Banner>{notice.text}</Banner>
       )}
-      {today && today.state === "during" && <TodayCard today={today} />}
+      {today && today.state === "during" && <TodayCard today={today} stops={trip.stops} lodgings={trip.lodgings} />}
       <nav aria-label="Trip sections" className="tabs">
         {TABS.map((t) => (
           <NavLink key={t.id} to={`/trips/${tripId}/${t.id}`} className={t.id === active.id ? "active" : undefined} aria-current={t.id === active.id ? "page" : undefined}>

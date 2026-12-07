@@ -4,7 +4,8 @@ import { api } from "../api/api";
 import { fmtRange } from "../lib/dates";
 import { sortStops } from "../lib/trip";
 import { DestinationCards } from "../trip/Money";
-import { CityList, DayList, ItemGroups, ItemLine, LegList, LodgingList, StayByDay, TodayCard } from "../trip/views";
+import { DayList, TodayCard } from "../trip/days";
+import { CityList, ItemGroups, ItemLine, LegList, LodgingList, StayByDay } from "../trip/views";
 import { Banner, Empty, Loading, useLoad } from "../ui";
 import { eachDay } from "../lib/dates";
 
@@ -46,7 +47,7 @@ export function Shared() {
       <h2>{t.name}</h2>
       <p className="muted">{[fmtRange(t.startDate, t.endDate), "Read-only shared view"].filter(Boolean).join(" · ")}</p>
 
-      {today.data && has("days") && <TodayCard today={today.data} />}
+      {today.data && has("days") && <TodayCard today={today.data} stops={t.stops} lodgings={t.lodgings} />}
 
       {has("summary") && (
         <section>
@@ -101,7 +102,7 @@ export function Shared() {
       {has("days") && (
         <section>
           <h3>Day by day</h3>
-          <DayList days={t.days ?? []} dates={dates} stops={stops} todayDate={todayDate} />
+          <DayList days={t.days ?? []} dates={dates} stops={stops} lodgings={t.lodgings ?? []} legs={t.legs ?? []} todayDate={todayDate} />
         </section>
       )}
 

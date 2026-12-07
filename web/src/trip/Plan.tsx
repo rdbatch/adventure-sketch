@@ -4,7 +4,7 @@ import type { S } from "../api/client";
 import { eachDay } from "../lib/dates";
 import { EntityForm, toBody, type FieldSpec } from "../ui";
 import { useTrip } from "./context";
-import { DayList } from "./views";
+import { DayList } from "./days";
 
 export function Plan() {
   const { trip, canEdit, mutate, todayDate } = useTrip();
@@ -33,6 +33,9 @@ export function Plan() {
       days={days}
       dates={dates}
       stops={stops}
+      lodgings={trip.lodgings ?? []}
+      legs={trip.legs ?? []}
+      summaryHref={`/trips/${trip.id}/summary`}
       todayDate={todayDate}
       dayActions={(date, day) => {
         if (!canEdit) return null;

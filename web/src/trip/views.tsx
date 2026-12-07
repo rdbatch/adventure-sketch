@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { S } from "../api/client";
 import { eachDay, fmtDate, fmtLocal, fmtRange, nights } from "../lib/dates";
-import { CATEGORIES, dayEntryOrder, lodgingForDate, sortStops, STATUS_LABEL, stopForDate } from "../lib/trip";
+import { CATEGORIES, lodgingForDate, sortStops, STATUS_LABEL, stopForDate } from "../lib/trip";
 import { Empty, SafeLink, Text } from "../ui";
 
 // Read-only building blocks shared by the member workspace and the public /s/<token> page.
@@ -158,88 +158,5 @@ export function ItemGroups({ items, actions }: { items: S["SharedItem"][]; actio
         );
       })}
     </>
-  );
-}
-
-export function DayList({
-  days,
-  dates,
-  stops,
-  todayDate,
-  dayActions,
-  entryActions,
-}: {
-  days: S["SharedDay"][];
-  dates: string[];
-  stops: S["SharedStop"][];
-  todayDate?: string;
-  dayActions?: (date: string, day?: S["SharedDay"]) => ReactNode;
-  entryActions?: (date: string, e: S["SharedDayEntry"]) => ReactNode;
-}) {
-  const all = Array.from(new Set([...dates, ...days.map((d) => d.date)])).sort();
-  if (!all.length) return <Empty>No days planned yet.</Empty>;
-  return (
-    <ol className="days">
-      {all.map((date) => {
-        const day = days.find((d) => d.date === date);
-        const isToday = date === todayDate;
-        const city = stopForDate(stops, date)?.name;
-        return (
-          <li key={date} className={`card day${isToday ? " today" : ""}`} aria-current={isToday ? "date" : undefined} data-testid={isToday ? "today-day" : undefined}>
-            <h4>
-              {fmtDate(date)}
-              {isToday && <span className="badge today-badge">Today</span>}
-              {city && <span className="muted"> · {city}</span>}
-            </h4>
-            {day?.title && <p><strong>{day.title}</strong></p>}
-            <Text>{day?.note}</Text>
-            <ul className="plain">
-              {[...(day?.entries ?? [])].sort(dayEntryOrder).map((e) => (
-                <li key={e.id}>
-                  <span className="time">{e.time ?? ""}</span> <strong>{e.title}</strong>
-                  {e.durationMin ? <span className="muted"> ({e.durationMin} min)</span> : null} <SafeLink url={e.url}>Link</SafeLink>
-                  <Text>{e.notes}</Text>
-                  {entryActions?.(date, e)}
-                </li>
-              ))}
-            </ul>
-            {dayActions?.(date, day)}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/** The prominent "Today" card. Works for the member view and the shared view. */
-export function TodayCard({ today }: { today: S["TodayView"] | S["SharedTodayView"] }) {
-  const entries = [...(today.day?.entries ?? [])].sort(dayEntryOrder);
-  const stateText =
-    today.state === "before" ? "Your trip has not started yet." : today.state === "after" ? "This trip is over." : today.dayNumber ? `Day ${today.dayNumber}` : "";
-  return (
-    <section className="today-card" aria-labelledby="today-h">
-      <h3 id="today-h">Today · {fmtDate(today.date)}</h3>
-      {stateText && <p className="muted">{stateText}</p>}
-      {today.stop && <p>You are in <strong>{today.stop.name}</strong>.</p>}
-      {today.lodging && <p>Staying at <strong>{today.lodging.name}</strong>{today.lodging.address ? `, ${today.lodging.address}` : ""}.</p>}
-      {today.day?.title && <p><strong>{today.day.title}</strong></p>}
-      {entries.length ? (
-        <ul className="plain">
-          {entries.map((e) => (
-            <li key={e.id}>
-              <span className="time">{e.time ?? ""}</span> {e.title}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="muted">Nothing planned today.</p>
-      )}
-      {today.legs?.map((l) => (
-        <p key={l.id}>
-          Upcoming leg: {l.mode ?? "travel"} {l.fromName} to {l.toName}
-          {l.departAt ? `, departs ${fmtLocal(l.departAt)}` : ""}
-        </p>
-      ))}
-    </section>
   );
 }
