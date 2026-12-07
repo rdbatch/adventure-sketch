@@ -64,7 +64,7 @@ aws cloudformation describe-stacks --region us-east-2 --stack-name triplan-githu
 
 ## GitHub settings
 
-The workflows do not read a role-ARN secret. `deploy-stage.yml` builds the ARN itself as `arn:aws:iam::<account_id>:role/triplan-github-deploy-<stage>`. So `AWS_DEPLOY_ROLE_ARN` is not needed; the stack name and role name must stay as above.
+The workflows do not read a role-ARN secret. `deploy.yml` builds the ARN itself as `arn:aws:iam::<account_id>:role/triplan-github-deploy-<stage>`. So `AWS_DEPLOY_ROLE_ARN` is not needed; the stack name and role name must stay as above.
 
 - Dev: set the secret `ACCOUNT_ID` of the GitHub environment `dev` to the dev account id (Settings > Environments > dev > Environment secrets).
 - Prod: set `ACCOUNT_ID` of the environment `prod` the same way. Prod runs only after the environment's approval.

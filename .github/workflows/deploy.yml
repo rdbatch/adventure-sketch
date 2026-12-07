@@ -1,46 +1,188 @@
 name: Deploy
 
-# Runs after CI succeeds on main. dev deploys automatically.
-# The account id is the environment secret ACCOUNT_ID of the GitHub environment `dev` / `prod` (read inside the gated deploy job).
-# prod runs only after approval on the protected "prod" environment.
+# Deploys only. Nothing is compiled here: the Lambdas and the web build come from the artifacts of a successful
+# Build run on main (artifact names end with the commit sha).
+# - After Build succeeds on a push to main: deploys DEV automatically.
+# - Manual run (Run workflow, from main): choose stage dev or prod, and optionally a Build run id or a commit sha.
+#   prod is never automatic. The `prod` environment asks for ONE approval per release (see .github/SETTINGS.md).
+# The account id is the secret ACCOUNT_ID of the GitHub environment (dev or prod), read only by the `deploy` job.
+# The environment name must match the OIDC trust (repo:rdbatch/triplan:environment:<stage>).
+
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [Build]
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      stage:
+        description: Stage to deploy
+        type: choice
+        options: [dev, prod]
+        default: dev
+      run-id:
+        description: Build run id to deploy (optional; default is the newest successful Build on main for the sha)
+        type: string
+        required: false
+      sha:
+        description: Commit sha to deploy (optional; default is the head of main)
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.stage || 'dev' }}
   cancel-in-progress: false
 
 jobs:
-  dev:
-    # workflow_dispatch: only from main (a branch run would deploy that branch's code to dev).
-    # workflow_run: only CI runs for a push to main (a fork PR branch named main must not deploy).
+  resolve:
+    # No AWS access. Picks the Build run whose artifacts are deployed and fails clearly when there is none.
+    # workflow_dispatch: only from main. workflow_run: only Build runs of a push to main that succeeded.
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
-    uses: ./.github/workflows/deploy-stage.yml
-    with:
-      stage: dev
-      ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-    secrets: inherit
+    runs-on: ubuntu-24.04-arm
     permissions:
-      id-token: write
+      actions: read
       contents: read
+    outputs:
+      stage: ${{ steps.pick.outputs.stage }}
+      sha: ${{ steps.pick.outputs.sha }}
+      run_id: ${{ steps.pick.outputs.run_id }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          WR_ID: ${{ github.event.workflow_run.id }}
+          WR_SHA: ${{ github.event.workflow_run.head_sha }}
+          IN_STAGE: ${{ inputs.stage }}
+          IN_RUN: ${{ inputs['run-id'] }}
+          IN_SHA: ${{ inputs.sha }}
+          MAIN_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_run ]; then
+            stage=dev; run_id=$WR_ID; sha=$WR_SHA
+          else
+            stage=$IN_STAGE
+            if [ -n "$IN_RUN" ]; then
+              [[ "$IN_RUN" =~ ^[0-9]+$ ]] || { echo "::error::run-id must be a number"; exit 1; }
+              run_id=$IN_RUN
+            else
+              sha=${IN_SHA:-$MAIN_SHA}
+              [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character commit sha"; exit 1; }
+              run_id=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?head_sha=$sha&event=push&branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+              [ -n "$run_id" ] || { echo "::error::No successful Build run on main for $sha. Wait for Build to finish or fix it."; exit 1; }
+            fi
+            # Only a successful Build of a push to main may be deployed.
+            run=$(gh api "repos/$REPO/actions/runs/$run_id" --jq '[.conclusion, .event, .head_branch, .head_sha, .path] | @tsv')
+            IFS=$'\t' read -r concl ev br sha path <<<"$run"
+            if [ "$concl" != success ] || [ "$ev" != push ] || [ "$br" != main ] || [[ "$path" != .github/workflows/build.yml* ]]; then
+              echo "::error::Build run $run_id is not a successful Build of a push to main (conclusion=$concl event=$ev branch=$br)."
+              exit 1
+            fi
+          fi
+          {
+            echo "stage=$stage"
+            echo "sha=$sha"
+            echo "run_id=$run_id"
+          } >> "$GITHUB_OUTPUT"
+          echo "Deploying $stage from Build run $run_id (commit $sha)" >> "$GITHUB_STEP_SUMMARY"
 
-  prod:
-    needs: dev
-    uses: ./.github/workflows/deploy-stage.yml
-    with:
-      stage: prod
-      ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-    secrets: inherit
+  deploy:
+    needs: resolve
+    runs-on: ubuntu-24.04-arm
+    environment: ${{ needs.resolve.outputs.stage }}
     permissions:
       id-token: write
       contents: read
+      actions: read
+    env:
+      STAGE: ${{ needs.resolve.outputs.stage }}
+      SHA: ${{ needs.resolve.outputs.sha }}
+      STACK: ${{ needs.resolve.outputs.stage == 'prod' && 'TriplanProd' || 'TriplanDev' }}
+      ACCOUNT_ID: ${{ secrets.ACCOUNT_ID }}
+    steps:
+      - name: Require ACCOUNT_ID
+        run: |
+          if ! [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::Secret ACCOUNT_ID of the GitHub environment '$STAGE' is unset or not a 12-digit AWS account id. Set it under Settings > Environments > $STAGE > Environment secrets."
+            exit 1
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: lambdas-${{ needs.resolve.outputs.sha }}
+          path: lambdas
+          run-id: ${{ needs.resolve.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-dist-${{ needs.resolve.outputs.sha }}
+          path: web-dist
+          run-id: ${{ needs.resolve.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Unpack Lambdas
+        run: |
+          mkdir -p api/target && tar -C api/target -xzf lambdas/lambdas.tgz
+          for bin in api research fx-refresh; do
+            test -f "api/target/lambda/$bin/bootstrap" || { echo "::error::Build artifact has no $bin/bootstrap"; exit 1; }
+          done
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+      - name: Install CDK dependencies (no install scripts)
+        working-directory: infra
+        run: npm ci --ignore-scripts
+
+      - uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502 # v4.0.2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.ACCOUNT_ID }}:role/triplan-github-deploy-${{ needs.resolve.outputs.stage }}
+          aws-region: us-east-2
+
+      - name: CDK deploy
+        working-directory: infra
+        env:
+          AWS_REGION: us-east-2
+          AWS_DEFAULT_REGION: us-east-2
+          ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
+          BEDROCK_MODEL_ID: ${{ vars.BEDROCK_MODEL_ID }}
+        # Uses the downloaded Lambda directories as assets. Also deploys the us-east-1 WAF stack ($STACK + "Waf").
+        run: npx cdk deploy "$STACK" -c requireLambdas=true --require-approval never --outputs-file ../outputs.json
+
+      - name: Fill stack outputs into the web build
+        run: |
+          out() { jq -er --arg s "$STACK" --arg k "$1" '.[$s][$k]' outputs.json; }
+          fill() { # placeholder, value: replace in every file of the build
+            grep -rlF -- "$1" web-dist | while read -r f; do P="$1" V="$2" perl -pi -e 's/\Q$ENV{P}\E/$ENV{V}/g' "$f"; done
+          }
+          fill "@@COGNITO_DOMAIN@@" "$(out CognitoDomain)"
+          fill "@@COGNITO_CLIENT_ID@@" "$(out UserPoolClientId)"
+          fill "@@COGNITO_REDIRECT_URI@@" "$(out CognitoRedirectUri)"
+          fill "@@COGNITO_LOGOUT_URI@@" "$(out CognitoLogoutUri)"
+          if grep -rF "@@COGNITO_" web-dist; then echo "placeholder left in build"; exit 1; fi
+          # Non-secret URLs for the run summary (the account id inside them is masked by GitHub).
+          {
+            echo "### $STACK outputs"
+            for k in WebUrl ApiUrl CognitoDomain GoogleRedirectUri SearchGatewayUrl; do echo "- $k: $(out "$k")"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "WEB_BUCKET=$(out WebBucketName)"
+            echo "DISTRIBUTION_ID=$(out DistributionId)"
+          } >> "$GITHUB_ENV"
+
+      - name: Publish web build and invalidate CloudFront
+        run: |
+          aws s3 sync web-dist "s3://$WEB_BUCKET" --delete --exclude index.html --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp web-dist/index.html "s3://$WEB_BUCKET/index.html" --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"

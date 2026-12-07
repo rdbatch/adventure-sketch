@@ -11,10 +11,11 @@ Workflows cannot enforce these. Apply them in the repository settings.
 - Deployment branches: `main` only.
 - Prevent self-review: **off** (the owner is the only reviewer and must be able to approve own runs).
 - Only the `deploy` job uses the environment, so a release needs exactly one approval.
+- prod is never deployed by a merge. Start it by hand: Actions > Deploy > Run workflow, branch `main`, stage `prod`. A merge to `main` deploys dev only.
 
 ## Repository
 - Actions > General > Workflow permissions: read-only by default.
-- Branch protection on `main`: require PR and the CI checks.
+- Branch protection on `main`: require PR and the Build checks (job names: `rust`, `web`, `lambdas`, `infra`, `dynamo`, `e2e`, `openapi`, `workflows`; the workflow was renamed from CI to Build, the job names did not change, except the new `lambdas`).
 - Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional).
 - Environment secrets: each of the environments `dev` and `prod` has its own secret `ACCOUNT_ID` (that stage's AWS account id). Only the gated deploy job reads it (for prod, after the approval) and fails early while it is unset. It must stay inside that one job: GitHub drops masked values passed through job outputs. No account id is stored in the repo.
 

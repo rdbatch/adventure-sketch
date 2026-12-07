@@ -1,0 +1,227 @@
+name: Build
+
+# Compiles, tests and packages everything. No AWS credentials, no environment. Deploy (deploy.yml) only deploys the
+# artifacts uploaded here (names end with the commit sha). All jobs run on arm64 runners.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
+        with:
+          workspaces: api
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  web:
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Generated API types are up to date
+        run: |
+          npm run gen
+          git diff --exit-code -- .
+      - run: npm run lint
+      - run: npm test
+      - name: Build with placeholders for the stack outputs
+        # Deploy replaces the @@...@@ values with the stack outputs; the stack does not exist yet at build time.
+        env:
+          VITE_API_BASE_URL: /api
+          VITE_AUTH_MODE: cognito
+          VITE_COGNITO_DOMAIN: "@@COGNITO_DOMAIN@@"
+          VITE_COGNITO_CLIENT_ID: "@@COGNITO_CLIENT_ID@@"
+          VITE_COGNITO_REDIRECT_URI: "@@COGNITO_REDIRECT_URI@@"
+          VITE_COGNITO_LOGOUT_URI: "@@COGNITO_LOGOUT_URI@@"
+        run: npm run build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-dist-${{ github.sha }}
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 14
+
+  lambdas:
+    # Native arm64 build inside Amazon Linux 2023, the OS of the provided.al2023 Lambda runtime (glibc 2.34).
+    # No cross compile. A native build on the Ubuntu 24.04 runner (glibc 2.39) would not run on Lambda.
+    runs-on: ubuntu-24.04-arm
+    container: public.ecr.aws/amazonlinux/amazonlinux:2023
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - name: Install build tools
+        working-directory: /
+        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ make tar gzip git binutils findutils
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Rust (rustup-init binary, sha256 checked)
+        env:
+          RUSTUP_INIT_SHA256: 9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282
+        run: |
+          curl -sSfo /tmp/rustup-init https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-gnu/rustup-init
+          echo "$RUSTUP_INIT_SHA256  /tmp/rustup-init" | sha256sum -c -
+          chmod +x /tmp/rustup-init
+          /tmp/rustup-init -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
+        with:
+          workspaces: api
+      - run: cargo build --release --bin api --bin research --bin fx-refresh
+      - name: Package as lambda/<bin>/bootstrap and check glibc
+        run: |
+          uname -m
+          for bin in api research fx-refresh; do
+            mkdir -p "target/lambda/$bin"
+            cp "target/release/$bin" "target/lambda/$bin/bootstrap"
+            arch=$(readelf -h "target/lambda/$bin/bootstrap" | awk '/Machine:/ {print $2}')
+            test "$arch" = AArch64 || { echo "::error::$bin is not AArch64"; exit 1; }
+            max=$(objdump -T "target/lambda/$bin/bootstrap" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -1)
+            echo "$bin needs glibc <= ${max:-none}"
+            test -z "$max" || [ "$(printf '%s\n2.34\n' "$max" | sort -V | tail -1)" = 2.34 ] || { echo "::error::$bin needs glibc $max, Lambda has 2.34"; exit 1; }
+          done
+      # tar keeps the executable bit, which upload-artifact would drop.
+      - run: tar -C target -czf "$GITHUB_WORKSPACE/lambdas.tgz" lambda
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lambdas-${{ github.sha }}
+          path: lambdas.tgz
+          if-no-files-found: error
+          retention-days: 14
+
+  infra:
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      # No Lambda artifacts here: synth uses the stub asset on purpose.
+      # Fake account ids: synth needs no credentials.
+      - run: STAGE=dev ACCOUNT_ID=111111111111 npx cdk synth --quiet
+      - run: STAGE=prod ACCOUNT_ID=222222222222 npx cdk synth --quiet
+
+  dynamo:
+    # DynamoStore against a real DynamoDB Local (see api/README.md, Test).
+    runs-on: ubuntu-24.04-arm
+    env:
+      DYNAMODB_ENDPOINT: http://localhost:8000
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@7a6d8a8234af8eb26422e24e3006232cccaa061b # v4.6.0
+        with:
+          distribution: corretto
+          java-version: "21"
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
+        with:
+          workspaces: api
+      - name: Start DynamoDB Local
+        run: |
+          mkdir -p "$RUNNER_TEMP/ddb" && cd "$RUNNER_TEMP/ddb"
+          curl -sSfL https://d1ni2b6xgvw0s0.cloudfront.net/v2.x/dynamodb_local_latest.tar.gz | tar xz
+          nohup java -Djava.library.path=./DynamoDBLocal_lib -jar DynamoDBLocal.jar -inMemory -port 8000 > ddb.log 2>&1 &
+          for _ in $(seq 1 30); do curl -s -o /dev/null http://localhost:8000 && exit 0; sleep 1; done
+          cat ddb.log; exit 1
+      - run: cargo test --workspace
+        working-directory: api
+
+  e2e:
+    # Playwright against the real local API (in-memory) and the Vite dev server.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
+        with:
+          workspaces: api
+      - run: npm ci || npm install
+        working-directory: web
+      - run: npm ci || npm install
+        working-directory: e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npm test
+        working-directory: e2e
+      - uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
+        if: failure()
+        with:
+          name: e2e-report
+          path: e2e/test-results
+          if-no-files-found: ignore
+
+  openapi:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+      - run: npx --yes @redocly/cli@1.25.11 lint docs/openapi.yaml
+
+  workflows:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a # v5.2.0
+        with:
+          go-version: stable
+          cache: false
+      # Native arm64 build; the Go checksum database verifies the module.
+      - run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+      - run: |
+          bin="$(go env GOPATH)/bin/actionlint"
+          "$bin" -color

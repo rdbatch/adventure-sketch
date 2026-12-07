@@ -60,7 +60,7 @@ Create environments `dev` and `prod` and apply this checklist (same as [.github/
 - Environment `dev`: deployment branches = Selected branches, `main` only.
 - Environment `prod`: required reviewer = the owner; prevent self-review = **off**; deployment branches = `main` only. A prod release needs one approval.
 - Repository > Actions > General > Workflow permissions: read-only by default.
-- Branch protection on `main`: require a PR and the CI checks.
+- Branch protection on `main`: require a PR and the Build checks.
 - Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional). Environment secrets (Settings > Environments > `dev` / `prod` > Environment secrets): `ACCOUNT_ID`, the account id of that stage. Each environment has its own. The deploy job fails early while it is unset.
  Optional repository variables: `ALARM_EMAIL` (alarm emails and a 20 USD Bedrock budget), `BEDROCK_MODEL_ID`. No AWS keys are stored in GitHub: the role ARN is built from the account id in `deploy.yml`.
 
@@ -266,8 +266,11 @@ Permissions policy (inline, attached to the role):
 
 
 ### What the pipeline does
-`ci.yml` (PR and main): Rust fmt/clippy/test, web (generated types up to date, lint, test, build), CDK build/test/synth, DynamoDB Local store tests, Playwright e2e, OpenAPI lint, actionlint.
-`deploy.yml` (after CI passes on a push to `main`, or by hand from `main`): without AWS credentials it builds the Lambdas (`cargo lambda build --release --arm64`) and the web app (with placeholders for the Cognito values). Then one job bound to the environment (the only approval for prod) configures credentials, runs `cdk deploy`, fills the stack outputs into the web build, uploads it to S3 and invalidates CloudFront.
+All workflows run on arm64 runners (`ubuntu-24.04-arm`).
+
+`build.yml` (**Build**, on PRs and pushes to `main`, or by hand): compiles and tests everything with no AWS credentials. Rust fmt/clippy/test, web (generated types up to date, lint, test, build), CDK build/test/synth, DynamoDB Local store tests, Playwright e2e, OpenAPI lint, actionlint. It also builds the Lambdas natively for arm64 inside an Amazon Linux 2023 container (no cross compile; the job checks the binaries need glibc 2.34 or older) and uploads two artifacts named with the commit sha: `lambdas-<sha>` and `web-dist-<sha>` (web build with placeholders for the Cognito values).
+
+`deploy.yml` (**Deploy**): compiles nothing. It downloads the artifacts of a successful Build of a push to `main`, runs `cdk deploy` on the downloaded Lambda directories, fills the stack outputs into the web build, uploads it to S3 and invalidates CloudFront. It runs automatically for **dev** after Build succeeds on `main`. **prod** is only deployed by hand: Actions > Deploy > Run workflow, branch `main`, stage `prod` (optional inputs: Build `run-id` or `sha`). The `prod` environment asks for one approval.
 
 ### Roll back
-Redeploy a previous commit with the `Deploy` workflow. The table, buckets and user pool are retained on stack deletion.
+Run `Deploy` by hand with the `sha` (or `run-id`) of a previous Build on `main`; artifacts are kept 14 days, after that re-run Build for that commit first. The table, buckets and user pool are retained on stack deletion.
