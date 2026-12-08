@@ -22,6 +22,10 @@ tags:
 - name: sharing
 - name: shared
 - name: destination
+- name: briefing
+  description: Destination briefing per trip city
+- name: operator
+  description: Operator tools (Cognito group `operators`). Not part of the app UI.
 paths:
   /health:
     get:
@@ -91,6 +95,31 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /meta/flags/{file}:
+    get:
+      tags:
+      - system
+      operationId: getFlag
+      summary: Country flag SVG (vendored from Wikimedia Commons, licence table in the repo)
+      description: 'Public and cacheable (`Cache-Control: public, max-age=604800`). `file` is `<ISO2>.svg`. 404 when the
+        country has no flag with a usable licence.'
+      security: []
+      parameters:
+      - name: file
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Z]{2}\.svg$
+      responses:
+        '200':
+          description: SVG image
+          content:
+            image/svg+xml:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
   /me:
     get:
       tags:
@@ -112,7 +141,7 @@ paths:
       tags:
       - me
       operationId: updateMe
-      summary: Update profile (display name, home country and currency)
+      summary: Update profile (display name, home city, home country and currency). Fields left out keep their value.
       requestBody:
         required: true
         content:
@@ -1391,6 +1420,88 @@ paths:
           description: Unknown, revoked or expired token, or section hidden
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /trips/{tripId}/stops/{stopId}/briefing:
+    parameters:
+    - $ref: '#/components/parameters/TripId'
+    - $ref: '#/components/parameters/StopId'
+    get:
+      tags:
+      - briefing
+      operationId: getStopBriefing
+      summary: Destination briefing for one city of a trip (any member, viewers included)
+      description: 'Header facts plus ten sections. Research is a shared pool: a city or country is researched once for all
+        users and trips and kept for one year. This call never waits for research. Each section has its own `status`, so one
+        failed section never hides the others. Opening the briefing starts research for sections that are missing, failed
+        (after a 30 minute cool-down) or older than one year (stale data is still served, with `stale: true`). Clients poll
+        every 5 seconds while any section is `pending`; sections fill in over a few minutes. There is no user refresh.
+
+        A stop needs a `cityId` (from `GET /meta/cities`) for a briefing. Older stops get one on read when `(name, country)`
+        matches exactly one city. Without one, `needsCity` is true, `sections` is absent and `header` holds only the
+        country facts (when the stop has a country); web asks the user to pick the city.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CityBriefing'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /operator/research/{section}/{scopeKey}:
+    parameters:
+    - $ref: '#/components/parameters/BriefingSectionParam'
+    - $ref: '#/components/parameters/ScopeKeyParam'
+    - $ref: '#/components/parameters/HolidayYearParam'
+    delete:
+      tags:
+      - operator
+      operationId: invalidateResearch
+      summary: Operator only. Mark one cached research result as invalid.
+      description: 'Only for members of the Cognito group `operators` (403 for everyone else). The result is no longer
+        served; the next briefing read starts new research. Logged with the caller id. Not for the web or mobile app.'
+      responses:
+        '204':
+          description: Invalidated
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /operator/research/{section}/{scopeKey}/refresh:
+    parameters:
+    - $ref: '#/components/parameters/BriefingSectionParam'
+    - $ref: '#/components/parameters/ScopeKeyParam'
+    - $ref: '#/components/parameters/HolidayYearParam'
+    post:
+      tags:
+      - operator
+      operationId: refreshResearch
+      summary: Operator only. Re-run research for one section now, even when the cached result is fresh.
+      description: 'Only for members of the Cognito group `operators` (403 for everyone else). The old result is served
+        until the new one is written. A job already running for the key answers 202 without a second job. Logged with the
+        caller id. Not for the web or mobile app.'
+      responses:
+        '202':
+          description: Queued (or already running)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResearchJobStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /trips/{tripId}/destinations:
     parameters:
     - $ref: '#/components/parameters/TripId'
@@ -1554,6 +1665,28 @@ components:
       schema:
         type: string
         maxLength: 512
+    BriefingSectionParam:
+      name: section
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/BriefingSectionKey'
+    ScopeKeyParam:
+      name: scopeKey
+      in: path
+      required: true
+      description: ISO2 country code for a country section, CityId for a city section
+      schema:
+        type: string
+        pattern: ^[A-Z]{2}(-[0-9]{1,9})?$
+    HolidayYearParam:
+      name: year
+      in: query
+      description: Required for `holidays`, ignored otherwise
+      schema:
+        type: integer
+        minimum: 2000
+        maximum: 2100
   responses:
     BadRequest:
       description: Invalid input or size cap exceeded
@@ -1710,6 +1843,9 @@ components:
           description: IANA zone
         population:
           type: integer
+        cityId:
+          $ref: '#/components/schemas/CityId'
+          description: Always present. Send it as `Stop.cityId`. (Not in `required` only so older mocks stay valid.)
     CountryMeta:
       type: object
       required:
@@ -1749,6 +1885,15 @@ components:
           $ref: '#/components/schemas/Country'
         homeCurrency:
           $ref: '#/components/schemas/Currency'
+        homeCityId:
+          $ref: '#/components/schemas/CityId'
+        homeCity:
+          $ref: '#/components/schemas/HomeCity'
+        needsHomeCity:
+          type: boolean
+          readOnly: true
+          description: True while `homeCityId` is unset. Web may prompt once after login; the prompt is skippable and the
+            app works without a home city.
     UserUpdate:
       type: object
       properties:
@@ -1759,6 +1904,11 @@ components:
           $ref: '#/components/schemas/Country'
         homeCurrency:
           $ref: '#/components/schemas/Currency'
+        homeCityId:
+          $ref: '#/components/schemas/CityId'
+          description: 'Omit-safe: a PUT without `homeCityId` keeps the stored value, so older clients never clear it. `null`
+            clears it (as for every profile field). Setting it also sets `homeCountry` to the city country and, unless the same request sends
+            `homeCurrency`, `homeCurrency` to that country currency. 400 for an id not in the city table.'
     TripCreate:
       type: object
       required:
@@ -1933,6 +2083,12 @@ components:
         notes:
           type: string
           maxLength: 5000
+        cityId:
+          $ref: '#/components/schemas/CityId'
+          description: Set when the stop was picked from the city typeahead. Must be in the city table, and `country` must be
+            unset or equal to the city country (400 otherwise; an unset country is filled from the city). Only a stop with a
+            `cityId` gets a briefing. `null` clears it. Older stops are given one on read when `(name, country)` matches
+            exactly one city.
     StopInput:
       allOf:
       - $ref: '#/components/schemas/StopFields'
@@ -2807,6 +2963,736 @@ components:
           url:
             type: string
             format: uri
+    CityId:
+      type: string
+      pattern: ^[A-Z]{2}-[0-9]{1,9}$
+      maxLength: 12
+      description: '`<ISO2>-<GeoNames id>`, for example `JP-1850147` (Tokyo). From `GET /meta/cities`. City names are never
+        used as keys.'
+    HomeCity:
+      type: object
+      readOnly: true
+      description: The city behind `homeCityId`, resolved by the server from the city table.
+      required:
+      - cityId
+      - name
+      - country
+      - countryName
+      - timezone
+      properties:
+        cityId:
+          $ref: '#/components/schemas/CityId'
+        name:
+          type: string
+        country:
+          $ref: '#/components/schemas/Country'
+        countryName:
+          type: string
+        timezone:
+          type: string
+          description: IANA zone (GeoNames)
+    BriefingSectionKey:
+      type: string
+      enum:
+      - money
+      - transit
+      - airport
+      - crime
+      - plugs
+      - weather
+      - customs
+      - laws
+      - holidays
+      - dish
+      description: 'Country level: money, plugs, customs, laws, holidays. City level: transit, airport, crime, weather, dish.'
+    ResearchJobStatus:
+      type: object
+      required:
+      - section
+      - scopeKey
+      - status
+      properties:
+        section:
+          $ref: '#/components/schemas/BriefingSectionKey'
+        scopeKey:
+          type: string
+        status:
+          type: string
+          enum:
+          - queued
+          - already_running
+    BriefingSource:
+      type: object
+      required:
+      - url
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+          format: uri
+          description: Always `https:`
+        title:
+          type: string
+          maxLength: 200
+    BriefingSectionMeta:
+      type: object
+      required:
+      - status
+      - origin
+      description: 'Common fields of every section. `data` is present when `status` is `complete`, and also while a stale
+        result is being refreshed. All text in `data` is untrusted: render it as plain text, never HTML or markdown, and
+        show `researchedAt` as "as of <date>".'
+      properties:
+        status:
+          type: string
+          enum:
+          - pending
+          - complete
+          - failed
+        origin:
+          type: string
+          enum:
+          - research
+          - dataset
+          - static
+          description: '`research` = AI with web search (show an "AI-generated, verify" note), `dataset` = a public data
+            source (holidays: Nager.Date), `static` = a table in the app (plugs).'
+        researchedAt:
+          type: string
+          format: date-time
+          description: When `data` was produced
+        stale:
+          type: boolean
+          description: True when `data` is older than one year and new research is running. `data` is still present.
+        checkOfficialSources:
+          type: boolean
+          description: True for crime and laws. Web shows "Check official sources" with the sources and the advisory link.
+        sources:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/BriefingSource'
+        failureReason:
+          type: string
+          maxLength: 64
+          description: Short code when `status` is `failed` (for example `no_sources`, `invalid_output`, `search_error`,
+            `daily_cap`). For logs and support, not for display.
+    BriefingNote:
+      type: object
+      required:
+      - topic
+      - advice
+      properties:
+        topic:
+          type: string
+          maxLength: 80
+        advice:
+          type: string
+          maxLength: 500
+    MoneyData:
+      type: object
+      description: Country level. Cash, cards and tipping. The exchange rate is in the header (`fx`), never researched.
+      properties:
+        cashUsage:
+          type: string
+          maxLength: 700
+        cardAcceptance:
+          type: object
+          properties:
+            visa:
+              $ref: '#/components/schemas/Acceptance'
+            mastercard:
+              $ref: '#/components/schemas/Acceptance'
+            amex:
+              $ref: '#/components/schemas/Acceptance'
+            notes:
+              type: string
+              maxLength: 700
+        tips:
+          type: string
+          maxLength: 700
+          description: Tipping customs (restaurants, taxis, hotels)
+    MoneySection:
+      allOf:
+      - $ref: '#/components/schemas/BriefingSectionMeta'
+      - type: object
+        properties:
+          data:
+            $ref: '#/components/schemas/MoneyData'
+    TransitData:
+      type: object
+      description: City level
+      required:
+      - summary
+      - services
+      properties:
+        summary:
+          type: string
+          maxLength: 500
+        services:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required:
+            - mode
+            - name
+            properties:
+              mode:
+                type: string
+                enum:
+                - metro
+                - tram
+                - bus
+                - rail
+                - ferry
+                - taxi
+                - rideshare
+                - bike_share
+                - other
+              name:
+                type: string
+                maxLength: 100
+              hours:
+                type: string
+                maxLength: 200
+                description: For example "05:00 to 00:30, later on weekends"
+              notes:
+                type: string
+                maxLength: 300
+        farePayment:
+          type: object
+          description: How to pay fares
+          required:
+          - methods
+          properties:
+            methods:
+              type: array
+              maxItems: 8
+              items:
+                type: string
+                enum:
+                - contactless_card
+                - phone_wallet
+                - transit_card
+                - paper_ticket
+                - app
+                - cash
+                - other
+            notes:
+              type: string
+              maxLength: 500
+    TransitSection:
+      allOf:
+      - $ref: '#/components/schemas/BriefingSectionMeta'
+      - type: object
+        properties:
+          data:
+            $ref: '#/components/schemas/TransitData'
+    AirportData:
+      type: object
+      description: City level. No rental prices.
+      required:
+      - hasInternationalAirport
+      - options
+      properties:
+        hasInternationalAirport:
+          type: boolean
+          description: False when the city has no major international airport; `notes` then says where to fly in.
+        airport:
+          type: object
+          required:
+          - name
+          properties:
+            name:
+              type: string
+              maxLength: 150
+            iataCode:
+              type: string
+              pattern: ^[A-Z]{3}$
+            distanceToCenterKm:
+              type: number
+              minimum: 0
+              maximum: 300
+        options:
+          type: array
+          maxItems: 8
+          description: Ways to reach the city centre (public transit and rental car among them)
+          items:
+            type: object
+            required:
+            - mode
+            - description
+            properties:
+              mode:
+                type: string
+                enum:
+                - metro
+                - rail
+                - bus
+                - shuttle
+                - taxi
+                - rideshare
+                - rental_car
+                - other
+              description:
+                type: string
+                maxLength: 400
+              durationMinutes:
+                type: integer
+                minimum: 1
+                maximum: 600
+        notes:
+          type: string
+          maxLength: 500
+    AirportSection:
+      allOf:
+      - $ref: '#/components/schemas/BriefingSectionMeta'
+      - type: object
+        properties:
+          data:
+            $ref: '#/components/schemas/AirportData'
+    CrimeData:
+      type: object
+      description: City level. `checkOfficialSources` is always true.
+      required:
+      - summary
+      properties:
+        summary:
+          type: string
+          maxLength: 500
+        areasToAvoid:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required:
+            - name
+            - reason
+            properties:
+              name:
+                type: string
+                maxLength: 100
+              reason:
+                type: string
+                maxLength: 300
+        pickpocketing:
+          type: object
+          required:
+          - risk
+          properties:
+            risk:
+              type: string
+              enum:
+              - low
+              - moderate
+              - high
+            hotspots:
+              type: array
+              maxItems: 10
+              items:
+                type: string
+                maxLength: 100
+            tips:
+              type: string
+              maxLength: 400
+        scams:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required:
+            - name
+            - description
+            properties:
+              name:
+                type: string
+                maxLength: 100
+              description:
+                type: string
+                maxLength: 300
+    CrimeSection:
+      allOf:
+      - $ref: '#/components/schemas/BriefingSectionMeta'
+      - type: object
+        properties:
+          data:
+            $ref: '#/components/schemas/CrimeData'
+    PlugsData:
+      type: object
+      description: Country level. From a static table in the app (`origin` static), so always `complete` when the country
+        is in the table; `failed` with `failureReason` `no_data` otherwise.
+      required:
+      - plugTypes
+      - voltage
+      - frequencyHz
+      properties:
+        plugTypes:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            type: string
+            pattern: ^[A-O]$
+            description: IEC World Plugs letter
+        voltage:
+          type: integer
+          description: Nominal volts, for example 230
+        frequencyHz:
+          type: integer
+          enum:
+          - 50
+          - 60
+        notes:
+          type: string
+          maxLength: 200
+          description: For example "127 V in some states" or "50 Hz in the east, 60 Hz in the west"
+    PlugsSection:
+      allOf:
+      - $ref: '#/components/schemas/BriefingSectionMeta'
+      - type: object
+        properties:
+          data:
+            $ref: '#/components/schemas/PlugsData'
+    WeatherMonth:
+      type: object
+      required:
+      - month
+      - avgHighC
+      - avgLowC
+      - rainyDays
+      properties:
+        month:
+          type: integer
+          minimum: 1
+          maximum: 12
+        avgHighC:
+          type: number
+          minimum: -60
+          maximum: 55
+        avgLowC:
+          type: number
+          minimum: -70
+          maximum: 45
+        rainyDays:
+          type: number
+          minimum: 0
+          maximum: 31
+          description: Average days with precipitation
+    WeatherData:
+      type: object
+      description: 'City level. Climate normals, numbers only. `months` always has all 12 months, January first, so any
+        travel month works. `tripMonths` lists the months (1 to 12) the stop dates touch; empty when the stop has no dates.'
+      required:
+      - months
+      - tripMonths
+      properties:
+        months:
+          type: array
+          minItems: 12
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/WeatherMonth'
+        tripMonths:
+          type: array
+          maxItems: 12
+          items:
+            type: integer
+            minimum: 1
+            maximum: 12
+    WeatherSection:
+      allOf:
+      - $ref: '#/components/schemas/BriefingSectionMeta'
+      - type: object
+        properties:
+          data:
+            $ref: '#/components/schemas/WeatherData'
+    CustomsData:
+      type: object
+      description: Country level. Etiquette and manners. Tipping is in money, not here.
+      required:
+      - items
+      properties:
+        summary:
+          type: string
+          maxLength: 500
+        items:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/BriefingNote'
+    CustomsSection:
+      allOf:
+      - $ref: '#/components/schemas/BriefingSectionMeta'
+      - type: object
+        properties:
+          data:
+            $ref: '#/components/schemas/CustomsData'
+    LawsData:
+      type: object
+      description: Country level. Local laws a tourist should know. `checkOfficialSources` is always true.
+      required:
+      - items
+      properties:
+        summary:
+          type: string
+          maxLength: 500
+        items:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            type: object
+            required:
+            - topic
+            - advice
+            properties:
+              topic:
+                type: string
+                maxLength: 80
+              advice:
+                type: string
+                maxLength: 500
+              severity:
+                type: string
+                enum:
+                - notice
+                - important
+                - serious
+    LawsSection:
+      allOf:
+      - $ref: '#/components/schemas/BriefingSectionMeta'
+      - type: object
+        properties:
+          data:
+            $ref: '#/components/schemas/LawsData'
+    Holiday:
+      type: object
+      required:
+      - date
+      - name
+      - scope
+      properties:
+        date:
+          type: string
+          format: date
+        name:
+          type: string
+          maxLength: 150
+          description: English name
+        localName:
+          type: string
+          maxLength: 150
+        scope:
+          type: string
+          enum:
+          - national
+          - regional
+          description: Regional holidays apply only in some states or provinces
+    HolidaysData:
+      type: object
+      description: 'Country level, from the Nager.Date public holiday API (`origin` dataset), cached per country per calendar
+        year. `items` holds the holidays inside the stop dates (inclusive); with no stop dates, the rest of the current year.
+        `years` lists the years looked at. A stop crossing New Year needs two years; if one is still loading the section is
+        `pending`. Countries the dataset does not cover are `failed` with `failureReason` `no_data`.'
+      required:
+      - years
+      - items
+      properties:
+        years:
+          type: array
+          maxItems: 3
+          items:
+            type: integer
+        items:
+          type: array
+          maxItems: 60
+          items:
+            $ref: '#/components/schemas/Holiday'
+    HolidaysSection:
+      allOf:
+      - $ref: '#/components/schemas/BriefingSectionMeta'
+      - type: object
+        properties:
+          data:
+            $ref: '#/components/schemas/HolidaysData'
+    DishData:
+      type: object
+      description: City level
+      required:
+      - dishes
+      properties:
+        dishes:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            type: object
+            required:
+            - name
+            - description
+            properties:
+              name:
+                type: string
+                maxLength: 100
+              localName:
+                type: string
+                maxLength: 100
+              description:
+                type: string
+                maxLength: 400
+    DishSection:
+      allOf:
+      - $ref: '#/components/schemas/BriefingSectionMeta'
+      - type: object
+        properties:
+          data:
+            $ref: '#/components/schemas/DishData'
+    FlagInfo:
+      type: object
+      description: 'A flag SVG vendored from Wikimedia Commons and served by this API (same origin, no hotlinking, no CSP
+        change). The licence table is committed in the repo (api/crates/domain/flags/ATTRIBUTION.md). Absent when no file
+        with a usable licence exists; then show `flagEmoji`.'
+      required:
+      - path
+      - license
+      - sourceUrl
+      properties:
+        path:
+          type: string
+          maxLength: 100
+          description: Relative to the API base URL, for example `/meta/flags/JP.svg` (web prefixes `/api`)
+        license:
+          type: string
+          maxLength: 100
+          description: For example "Public domain"
+        author:
+          type: string
+          maxLength: 200
+        sourceUrl:
+          type: string
+          format: uri
+          description: Wikimedia Commons file page
+        attributionRequired:
+          type: boolean
+          description: If true, web shows `author` and `license` near the flag
+    BriefingHeader:
+      type: object
+      description: 'Facts from datasets, never from the model: country table (name, currency, language), GeoNames (time
+        zone), FX rates, a fixed per-country advisory table.'
+      required:
+      - country
+      - countryName
+      - currency
+      properties:
+        cityId:
+          $ref: '#/components/schemas/CityId'
+        cityName:
+          type: string
+        country:
+          $ref: '#/components/schemas/Country'
+        countryName:
+          type: string
+        language:
+          type: object
+          description: Primary spoken language
+          required:
+          - name
+          - code
+          properties:
+            name:
+              type: string
+              description: English name, for example "Japanese"
+            code:
+              type: string
+              maxLength: 12
+              description: BCP 47 tag, for example `ja`
+        currency:
+          $ref: '#/components/schemas/Currency'
+        fx:
+          $ref: '#/components/schemas/FxRate'
+          description: 1 destination unit in the caller's home currency. Absent when the currencies are equal or no home
+            currency is set.
+        timezone:
+          type: string
+          description: IANA zone of the city
+        homeTimezone:
+          type: string
+          description: IANA zone of the caller's home city. Absent without a home city.
+        hoursFromHome:
+          type: number
+          description: 'City UTC offset minus home UTC offset, in hours (fractions for half-hour zones, for example 5.5 or
+            5.75), on the stop arrival date (today without dates). Computed per request from the two zones (DST-safe),
+            never stored. Absent without a home city.'
+        hoursFromHomeAtDeparture:
+          type: number
+          description: Same on the departure date. Present only when it differs from `hoursFromHome` (a DST change during
+            the stay).
+        flagEmoji:
+          type: string
+          maxLength: 16
+          description: Unicode regional indicator pair for the country, always present
+        flag:
+          $ref: '#/components/schemas/FlagInfo'
+        advisoryUrl:
+          type: string
+          format: uri
+          description: US State Department travel advisory for the country. From a fixed table, never model output.
+            Present only when the caller's home country is US.
+    BriefingSections:
+      type: object
+      required:
+      - money
+      - transit
+      - airport
+      - crime
+      - plugs
+      - weather
+      - customs
+      - laws
+      - holidays
+      - dish
+      properties:
+        money:
+          $ref: '#/components/schemas/MoneySection'
+        transit:
+          $ref: '#/components/schemas/TransitSection'
+        airport:
+          $ref: '#/components/schemas/AirportSection'
+        crime:
+          $ref: '#/components/schemas/CrimeSection'
+        plugs:
+          $ref: '#/components/schemas/PlugsSection'
+        weather:
+          $ref: '#/components/schemas/WeatherSection'
+        customs:
+          $ref: '#/components/schemas/CustomsSection'
+        laws:
+          $ref: '#/components/schemas/LawsSection'
+        holidays:
+          $ref: '#/components/schemas/HolidaysSection'
+        dish:
+          $ref: '#/components/schemas/DishSection'
+    CityBriefing:
+      type: object
+      required:
+      - stopId
+      - needsCity
+      - needsHomeCity
+      properties:
+        stopId:
+          type: string
+        needsCity:
+          type: boolean
+          description: True when the stop has no cityId. Web asks the user to pick the city; `sections` is absent.
+        needsHomeCity:
+          type: boolean
+          description: True when the caller has no home city (no time difference is shown)
+        header:
+          $ref: '#/components/schemas/BriefingHeader'
+        sections:
+          $ref: '#/components/schemas/BriefingSections'
     DestinationList:
       type: object
       required:

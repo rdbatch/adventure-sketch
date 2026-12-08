@@ -33,6 +33,8 @@ pub fn dev_identity(header: &str) -> Option<Identity> {
         email: Some(email.to_lowercase()),
         email_verified: true,
         name: Some(sub.into()),
+        // dev only: user ids starting with `operator` act as members of the `operators` group
+        operator: sub.starts_with("operator"),
     })
 }
 

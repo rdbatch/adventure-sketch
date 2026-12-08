@@ -61,6 +61,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/meta/flags/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Country flag SVG (vendored from Wikimedia Commons, licence table in the repo)
+         * @description Public and cacheable (`Cache-Control: public, max-age=604800`). `file` is `<ISO2>.svg`. 404 when the country has no flag with a usable licence.
+         */
+        get: operations["getFlag"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -70,7 +90,7 @@ export interface paths {
         };
         /** Current user profile */
         get: operations["getMe"];
-        /** Update profile (display name, home country and currency) */
+        /** Update profile (display name, home city, home country and currency). Fields left out keep their value. */
         put: operations["updateMe"];
         post?: never;
         /**
@@ -712,6 +732,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trips/{tripId}/stops/{stopId}/briefing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                stopId: components["parameters"]["StopId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Destination briefing for one city of a trip (any member, viewers included)
+         * @description Header facts plus ten sections. Research is a shared pool: a city or country is researched once for all users and trips and kept for one year. This call never waits for research. Each section has its own `status`, so one failed section never hides the others. Opening the briefing starts research for sections that are missing, failed (after a 30 minute cool-down) or older than one year (stale data is still served, with `stale: true`). Clients poll every 5 seconds while any section is `pending`; sections fill in over a few minutes. There is no user refresh.
+         *     A stop needs a `cityId` (from `GET /meta/cities`) for a briefing. Older stops get one on read when `(name, country)` matches exactly one city. Without one, `needsCity` is true, `sections` is absent and `header` holds only the country facts (when the stop has a country); web asks the user to pick the city.
+         */
+        get: operations["getStopBriefing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/operator/research/{section}/{scopeKey}": {
+        parameters: {
+            query?: {
+                /** @description Required for `holidays`, ignored otherwise */
+                year?: components["parameters"]["HolidayYearParam"];
+            };
+            header?: never;
+            path: {
+                section: components["parameters"]["BriefingSectionParam"];
+                /** @description ISO2 country code for a country section, CityId for a city section */
+                scopeKey: components["parameters"]["ScopeKeyParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Operator only. Mark one cached research result as invalid.
+         * @description Only for members of the Cognito group `operators` (403 for everyone else). The result is no longer served; the next briefing read starts new research. Logged with the caller id. Not for the web or mobile app.
+         */
+        delete: operations["invalidateResearch"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/operator/research/{section}/{scopeKey}/refresh": {
+        parameters: {
+            query?: {
+                /** @description Required for `holidays`, ignored otherwise */
+                year?: components["parameters"]["HolidayYearParam"];
+            };
+            header?: never;
+            path: {
+                section: components["parameters"]["BriefingSectionParam"];
+                /** @description ISO2 country code for a country section, CityId for a city section */
+                scopeKey: components["parameters"]["ScopeKeyParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Operator only. Re-run research for one section now, even when the cached result is fresh.
+         * @description Only for members of the Cognito group `operators` (403 for everyone else). The old result is served until the new one is written. A job already running for the key answers 202 without a second job. Logged with the caller id. Not for the web or mobile app.
+         */
+        post: operations["refreshResearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trips/{tripId}/destinations": {
         parameters: {
             query?: never;
@@ -806,6 +904,8 @@ export interface components {
             /** @description IANA zone */
             timezone: string;
             population: number;
+            /** @description Always present. Send it as `Stop.cityId`. (Not in `required` only so older mocks stay valid.) */
+            cityId?: components["schemas"]["CityId"];
         };
         CountryMeta: {
             code: components["schemas"]["Country"];
@@ -822,11 +922,17 @@ export interface components {
             displayName?: string;
             homeCountry?: components["schemas"]["Country"];
             homeCurrency?: components["schemas"]["Currency"];
+            homeCityId?: components["schemas"]["CityId"];
+            homeCity?: components["schemas"]["HomeCity"];
+            /** @description True while `homeCityId` is unset. Web may prompt once after login; the prompt is skippable and the app works without a home city. */
+            readonly needsHomeCity?: boolean;
         };
         UserUpdate: {
             displayName?: string;
             homeCountry?: components["schemas"]["Country"];
             homeCurrency?: components["schemas"]["Currency"];
+            /** @description Omit-safe: a PUT without `homeCityId` keeps the stored value, so older clients never clear it. `null` clears it (as for every profile field). Setting it also sets `homeCountry` to the city country and, unless the same request sends `homeCurrency`, `homeCurrency` to that country currency. 400 for an id not in the city table. */
+            homeCityId?: components["schemas"]["CityId"];
         };
         TripCreate: {
             name: string;
@@ -900,6 +1006,8 @@ export interface components {
             departureDate?: string;
             rank?: components["schemas"]["Rank"];
             notes?: string;
+            /** @description Set when the stop was picked from the city typeahead. Must be in the city table, and `country` must be unset or equal to the city country (400 otherwise; an unset country is filled from the city). Only a stop with a `cityId` gets a briefing. `null` clears it. Older stops are given one on read when `(name, country)` matches exactly one city. */
+            cityId?: components["schemas"]["CityId"];
         };
         StopInput: components["schemas"]["StopFields"] & Record<string, never>;
         StopUpdate: components["schemas"]["StopFields"] & {
@@ -1266,6 +1374,288 @@ export interface components {
             /** Format: uri */
             url?: string;
         };
+        /** @description `<ISO2>-<GeoNames id>`, for example `JP-1850147` (Tokyo). From `GET /meta/cities`. City names are never used as keys. */
+        CityId: string;
+        /** @description The city behind `homeCityId`, resolved by the server from the city table. */
+        HomeCity: {
+            cityId: components["schemas"]["CityId"];
+            name: string;
+            country: components["schemas"]["Country"];
+            countryName: string;
+            /** @description IANA zone (GeoNames) */
+            timezone: string;
+        };
+        /**
+         * @description Country level: money, plugs, customs, laws, holidays. City level: transit, airport, crime, weather, dish.
+         * @enum {string}
+         */
+        BriefingSectionKey: "money" | "transit" | "airport" | "crime" | "plugs" | "weather" | "customs" | "laws" | "holidays" | "dish";
+        ResearchJobStatus: {
+            section: components["schemas"]["BriefingSectionKey"];
+            scopeKey: string;
+            /** @enum {string} */
+            status: "queued" | "already_running";
+        };
+        BriefingSource: {
+            /**
+             * Format: uri
+             * @description Always `https:`
+             */
+            url: string;
+            title?: string;
+        };
+        /** @description Common fields of every section. `data` is present when `status` is `complete`, and also while a stale result is being refreshed. All text in `data` is untrusted: render it as plain text, never HTML or markdown, and show `researchedAt` as "as of <date>". */
+        BriefingSectionMeta: {
+            /** @enum {string} */
+            status: "pending" | "complete" | "failed";
+            /**
+             * @description `research` = AI with web search (show an "AI-generated, verify" note), `dataset` = a public data source (holidays: Nager.Date), `static` = a table in the app (plugs).
+             * @enum {string}
+             */
+            origin: "research" | "dataset" | "static";
+            /**
+             * Format: date-time
+             * @description When `data` was produced
+             */
+            researchedAt?: string;
+            /** @description True when `data` is older than one year and new research is running. `data` is still present. */
+            stale?: boolean;
+            /** @description True for crime and laws. Web shows "Check official sources" with the sources and the advisory link. */
+            checkOfficialSources?: boolean;
+            sources?: components["schemas"]["BriefingSource"][];
+            /** @description Short code when `status` is `failed` (for example `no_sources`, `invalid_output`, `search_error`, `daily_cap`). For logs and support, not for display. */
+            failureReason?: string;
+        };
+        BriefingNote: {
+            topic: string;
+            advice: string;
+        };
+        /** @description Country level. Cash, cards and tipping. The exchange rate is in the header (`fx`), never researched. */
+        MoneyData: {
+            cashUsage?: string;
+            cardAcceptance?: {
+                visa?: components["schemas"]["Acceptance"];
+                mastercard?: components["schemas"]["Acceptance"];
+                amex?: components["schemas"]["Acceptance"];
+                notes?: string;
+            };
+            /** @description Tipping customs (restaurants, taxis, hotels) */
+            tips?: string;
+        };
+        MoneySection: components["schemas"]["BriefingSectionMeta"] & {
+            data?: components["schemas"]["MoneyData"];
+        };
+        /** @description City level */
+        TransitData: {
+            summary: string;
+            services: {
+                /** @enum {string} */
+                mode: "metro" | "tram" | "bus" | "rail" | "ferry" | "taxi" | "rideshare" | "bike_share" | "other";
+                name: string;
+                /** @description For example "05:00 to 00:30, later on weekends" */
+                hours?: string;
+                notes?: string;
+            }[];
+            /** @description How to pay fares */
+            farePayment?: {
+                methods: ("contactless_card" | "phone_wallet" | "transit_card" | "paper_ticket" | "app" | "cash" | "other")[];
+                notes?: string;
+            };
+        };
+        TransitSection: components["schemas"]["BriefingSectionMeta"] & {
+            data?: components["schemas"]["TransitData"];
+        };
+        /** @description City level. No rental prices. */
+        AirportData: {
+            /** @description False when the city has no major international airport; `notes` then says where to fly in. */
+            hasInternationalAirport: boolean;
+            airport?: {
+                name: string;
+                iataCode?: string;
+                distanceToCenterKm?: number;
+            };
+            /** @description Ways to reach the city centre (public transit and rental car among them) */
+            options: {
+                /** @enum {string} */
+                mode: "metro" | "rail" | "bus" | "shuttle" | "taxi" | "rideshare" | "rental_car" | "other";
+                description: string;
+                durationMinutes?: number;
+            }[];
+            notes?: string;
+        };
+        AirportSection: components["schemas"]["BriefingSectionMeta"] & {
+            data?: components["schemas"]["AirportData"];
+        };
+        /** @description City level. `checkOfficialSources` is always true. */
+        CrimeData: {
+            summary: string;
+            areasToAvoid?: {
+                name: string;
+                reason: string;
+            }[];
+            pickpocketing?: {
+                /** @enum {string} */
+                risk: "low" | "moderate" | "high";
+                hotspots?: string[];
+                tips?: string;
+            };
+            scams?: {
+                name: string;
+                description: string;
+            }[];
+        };
+        CrimeSection: components["schemas"]["BriefingSectionMeta"] & {
+            data?: components["schemas"]["CrimeData"];
+        };
+        /** @description Country level. From a static table in the app (`origin` static), so always `complete` when the country is in the table; `failed` with `failureReason` `no_data` otherwise. */
+        PlugsData: {
+            plugTypes: string[];
+            /** @description Nominal volts, for example 230 */
+            voltage: number;
+            /** @enum {integer} */
+            frequencyHz: 50 | 60;
+            /** @description For example "127 V in some states" or "50 Hz in the east, 60 Hz in the west" */
+            notes?: string;
+        };
+        PlugsSection: components["schemas"]["BriefingSectionMeta"] & {
+            data?: components["schemas"]["PlugsData"];
+        };
+        WeatherMonth: {
+            month: number;
+            avgHighC: number;
+            avgLowC: number;
+            /** @description Average days with precipitation */
+            rainyDays: number;
+        };
+        /** @description City level. Climate normals, numbers only. `months` always has all 12 months, January first, so any travel month works. `tripMonths` lists the months (1 to 12) the stop dates touch; empty when the stop has no dates. */
+        WeatherData: {
+            months: components["schemas"]["WeatherMonth"][];
+            tripMonths: number[];
+        };
+        WeatherSection: components["schemas"]["BriefingSectionMeta"] & {
+            data?: components["schemas"]["WeatherData"];
+        };
+        /** @description Country level. Etiquette and manners. Tipping is in money, not here. */
+        CustomsData: {
+            summary?: string;
+            items: components["schemas"]["BriefingNote"][];
+        };
+        CustomsSection: components["schemas"]["BriefingSectionMeta"] & {
+            data?: components["schemas"]["CustomsData"];
+        };
+        /** @description Country level. Local laws a tourist should know. `checkOfficialSources` is always true. */
+        LawsData: {
+            summary?: string;
+            items: {
+                topic: string;
+                advice: string;
+                /** @enum {string} */
+                severity?: "notice" | "important" | "serious";
+            }[];
+        };
+        LawsSection: components["schemas"]["BriefingSectionMeta"] & {
+            data?: components["schemas"]["LawsData"];
+        };
+        Holiday: {
+            /** Format: date */
+            date: string;
+            /** @description English name */
+            name: string;
+            localName?: string;
+            /**
+             * @description Regional holidays apply only in some states or provinces
+             * @enum {string}
+             */
+            scope: "national" | "regional";
+        };
+        /** @description Country level, from the Nager.Date public holiday API (`origin` dataset), cached per country per calendar year. `items` holds the holidays inside the stop dates (inclusive); with no stop dates, the rest of the current year. `years` lists the years looked at. A stop crossing New Year needs two years; if one is still loading the section is `pending`. Countries the dataset does not cover are `failed` with `failureReason` `no_data`. */
+        HolidaysData: {
+            years: number[];
+            items: components["schemas"]["Holiday"][];
+        };
+        HolidaysSection: components["schemas"]["BriefingSectionMeta"] & {
+            data?: components["schemas"]["HolidaysData"];
+        };
+        /** @description City level */
+        DishData: {
+            dishes: {
+                name: string;
+                localName?: string;
+                description: string;
+            }[];
+        };
+        DishSection: components["schemas"]["BriefingSectionMeta"] & {
+            data?: components["schemas"]["DishData"];
+        };
+        /** @description A flag SVG vendored from Wikimedia Commons and served by this API (same origin, no hotlinking, no CSP change). The licence table is committed in the repo (api/crates/domain/flags/ATTRIBUTION.md). Absent when no file with a usable licence exists; then show `flagEmoji`. */
+        FlagInfo: {
+            /** @description Relative to the API base URL, for example `/meta/flags/JP.svg` (web prefixes `/api`) */
+            path: string;
+            /** @description For example "Public domain" */
+            license: string;
+            author?: string;
+            /**
+             * Format: uri
+             * @description Wikimedia Commons file page
+             */
+            sourceUrl: string;
+            /** @description If true, web shows `author` and `license` near the flag */
+            attributionRequired?: boolean;
+        };
+        /** @description Facts from datasets, never from the model: country table (name, currency, language), GeoNames (time zone), FX rates, a fixed per-country advisory table. */
+        BriefingHeader: {
+            cityId?: components["schemas"]["CityId"];
+            cityName?: string;
+            country: components["schemas"]["Country"];
+            countryName: string;
+            /** @description Primary spoken language */
+            language?: {
+                /** @description English name, for example "Japanese" */
+                name: string;
+                /** @description BCP 47 tag, for example `ja` */
+                code: string;
+            };
+            currency: components["schemas"]["Currency"];
+            /** @description 1 destination unit in the caller's home currency. Absent when the currencies are equal or no home currency is set. */
+            fx?: components["schemas"]["FxRate"];
+            /** @description IANA zone of the city */
+            timezone?: string;
+            /** @description IANA zone of the caller's home city. Absent without a home city. */
+            homeTimezone?: string;
+            /** @description City UTC offset minus home UTC offset, in hours (fractions for half-hour zones, for example 5.5 or 5.75), on the stop arrival date (today without dates). Computed per request from the two zones (DST-safe), never stored. Absent without a home city. */
+            hoursFromHome?: number;
+            /** @description Same on the departure date. Present only when it differs from `hoursFromHome` (a DST change during the stay). */
+            hoursFromHomeAtDeparture?: number;
+            /** @description Unicode regional indicator pair for the country, always present */
+            flagEmoji?: string;
+            flag?: components["schemas"]["FlagInfo"];
+            /**
+             * Format: uri
+             * @description US State Department travel advisory for the country. From a fixed table, never model output. Present only when the caller's home country is US.
+             */
+            advisoryUrl?: string;
+        };
+        BriefingSections: {
+            money: components["schemas"]["MoneySection"];
+            transit: components["schemas"]["TransitSection"];
+            airport: components["schemas"]["AirportSection"];
+            crime: components["schemas"]["CrimeSection"];
+            plugs: components["schemas"]["PlugsSection"];
+            weather: components["schemas"]["WeatherSection"];
+            customs: components["schemas"]["CustomsSection"];
+            laws: components["schemas"]["LawsSection"];
+            holidays: components["schemas"]["HolidaysSection"];
+            dish: components["schemas"]["DishSection"];
+        };
+        CityBriefing: {
+            stopId: string;
+            /** @description True when the stop has no cityId. Web asks the user to pick the city; `sections` is absent. */
+            needsCity: boolean;
+            /** @description True when the caller has no home city (no time difference is shown) */
+            needsHomeCity: boolean;
+            header?: components["schemas"]["BriefingHeader"];
+            sections?: components["schemas"]["BriefingSections"];
+        };
         DestinationList: {
             /** @description True when the user (or the share-link owner) has no homeCountry */
             needsHomeCountry: boolean;
@@ -1394,6 +1784,11 @@ export interface components {
         ShareToken: string;
         Limit: number;
         Cursor: string;
+        BriefingSectionParam: components["schemas"]["BriefingSectionKey"];
+        /** @description ISO2 country code for a country section, CityId for a city section */
+        ScopeKeyParam: string;
+        /** @description Required for `holidays`, ignored otherwise */
+        HolidayYearParam: number;
     };
     requestBodies: never;
     headers: never;
@@ -1464,6 +1859,29 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getFlag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SVG image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": string;
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
     getMe: {
@@ -2920,6 +3338,92 @@ export interface operations {
                 };
                 content?: never;
             };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getStopBriefing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                stopId: components["parameters"]["StopId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CityBriefing"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    invalidateResearch: {
+        parameters: {
+            query?: {
+                /** @description Required for `holidays`, ignored otherwise */
+                year?: components["parameters"]["HolidayYearParam"];
+            };
+            header?: never;
+            path: {
+                section: components["parameters"]["BriefingSectionParam"];
+                /** @description ISO2 country code for a country section, CityId for a city section */
+                scopeKey: components["parameters"]["ScopeKeyParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invalidated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    refreshResearch: {
+        parameters: {
+            query?: {
+                /** @description Required for `holidays`, ignored otherwise */
+                year?: components["parameters"]["HolidayYearParam"];
+            };
+            header?: never;
+            path: {
+                section: components["parameters"]["BriefingSectionParam"];
+                /** @description ISO2 country code for a country section, CityId for a city section */
+                scopeKey: components["parameters"]["ScopeKeyParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued (or already running) */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchJobStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
         };
     };

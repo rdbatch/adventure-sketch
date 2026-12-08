@@ -420,6 +420,8 @@ export class TriplanStack extends Stack {
       [apigwv2.HttpMethod.GET, "/health"],
       // Static country list (openapi `security: []`). Deliberately public: no user data, cheap, cacheable. Documented in DESIGN.
       [apigwv2.HttpMethod.GET, "/meta/countries"],
+      // Flag SVGs (openapi `security: []`): static public-domain or free-licence images, loaded by <img>, no token.
+      [apigwv2.HttpMethod.GET, "/meta/flags/{file}"],
       [apigwv2.HttpMethod.GET, "/shared/{proxy+}"],
     ];
     const sharedRoutes: apigwv2.HttpRoute[] = [];

@@ -43,11 +43,17 @@ pub fn build_app(store: Arc<dyn Store>) -> App {
             Arc::new(StorePaymentInfo(store.clone())),
         )
     };
+    let pool: Arc<dyn triplan_domain::pool::ResearchPool> = if stub_research {
+        Arc::new(triplan_domain::pool::StubPool::new())
+    } else {
+        Arc::new(triplan_domain::pool::NoopPool)
+    };
     App {
         store,
         fx,
         research,
         payments,
+        pool,
         clock: Arc::new(SystemClock),
         web_base_url: web_base_url(),
     }
@@ -210,6 +216,7 @@ pub async fn lambda_app(table: &str) -> Result<App, String> {
         fx: Arc::new(FxAdapter(fx_service(Some((&ddb, table)))?)),
         research,
         payments: Arc::new(PaymentAdapter(pay)),
+        pool: Arc::new(triplan_domain::pool::NoopPool),
         clock: Arc::new(SystemClock),
         web_base_url: web_base_url(),
         store,
@@ -241,6 +248,11 @@ pub async fn local_app(
             store: store.clone(),
         }),
         payments: Arc::new(PaymentAdapter(pay)),
+        pool: if std::env::var("RESEARCH_MODE").is_ok_and(|m| m == "stub") {
+            Arc::new(triplan_domain::pool::StubPool::new())
+        } else {
+            Arc::new(triplan_domain::pool::NoopPool)
+        },
         clock: Arc::new(SystemClock),
         web_base_url: web_base_url(),
         store,

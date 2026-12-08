@@ -49,10 +49,10 @@ describe("TriplanStack dev", () => {
     t.resourceCountIs("AWS::Cognito::UserPoolDomain", 1);
   });
 
-  test("api: only health, countries and shared are public", () => {
+  test("api: only health, countries, flags and shared are public", () => {
     const routes = Object.values(t.findResources("AWS::ApiGatewayV2::Route")).map((r) => r.Properties);
     const open = routes.filter((r) => r.AuthorizationType === "NONE").map((r) => r.RouteKey).sort();
-    expect(open).toEqual(["GET /health", "GET /meta/countries", "GET /shared/{proxy+}"]);
+    expect(open).toEqual(["GET /health", "GET /meta/countries", "GET /meta/flags/{file}", "GET /shared/{proxy+}"]);
     const secured = routes.filter((r) => r.AuthorizationType === "JWT");
     expect(secured.map((r) => r.RouteKey)).toEqual(["ANY /{proxy+}"]);
     t.hasResourceProperties("AWS::ApiGatewayV2::Authorizer", {

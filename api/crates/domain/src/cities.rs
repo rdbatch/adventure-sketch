@@ -1,6 +1,7 @@
 //! City typeahead for `GET /meta/cities`.
 //! Data: GeoNames cities15000 (CC BY 4.0, https://www.geonames.org), reduced to name, ascii name,
-//! country, IANA time zone and population, and to countries in the country table.
+//! country, IANA time zone, population and GeoNames id, and to countries in the country table.
+//! Regenerate with `scripts/gen_cities.py`.
 //! The file `cities.tsv` is embedded in the binary (about 0.8 MB, sorted by population) and parsed once.
 //! shortcut: matching is by prefix of the name, the ascii name or a folded name, no fuzzy or word-start
 //! matching; upgrade to a trie or word index if that is not enough.
@@ -15,6 +16,7 @@ struct City {
     country: &'static str,
     tz: &'static str,
     pop: u64,
+    id: u32,
     /// Lowercase, accent-free forms of `name` and `ascii`, used for matching.
     keys: [String; 2],
 }
@@ -36,12 +38,14 @@ fn table() -> &'static Vec<City> {
                 let country = p.next()?;
                 let tz = *tzs.get(p.next()?.parse::<usize>().ok()?)?;
                 let pop = p.next()?.parse().ok()?;
+                let id = p.next()?.parse().ok()?;
                 Some(City {
                     name,
                     ascii,
                     country,
                     tz,
                     pop,
+                    id,
                     keys: [
                         fold(name),
                         fold(if ascii.is_empty() { name } else { ascii }),
@@ -110,8 +114,51 @@ pub fn search(q: &str, limit: usize) -> Vec<CitySuggestion> {
                 .unwrap_or_default(),
             timezone: c.tz.to_string(),
             population: c.pop,
+            city_id: city_id(c),
         })
         .collect()
+}
+
+fn city_id(c: &City) -> String {
+    format!("{}-{}", c.country, c.id)
+}
+
+/// A city of the table, found by id.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CityRef {
+    pub city_id: String,
+    pub name: &'static str,
+    pub country: &'static str,
+    pub timezone: &'static str,
+}
+
+/// `<ISO2>-<geonameId>` to the city, `None` when unknown or the country part does not match.
+pub fn by_id(city_id: &str) -> Option<CityRef> {
+    let (cc, id) = city_id.split_once('-')?;
+    let id: u32 = id.parse().ok()?;
+    table()
+        .iter()
+        .find(|c| c.id == id && c.country == cc)
+        .map(|c| CityRef {
+            city_id: city_id.to_string(),
+            name: c.name,
+            country: c.country,
+            timezone: c.tz,
+        })
+}
+
+/// The city id when exactly one city of `country` has this name (folded, name or ascii name). Used to
+/// backfill `cityId` on stops typed as free text before the typeahead had ids.
+pub fn unique_match(name: &str, country: &str) -> Option<String> {
+    let key = fold(name.trim());
+    if key.is_empty() {
+        return None;
+    }
+    let mut hits = table()
+        .iter()
+        .filter(|c| c.country == country && c.keys.contains(&key));
+    let first = hits.next()?;
+    hits.next().is_none().then(|| city_id(first))
 }
 
 #[cfg(test)]
@@ -147,6 +194,24 @@ mod tests {
         assert!(search("p", 8).is_empty());
         assert!(search("  ", 8).is_empty());
         assert!(search("qqqqzzzz", 8).is_empty());
+    }
+
+    #[test]
+    fn ids_resolve_and_backfill_needs_a_unique_name() {
+        let tokyo = search("tokyo", 1).remove(0);
+        assert_eq!(tokyo.city_id, "JP-1850147");
+        let c = by_id("JP-1850147").unwrap();
+        assert_eq!((c.name, c.timezone), ("Tokyo", "Asia/Tokyo"));
+        assert!(by_id("FR-1850147").is_none());
+        assert!(by_id("JP-x").is_none());
+        assert_eq!(unique_match("tokyo", "JP").as_deref(), Some("JP-1850147"));
+        assert_eq!(
+            unique_match("Sao Paulo", "BR").as_deref(),
+            Some("BR-3448439")
+        );
+        assert!(unique_match("Tokyo", "FR").is_none());
+        // two US cities named Springfield: no guess
+        assert!(unique_match("Springfield", "US").is_none());
     }
 
     #[test]

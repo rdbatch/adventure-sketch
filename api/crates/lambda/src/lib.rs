@@ -123,6 +123,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/health", get(|| async { Json(Health::ok()) }))
         .route("/meta/countries", get(list_countries))
         .route("/meta/cities", get(list_cities))
+        .route("/meta/flags/:file", get(get_flag))
         .route("/me", get(get_me).put(update_me).delete(delete_me))
         .route("/me/companions", get(list_companions).post(add_companion))
         .route("/me/companions/:cid", delete(remove_companion))
@@ -183,6 +184,15 @@ pub fn router(app: Arc<App>) -> Router {
             "/trips/:tid/destinations/:country/refresh",
             post(refresh_research),
         )
+        .route("/trips/:tid/stops/:sid/briefing", get(get_briefing))
+        .route(
+            "/operator/research/:section/:scope",
+            delete(operator_invalidate),
+        )
+        .route(
+            "/operator/research/:section/:scope/refresh",
+            post(operator_refresh),
+        )
         .merge(shared)
         .fallback(|| async { E(ApiError::NotFound) })
         .layer(DefaultBodyLimit::max(256 * 1024))
@@ -219,6 +229,22 @@ async fn list_cities(Auth(_): Auth, Query(q): Query<CityQ>) -> impl IntoResponse
         [(header::CACHE_CONTROL, "private, max-age=86400")],
         Json(found),
     )
+}
+
+async fn get_flag(Path(file): Path<String>) -> R<impl IntoResponse> {
+    let svg = triplan_domain::flags::svg(&file).ok_or(E(ApiError::NotFound))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "public, max-age=604800"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; style-src 'unsafe-inline'",
+            ),
+        ],
+        svg,
+    ))
 }
 
 // ---- me
@@ -577,6 +603,50 @@ async fn list_destinations(
 ) -> R<Json<Value>> {
     Ok(Json(json!(a.list_destinations(&id.sub, &t).await?)))
 }
+async fn get_briefing(
+    State(a): State<S>,
+    Auth(id): Auth,
+    Path((t, s)): Path<(String, String)>,
+) -> R<Json<Value>> {
+    Ok(Json(json!(a.get_briefing(&id.sub, &t, &s).await?)))
+}
+
+#[derive(Deserialize)]
+struct YearQ {
+    year: Option<i32>,
+}
+
+/// Audit line for operator actions (CloudWatch Logs).
+fn audit(op: &str, id: &Identity, section: &str, scope: &str, year: Option<i32>, ok: bool) {
+    println!(
+        "{}",
+        json!({"audit": op, "operator": id.sub, "section": section, "scope": scope, "year": year, "ok": ok})
+    );
+}
+
+async fn operator_invalidate(
+    State(a): State<S>,
+    Auth(id): Auth,
+    Path((sec, scope)): Path<(String, String)>,
+    Query(q): Query<YearQ>,
+) -> R<StatusCode> {
+    let r = a.operator_invalidate(&id, &sec, &scope, q.year).await;
+    audit("invalidate", &id, &sec, &scope, q.year, r.is_ok());
+    r?;
+    Ok(NO_CONTENT)
+}
+
+async fn operator_refresh(
+    State(a): State<S>,
+    Auth(id): Auth,
+    Path((sec, scope)): Path<(String, String)>,
+    Query(q): Query<YearQ>,
+) -> R<impl IntoResponse> {
+    let r = a.operator_refresh(&id, &sec, &scope, q.year).await;
+    audit("refresh", &id, &sec, &scope, q.year, r.is_ok());
+    Ok((StatusCode::ACCEPTED, Json(r?)))
+}
+
 async fn refresh_research(
     State(a): State<S>,
     Auth(id): Auth,

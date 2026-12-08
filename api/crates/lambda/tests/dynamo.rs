@@ -25,6 +25,7 @@ fn ident(sub: &str, email: &str) -> Identity {
         email: Some(email.into()),
         email_verified: true,
         name: Some(sub.into()),
+        operator: false,
     }
 }
 

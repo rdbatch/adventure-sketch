@@ -177,7 +177,7 @@ impl App {
             if st.rank.is_none() {
                 st.rank = Some(self.next_rank(stops.iter().filter_map(|x| x.rank.as_deref())));
             }
-            validate::stop(&st)?;
+            validate::stop(&mut st)?;
             stops.push(st);
         }
         let meta = TripMeta {
@@ -217,6 +217,9 @@ impl App {
         let (home, _) = self.home_of(uid).await?;
         for c in stops.iter().filter_map(|s| s.country.as_deref()) {
             self.research_hook(home.as_deref(), c).await;
+        }
+        for st in &stops {
+            self.briefing_hook(st).await;
         }
         Ok(meta.to_trip(Role::Owner))
     }
