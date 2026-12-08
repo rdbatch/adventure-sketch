@@ -23,6 +23,10 @@ curl -H 'Authorization: Bearer dev:alice' localhost:3001/me
 `Bearer dev:<userId>` signs in as that user with email `<userId>@dev.local` (verified). `Bearer dev:<userId>:<email>`
 sets the email, so two dev users can be companions of each other. The local server creates the table when it is missing.
 
+The local server listens on `127.0.0.1` only. Set `BIND_HOST=0.0.0.0` to reach it from other machines, but then anyone on
+the network can sign in as any user with the dev bypass. The Lambda build does not use the bypass. It needs the
+`ORIGIN_VERIFY_SECRET` value that CloudFront sends, and answers 403 without it.
+
 ## Test
 
 ```sh

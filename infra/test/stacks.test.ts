@@ -94,7 +94,7 @@ describe("TriplanStack dev", () => {
     }
     const envOf = (n: string) =>
       Object.keys(Object.values(fn(`triplan-dev-${n}`))[0].Properties.Environment.Variables).sort();
-    expect(envOf("api")).toEqual(["DAILY_SEARCH_CAP", "FX_BASE_URL", "QUEUE_URL", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME", "WEB_BASE_URL"]);
+    expect(envOf("api")).toEqual(["DAILY_SEARCH_CAP", "FX_BASE_URL", "ORIGIN_VERIFY_SECRET", "QUEUE_URL", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME", "WEB_BASE_URL"]);
     expect(envOf("research")).toEqual(["AGENTCORE_GATEWAY_URL", "AGENTCORE_REGION", "BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "DAILY_SEARCH_CAP", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME"]);
     expect(envOf("fx-refresh")).toEqual(["FX_BASE_URL", "STAGE", "TABLE_NAME"]);
   });
@@ -159,8 +159,23 @@ describe("TriplanStack dev", () => {
     });
   });
 
+  test("origin secret: CloudFront and the API Lambda get the same dynamic reference, not plain text", () => {
+    t.resourceCountIs("AWS::SecretsManager::Secret", 2);
+    const dist = Object.values(t.findResources("AWS::CloudFront::Distribution"))[0] as any;
+    const headers = dist.Properties.DistributionConfig.Origins.flatMap((o: any) => o.OriginCustomHeaders ?? []);
+    const header = headers.find((h: any) => h.HeaderName === "x-origin-verify");
+    const api = Object.values(t.findResources("AWS::Lambda::Function", {
+      Properties: { FunctionName: "triplan-dev-api" },
+    }))[0] as any;
+    const env = api.Properties.Environment.Variables.ORIGIN_VERIFY_SECRET;
+    expect(header).toBeDefined();
+    // The template holds a reference that CloudFormation resolves at deploy time, never the secret itself.
+    expect(JSON.stringify(header.HeaderValue)).toContain("resolve:secretsmanager");
+    expect(JSON.stringify(header.HeaderValue)).toEqual(JSON.stringify(env));
+  });
+
   test("secrets and outputs exist", () => {
-    t.resourceCountIs("AWS::SecretsManager::Secret", 1);
+    t.resourceCountIs("AWS::SecretsManager::Secret", 2);
     for (const o of ["ApiUrl", "WebUrl", "WebBucketName", "DistributionId", "UserPoolClientId", "CognitoDomain",
       "CognitoRedirectUri", "CognitoLogoutUri", "GoogleRedirectUri"]) {
       expect(t.toJSON().Outputs).toHaveProperty(o);

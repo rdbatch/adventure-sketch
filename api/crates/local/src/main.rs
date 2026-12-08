@@ -1,5 +1,6 @@
 //! Local server: the same router as the Lambda, with the dev auth layer injected.
-//! Env: PORT (3001), DYNAMODB_ENDPOINT (DynamoDB Local; unset = in-memory store), TABLE_NAME (triplan),
+//! Env: PORT (3001), BIND_HOST (IPv4 address, default 127.0.0.1; 0.0.0.0 lets other machines reach the dev login bypass),
+//! DYNAMODB_ENDPOINT (DynamoDB Local; unset = in-memory store), TABLE_NAME (triplan),
 //! RESEARCH_MODE (`stub` default, or `bedrock`), FX_MODE (`live` fetches rates; default fixed stub rates), WEB_BASE_URL.
 use std::sync::Arc;
 use triplan_domain::store::MemStore;
@@ -49,9 +50,13 @@ async fn main() {
         };
     let app = Arc::new(local_app(store, ddb).await.expect("cannot build the app"));
     let port = std::env::var("PORT").unwrap_or_else(|_| "3001".into());
-    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
+    let host = std::env::var("BIND_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    if host != "127.0.0.1" {
+        println!("WARNING: BIND_HOST={host} exposes the dev auth bypass beyond this machine");
+    }
+    let listener = tokio::net::TcpListener::bind(format!("{host}:{port}"))
         .await
         .unwrap();
-    println!("triplan-local listening on :{port}");
+    println!("triplan-local listening on {host}:{port}");
     axum::serve(listener, dev_router(app)).await.unwrap();
 }
