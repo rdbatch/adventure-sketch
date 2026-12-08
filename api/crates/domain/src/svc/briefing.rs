@@ -144,17 +144,34 @@ impl App {
         Ok(out)
     }
 
-    /// Read-only briefing of every stop for a share link with `destinations`: the trip owner's home
-    /// city and country, stored results only (a public read never starts research).
-    pub async fn shared_briefing(&self, token: &str) -> ApiResult<Vec<CityBriefing>> {
+    /// Read-only briefing of every stop for a share link: only the sections the link includes, for the stored
+    /// results only (a public read never starts research). No header: it holds the owner's home city and currency.
+    pub async fn shared_briefing(&self, token: &str) -> ApiResult<Vec<SharedBriefing>> {
         let (tid, sections) = self.resolve_share(token).await?;
-        if !sections.contains(&Section::Destinations) {
+        let keys: Vec<&str> = sections.iter().filter_map(|s| s.briefing_key()).collect();
+        if keys.is_empty() {
             return Err(ApiError::NotFound);
         }
         let owner = self.trip_meta(&tid).await?.owner_id;
         let mut out = vec![];
         for st in self.load_stops(&tid).await? {
-            out.push(self.briefing_for(&st, &owner, Mode::ReadOnly).await?);
+            let cb = self.briefing_for(&st, &owner, Mode::ReadOnly).await?;
+            let mut map = std::collections::BTreeMap::new();
+            if let Some(Value::Object(all)) = cb.sections.and_then(|s| serde_json::to_value(s).ok())
+            {
+                for (k, v) in all {
+                    if keys.contains(&k.as_str()) {
+                        if let Ok(sec) = serde_json::from_value(v) {
+                            map.insert(k, sec);
+                        }
+                    }
+                }
+            }
+            out.push(SharedBriefing {
+                stop_id: cb.stop_id,
+                needs_city: cb.needs_city,
+                sections: map,
+            });
         }
         Ok(out)
     }

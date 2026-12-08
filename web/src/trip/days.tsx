@@ -72,7 +72,7 @@ function Logistics({ lodgings, legs, stops, date, split }: { lodgings: S["Shared
       ))}
       {legs.map((l) => (
         <p key={l.id} className="muted">
-          Leg: {l.mode ?? "travel"} {city(l.fromName, l.fromStopId)} to {city(l.toName, l.toStopId)}
+          Leg: {l.mode ?? "travel"} {city((l.from?.name ?? l.fromName), l.fromStopId)} to {city((l.to?.name ?? l.toName), l.toStopId)}
           {l.departAt?.slice(0, 10) === date && l.departAt ? `, departs ${fmtLocal(l.departAt)}` : ""}
           {l.arriveAt?.slice(0, 10) === date && l.arriveAt ? `, arrives ${fmtLocal(l.arriveAt)}` : ""}
         </p>
@@ -208,7 +208,7 @@ export function TodayCard({ today, stops, lodgings }: { today: S["TodayView"] | 
       )}
       {today.legs?.map((l) => (
         <p key={l.id}>
-          Upcoming leg: {l.mode ?? "travel"} {l.fromName} to {l.toName}
+          Upcoming leg: {l.mode ?? "travel"} {(l.from?.name ?? l.fromName)} to {(l.to?.name ?? l.toName)}
           {l.departAt ? `, departs ${fmtLocal(l.departAt)}` : ""}
         </p>
       ))}

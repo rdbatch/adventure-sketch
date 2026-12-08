@@ -699,6 +699,12 @@ async fn every_operation_matches_the_contract() {
     )
     .await;
     let leg = c.call("POST", "/trips/{tripId}/legs", &p, Some(alice), Some(json!({"mode": "flight", "fromName": "BOS", "toName": "NRT", "departAt": "2026-03-09T09:00", "arriveAt": "2026-03-10T13:00", "carrier": "JL", "number": "5", "confirmation": "XYZ"})), 201).await;
+    // an old client sends fromName/toName; the response also carries from/to
+    assert_eq!(leg["from"]["name"], "BOS");
+    assert_eq!(leg["to"]["name"], "NRT");
+    let leg2 = c.call("POST", "/trips/{tripId}/legs", &p, Some(alice), Some(json!({"mode": "train", "from": {"name": "Tokyo", "cityId": "JP-1850147"}, "to": {"name": "Kyoto station"}, "departAt": "2026-03-12T09:00"})), 201).await;
+    assert_eq!(leg2["fromName"], "Tokyo");
+    assert_eq!(leg2["from"]["cityId"], "JP-1850147");
     let gid = s(&leg, "id");
     let pg = [("tripId", tid.as_str()), ("legId", gid.as_str())];
     c.call("GET", "/trips/{tripId}/legs", &p, Some(alice), None, 200)
@@ -942,7 +948,7 @@ async fn every_operation_matches_the_contract() {
     .await;
 
     // share links and shared views
-    let link = c.call("POST", "/trips/{tripId}/share-links", &p, Some(bob), Some(json!({"label": "family", "sections": ["summary", "lists", "skipped", "lodging", "legs", "days", "destinations"]})), 201).await;
+    let link = c.call("POST", "/trips/{tripId}/share-links", &p, Some(bob), Some(json!({"label": "family", "sections": ["summary", "lists", "skipped", "lodging", "legs", "days", "briefing_dish", "briefing_plugs"]})), 201).await;
     let (lk, token) = (s(&link, "id"), s(&link, "token"));
     let plk = [("tripId", tid.as_str()), ("linkId", lk.as_str())];
     c.call(
@@ -999,11 +1005,7 @@ async fn every_operation_matches_the_contract() {
         )
         .await;
     assert_eq!(sh_today["day"]["entries"][0]["title"], "Ramen");
-    let sh_dest = c
-        .call("GET", "/shared/{token}/destinations", &pt, None, None, 200)
-        .await;
-    assert_eq!(sh_dest["items"][0]["country"], "JP");
-    // shared briefing: read only, the owner's home city, stored sections only
+    // shared briefing: read only, only the sections the link lists, no header, stored sections only
     let sh_b = c
         .call("GET", "/shared/{token}/briefing", &pt, None, None, 200)
         .await;
@@ -1011,11 +1013,11 @@ async fn every_operation_matches_the_contract() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|b| b["header"]["cityName"] == "Paris")
+        .find(|b| b["sections"]["dish"]["status"] == "complete")
         .unwrap();
-    assert_eq!(paris_b["header"]["stateOrProvince"], "Île-de-France");
-    assert_eq!(paris_b["header"]["homeTimezone"], "America/New_York");
-    assert_eq!(paris_b["sections"]["dish"]["status"], "complete");
+    assert!(paris_b.get("header").is_none());
+    assert!(paris_b["sections"].get("transit").is_none());
+    assert_eq!(paris_b["sections"]["plugs"]["status"], "complete");
     c.call(
         "GET",
         "/shared/{token}",
@@ -1048,15 +1050,6 @@ async fn every_operation_matches_the_contract() {
     c.call(
         "GET",
         "/shared/{token}/today",
-        &[("token", nt.as_str())],
-        None,
-        None,
-        404,
-    )
-    .await;
-    c.call(
-        "GET",
-        "/shared/{token}/destinations",
         &[("token", nt.as_str())],
         None,
         None,

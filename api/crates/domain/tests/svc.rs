@@ -1147,7 +1147,9 @@ async fn shared_stops_are_limited_to_the_referenced_ones_without_summary() {
     for (sections, want) in [
         (json!(["lists"]), vec!["Tokyo"]),
         (json!(["days"]), vec!["Tokyo"]),
-        (json!(["lodging"]), vec![]),
+        (json!(["lodging"]), vec!["Tokyo"]), // the page groups lodging under its city
+        (json!(["legs"]), vec![]),
+        (json!(["briefing_plugs"]), vec!["Tokyo", "Hidden Town"]), // a briefing is per city
         (json!(["summary"]), vec!["Tokyo", "Hidden Town"]),
     ] {
         let link = e
@@ -1318,7 +1320,7 @@ async fn shared_endpoints_404_for_hidden_sections_and_bad_tokens() {
         ApiError::NotFound
     );
     assert_eq!(
-        e.app.shared_destinations(&summary.token).await.unwrap_err(),
+        e.app.shared_briefing(&summary.token).await.unwrap_err(),
         ApiError::NotFound
     );
     assert_eq!(
@@ -1392,7 +1394,7 @@ async fn shared_today_filters_every_field_by_section() {
         )
         .await
         .unwrap();
-    for section in ["summary", "lodging", "legs", "destinations"] {
+    for section in ["summary", "lodging", "legs"] {
         let link = e
             .app
             .create_share_link("own", &tid, &obj(json!({"sections": ["days", section]})))
@@ -1421,11 +1423,7 @@ async fn shared_today_filters_every_field_by_section() {
             section == "legs",
             "[{section}] legs"
         );
-        assert_eq!(
-            v.get("destination").is_some(),
-            section == "destinations",
-            "[{section}] destination"
-        );
+        assert!(v.get("destination").is_none(), "[{section}] destination");
         assert_eq!(
             v.get("dayNumber").is_some(),
             section == "summary",
@@ -1441,16 +1439,6 @@ async fn shared_today_filters_every_field_by_section() {
             assert!(!text.contains(n), "[{section}] leaked {n}");
         }
     }
-    // destinations use the owner's home currency
-    let link = e
-        .app
-        .create_share_link("own", &tid, &obj(json!({"sections": ["destinations"]})))
-        .await
-        .unwrap();
-    let d = e.app.shared_destinations(&link.token).await.unwrap();
-    assert_eq!(d.items[0].country, "JP");
-    assert_eq!(d.items[0].fx.as_ref().unwrap().quote, "USD");
-    assert!(d.items[0].advisory_url.is_some());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1727,12 +1715,35 @@ async fn delete_me_removes_owned_trips_and_memberships() {
 // ---------------------------------------------------------------------------------------------
 // briefing: shared research pool
 
-async fn dests(e: &Env, uid: &str, tid: &str) -> DestinationList {
+struct Dests {
+    needs_home_country: bool,
+    home_currency: Option<String>,
+    items: Vec<DestinationInfo>,
+}
+
+async fn dests(e: &Env, uid: &str, tid: &str) -> Dests {
     let stops = e.app.list_stops(uid, tid).await.unwrap();
     let (h, c) = e.app.home_of(uid).await.unwrap();
-    e.app
-        .destinations_for(&stops, h.as_deref(), c.as_deref())
-        .await
+    let mut items = vec![];
+    let mut seen: Vec<String> = vec![];
+    for country in stops.iter().filter_map(|s| s.country.clone()) {
+        if seen.contains(&country) {
+            continue;
+        }
+        seen.push(country.clone());
+        if let Some(d) = e
+            .app
+            .destination_if_foreign(&country, h.as_deref(), c.as_deref())
+            .await
+        {
+            items.push(d);
+        }
+    }
+    Dests {
+        needs_home_country: h.is_none(),
+        home_currency: h.is_some().then(|| c.clone()).flatten(),
+        items,
+    }
 }
 
 #[tokio::test]
@@ -1801,4 +1812,162 @@ async fn briefing_needs_membership_and_a_city() {
     assert!(b.needs_city && b.sections.is_none());
     assert_eq!(b.header.unwrap().country_name, "United States");
     assert!(e.pool.starts.lock().unwrap().is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+// share links: briefing sections, old `destinations` links; legs with from/to places
+
+#[tokio::test]
+async fn shared_briefing_shows_ticked_sections_only_and_starts_no_research() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    let tid = trip_with(&e, "own", json!({"name": "T", "stops": [{"name": "Tokyo", "country": "JP", "cityId": "JP-1850147", "arrivalDate": "2026-04-01", "departureDate": "2026-04-05"}]})).await;
+    let link = e
+        .app
+        .create_share_link(
+            "own",
+            &tid,
+            &obj(json!({"sections": ["briefing_plugs", "briefing_dish"]})),
+        )
+        .await
+        .unwrap();
+    let starts = e.pool.starts.lock().unwrap().len();
+    let b = e.app.shared_briefing(&link.token).await.unwrap();
+    assert_eq!(b.len(), 1);
+    assert_eq!(
+        b[0].sections.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["dish", "plugs"]
+    );
+    assert_eq!(
+        e.pool.starts.lock().unwrap().len(),
+        starts,
+        "a viewer never starts research"
+    );
+    // the page names the city, so the stop is exposed (name and dates only)
+    let t = e.app.shared_trip(&link.token).await.unwrap();
+    assert_eq!(t.stops.unwrap()[0].name, "Tokyo");
+    // a link without briefing sections has no briefing
+    let plain = e
+        .app
+        .create_share_link("own", &tid, &obj(json!({"sections": ["summary"]})))
+        .await
+        .unwrap();
+    assert_eq!(
+        e.app.shared_briefing(&plain.token).await.unwrap_err(),
+        ApiError::NotFound
+    );
+}
+
+#[tokio::test]
+async fn old_destinations_links_keep_working_and_new_ones_cannot_use_it() {
+    let e = env();
+    let tid = shareable(&e).await;
+    let link = e
+        .app
+        .create_share_link("own", &tid, &obj(json!({"sections": ["summary"]})))
+        .await
+        .unwrap();
+    let mut row = e
+        .store
+        .get(&format!("TRIP#{tid}"), &format!("SHARE#{}", link.id))
+        .await
+        .unwrap()
+        .unwrap();
+    row.insert("sections".into(), json!(["summary", "destinations"]));
+    e.store
+        .put(row, triplan_domain::store::Cond::Exists)
+        .await
+        .unwrap();
+    let t = e.app.shared_trip(&link.token).await.unwrap();
+    assert_eq!(t.sections, vec![Section::Summary]);
+    assert_eq!(
+        e.app.list_share_links("own", &tid).await.unwrap()[0].sections,
+        vec![Section::Summary]
+    );
+    assert!(e
+        .app
+        .create_share_link("own", &tid, &obj(json!({"sections": ["destinations"]})))
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn legs_store_places_and_old_fields_map_both_ways() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    let tid = trip_with(&e, "own", json!({"name": "T", "stops": [
+        {"name": "Tokyo", "country": "JP", "cityId": "JP-1850147", "arrivalDate": "2026-04-01", "departureDate": "2026-04-05"},
+        {"name": "Kyoto", "country": "JP", "arrivalDate": "2026-04-05", "departureDate": "2026-04-08"}]})).await;
+    let stops = e.app.list_stops("own", &tid).await.unwrap();
+    // a row saved before `from` / `to` existed: mapped on read, nothing lost
+    let mut row = triplan_domain::store::Row::new();
+    for (k, v) in [
+        ("PK", json!(format!("TRIP#{tid}"))),
+        ("SK", json!("LEG#old1")),
+        ("id", json!("old1")),
+        ("version", json!(1)),
+        ("mode", json!("train")),
+        ("fromName", json!("Tokyo")),
+        ("toName", json!("Haneda")),
+    ] {
+        row.insert(k.into(), v);
+    }
+    e.store
+        .put(row, triplan_domain::store::Cond::NotExists)
+        .await
+        .unwrap();
+    let legs = e.app.list_legs("own", &tid).await.unwrap();
+    assert_eq!(legs[0].from.as_ref().unwrap().city_id.as_deref(), None); // name only: matched by name
+    assert_eq!(legs[0].from_stop_id.as_deref(), Some(stops[0].id.as_str()));
+    assert_eq!(legs[0].to.as_ref().unwrap().name, "Haneda");
+    assert!(legs[0].to_stop_id.is_none());
+    // new clients: `from` and `to`; matched by cityId or by name, old fields follow
+    let l = e.app.create_leg("own", &tid, &obj(json!({"from": {"name": "Home airport"}, "to": {"name": "Tokyo area", "cityId": "JP-1850147"}}))).await.unwrap();
+    assert_eq!(
+        (l.from_name.as_deref(), l.from_stop_id.clone()),
+        (Some("Home airport"), None)
+    );
+    assert_eq!(l.to_stop_id.as_deref(), Some(stops[0].id.as_str()));
+    // old clients: only the old fields
+    let o = e
+        .app
+        .create_leg(
+            "own",
+            &tid,
+            &obj(json!({"fromName": "Kyoto", "toName": "Somewhere"})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(o.from.unwrap().name, "Kyoto");
+    assert_eq!(o.from_stop_id.as_deref(), Some(stops[1].id.as_str()));
+    // an update with `from` replaces the stale old fields of that end
+    let u = e
+        .app
+        .update_leg(
+            "own",
+            &tid,
+            &l.id,
+            &obj(json!({"version": l.version, "from": {"name": "Kyoto"}})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (u.from_name.as_deref(), u.from_stop_id.as_deref()),
+        (Some("Kyoto"), Some(stops[1].id.as_str()))
+    );
+    // bad input
+    assert!(e
+        .app
+        .create_leg("own", &tid, &obj(json!({"from": {"name": ""}})))
+        .await
+        .is_err());
+    assert!(e
+        .app
+        .create_leg(
+            "own",
+            &tid,
+            &obj(json!({"to": {"name": "X", "cityId": "ZZ-1"}}))
+        )
+        .await
+        .is_err());
 }

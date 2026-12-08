@@ -38,7 +38,15 @@ export const SECTION_LABEL: Record<S["Section"], string> = {
   lodging: "Lodging",
   legs: "Travel legs",
   days: "Day-by-day plan",
-  destinations: "Money (currency and payment tips)",
+  briefing_transit: "Briefing: Transit",
+  briefing_airport: "Briefing: Airport info",
+  briefing_crime: "Briefing: Crime",
+  briefing_plugs: "Briefing: Plugs and voltage",
+  briefing_weather: "Briefing: Weather",
+  briefing_customs: "Briefing: Customs",
+  briefing_laws: "Briefing: Local laws",
+  briefing_holidays: "Briefing: National holidays",
+  briefing_dish: "Briefing: Local dish",
 };
 
 export const dayEntryOrder = <T extends { time?: string; rank?: string; id: string }>(a: T, b: T) =>

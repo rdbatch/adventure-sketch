@@ -87,6 +87,9 @@ impl App {
         b.items.sort_by_key(|x| rank_key(&x.rank, &x.id));
         b.lodgings
             .sort_by(|a, b| (&a.check_in_date, &a.id).cmp(&(&b.check_in_date, &b.id)));
+        for l in &mut b.legs {
+            super::places::resolve_leg(l, &b.stops);
+        }
         b.legs
             .sort_by(|a, b| (&a.depart_at, &a.id).cmp(&(&b.depart_at, &b.id)));
         for d in days.values_mut() {

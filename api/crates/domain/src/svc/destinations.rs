@@ -1,5 +1,5 @@
 //! Destination info: currency, FX, payment research status and advisory link, per foreign country.
-//! Still used by `/shared/{token}/destinations` and the today view; the member endpoints were replaced by the briefing.
+//! Still used by the member today view; the member endpoints were replaced by the briefing.
 use super::app::*;
 use crate::countries;
 use crate::models::*;
@@ -55,40 +55,5 @@ impl App {
             self.destination_info(country, Some(home), home_currency)
                 .await,
         )
-    }
-
-    pub async fn destinations_for(
-        &self,
-        stops: &[Stop],
-        home_country: Option<&str>,
-        home_currency: Option<&str>,
-    ) -> DestinationList {
-        if home_country.is_none() {
-            return DestinationList {
-                needs_home_country: true,
-                home_currency: None,
-                items: vec![],
-            };
-        }
-        let mut seen: Vec<&str> = vec![];
-        for c in stops.iter().filter_map(|s| s.country.as_deref()) {
-            if !seen.contains(&c) {
-                seen.push(c);
-            }
-        }
-        let mut items = vec![];
-        for c in seen {
-            if let Some(d) = self
-                .destination_if_foreign(c, home_country, home_currency)
-                .await
-            {
-                items.push(d);
-            }
-        }
-        DestinationList {
-            needs_home_country: false,
-            home_currency: home_currency.map(String::from),
-            items,
-        }
     }
 }

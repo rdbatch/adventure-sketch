@@ -81,28 +81,6 @@ function patchRow<T extends Versioned>(rows: T[], rowId: string, body: Record<st
   return HttpResponse.json(row);
 }
 
-function destinations(t: Trip): S["DestinationList"] {
-  if (!db.me.homeCountry) return { needsHomeCountry: true, items: [] };
-  const seen = new Set<string>();
-  const items: S["DestinationInfo"][] = [];
-  for (const s of t.stops) {
-    if (!s.country || s.country === db.me.homeCountry || seen.has(s.country)) continue;
-    seen.add(s.country);
-    const c = COUNTRIES.find((x) => x.code === s.country);
-    const polls = (db.polls.get(s.country) ?? 0) + 1;
-    db.polls.set(s.country, polls);
-    items.push({
-      country: s.country,
-      countryName: c?.name,
-      currency: c?.currencies[0] ?? "USD",
-      fx: { base: c?.currencies[0] ?? "USD", quote: db.me.homeCurrency ?? "USD", rate: 0.65, asOf: "2026-03-01T00:00:00Z", source: "Rates By Exchange Rate API (https://www.exchangerate-api.com)" },
-      payments: polls < 2 ? { status: "pending" } : { status: "ready", cashUsage: "Cash is rarely needed.", tips: "Tap to pay works almost everywhere.", cardAcceptance: { visa: "widespread", mastercard: "widespread", amex: "limited" }, sources: [{ url: "https://example.com/pay", title: "Example guide" }], researchedAt: "2026-03-01T00:00:00Z" },
-      advisoryUrl: "https://travel.state.gov/",
-    });
-  }
-  return { needsHomeCountry: false, homeCurrency: db.me.homeCurrency, items };
-}
-
 function stopFor(t: Trip, date: string) {
   return [...t.stops].reverse().find((s) => s.arrivalDate && s.arrivalDate <= date && (!s.departureDate || date < s.departureDate));
 }
@@ -136,7 +114,7 @@ function shared(t: Trip, sections: S["Section"][]): S["SharedTrip"] {
     keys.forEach((k) => delete c[k]);
     return c;
   };
-  if (has("summary") || has("lists") || has("days")) {
+  if (sections.length) {
     out.stops = t.stops.map((s) => (has("summary") ? (strip(s, "version") as S["SharedStop"]) : { id: s.id, name: s.name, country: s.country, arrivalDate: s.arrivalDate, departureDate: s.departureDate }));
   }
   if (has("lists") || has("skipped")) {
@@ -145,7 +123,11 @@ function shared(t: Trip, sections: S["Section"][]): S["SharedTrip"] {
       .map((i) => strip(i, "version") as S["SharedItem"]);
   }
   if (has("lodging")) out.lodgings = t.lodgings.map((l) => strip(l, "version", "confirmation") as S["SharedLodging"]);
-  if (has("legs")) out.legs = t.legs.map((l) => strip(l, "version", "confirmation") as S["SharedLeg"]);
+  if (has("legs")) {
+    // like the server: an end matches a trip stop by cityId, else by name
+    const match = (p?: S["Place"]) => (p ? t.stops.find((s) => (p.cityId && s.cityId === p.cityId) || s.name.toLowerCase() === p.name.trim().toLowerCase())?.id : undefined);
+    out.legs = t.legs.map((l) => ({ ...(strip(l, "version", "confirmation") as S["SharedLeg"]), fromStopId: l.fromStopId ?? match(l.from), toStopId: l.toStopId ?? match(l.to) }));
+  }
   if (has("days"))
     out.days = t.days.map((d) => ({ ...(strip(d, "version", "entries") as S["SharedDay"]), entries: (d.entries ?? []).map((e) => strip(e, "version") as S["SharedDayEntry"]) }));
   return out;
@@ -365,18 +347,22 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
-  http.get("*/trips/:tripId/destinations", ({ params }) => {
-    const t = trip(params.tripId);
-    return t ? HttpResponse.json(destinations(t)) : notFound();
-  }),
-  http.post("*/trips/:tripId/destinations/:country/refresh", ({ params }) => {
-    db.polls.set(String(params.country), 0);
-    return HttpResponse.json({ status: "pending" }, { status: 202 });
-  }),
-
   http.get("*/shared/:token", ({ params }) => {
     const f = byToken(String(params.token));
     return f ? HttpResponse.json(shared(f.t, f.link.sections)) : notFound();
+  }),
+  http.get("*/shared/:token/briefing", ({ params }) => {
+    const f = byToken(String(params.token));
+    const keys = (f?.link.sections ?? []).filter((x) => x.startsWith("briefing_")).map((x) => x.slice(9));
+    if (!f || !keys.length) return notFound();
+    const data: Record<string, unknown> = { plugs: { plugTypes: ["G"], voltage: 230, frequencyHz: 50 }, holidays: { items: [] } };
+    return HttpResponse.json(
+      f.t.stops.map((st) => ({
+        stopId: st.id,
+        needsCity: false,
+        sections: Object.fromEntries(keys.map((k) => [k, data[k] ? { status: "complete", origin: "static", data: data[k], sources: [] } : { status: "pending", origin: "research", sources: [] }])),
+      })),
+    );
   }),
   http.get("*/shared/:token/today", ({ params, request }) => {
     const f = byToken(String(params.token));
@@ -390,9 +376,5 @@ export const handlers = [
     if (has("lodging") && v.lodging) out.lodging = s.lodgings?.find((x) => x.id === v.lodging!.id);
     if (has("legs")) out.legs = s.legs?.filter((l) => v.legs?.some((x) => x.id === l.id));
     return HttpResponse.json(out);
-  }),
-  http.get("*/shared/:token/destinations", ({ params }) => {
-    const f = byToken(String(params.token));
-    return f && f.link.sections.includes("destinations") ? HttpResponse.json(destinations(f.t)) : notFound();
   }),
 ];

@@ -713,25 +713,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/shared/{token}/destinations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: components["parameters"]["ShareToken"];
-            };
-            cookie?: never;
-        };
-        /** Per-country info (FX, payments, advisory link) for the trip's foreign countries, using the owner's home country and currency; 404 unless the link includes destinations. Kept for the share view until it moves to /shared/{token}/briefing. */
-        get: operations["getSharedDestinations"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/trips/{tripId}/stops/{stopId}/briefing": {
         parameters: {
             query?: never;
@@ -788,8 +769,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read-only briefing of every stop (needs the `destinations` section)
-         * @description One CityBriefing per stop, in stop order, for the trip owner's home city and country (as `/shared/{token}/destinations`). Shows stored research only: a public read never starts research, so a section that was never researched stays `pending` until a member opens the briefing.
+         * Read-only briefing of every stop, only the sections the link includes (needs a `briefing_*` section)
+         * @description One SharedBriefing per stop, in stop order. `sections` holds one entry for each `briefing_*` section of the link, keyed by the briefing section name (`transit`, `airport`, ...). It shows stored research only: a public read never starts research, so a section that was never researched stays `pending` until a member opens the briefing. There is no header: it holds the owner's home city and currency, which a link never shows.
          */
         get: operations["getSharedBriefing"];
         put?: never;
@@ -877,10 +858,10 @@ export interface components {
         /** @enum {string} */
         Role: "owner" | "editor" | "viewer";
         /**
-         * @description Units of visibility for share links. See DESIGN section 6.
+         * @description Units of visibility for share links. See DESIGN section 6. The `briefing_*` values show that section of each city's destination briefing. Old links may hold the removed value `destinations`; the server ignores it.
          * @enum {string}
          */
-        Section: "summary" | "lists" | "lodging" | "legs" | "days" | "skipped" | "destinations";
+        Section: "summary" | "lists" | "lodging" | "legs" | "days" | "skipped" | "briefing_transit" | "briefing_airport" | "briefing_crime" | "briefing_plugs" | "briefing_weather" | "briefing_customs" | "briefing_laws" | "briefing_holidays" | "briefing_dish";
         /**
          * @default other
          * @enum {string}
@@ -1074,12 +1055,30 @@ export interface components {
             id: string;
             version: number;
         };
-        /** @description departTz defaults to the from-stop's zone, arriveTz to the to-stop's zone. Stop ids must belong to this trip. */
+        /** @description One end of a travel leg. `cityId` is set when the user picked a city from `GET /meta/cities`; otherwise `name` is free text (home, an airport, somewhere outside the trip). */
+        Place: {
+            name: string;
+            /** @description Id from `GET /meta/cities`; 400 when unknown */
+            cityId?: string;
+        };
+        /** @description departTz defaults to the from-stop's zone, arriveTz to the to-stop's zone. Stop ids must belong to this trip. A leg stores `from` and `to`; rows saved before that hold only the old name and stop id fields and get `from` and `to` on read (nothing is lost). A write that sets `from` or `to` replaces the old fields of that end; a write that sets only old fields replaces `from` or `to` from them. */
         LegFields: {
             mode?: components["schemas"]["LegMode"];
+            from?: components["schemas"]["Place"];
+            to?: components["schemas"]["Place"];
+            /**
+             * @deprecated
+             * @description Old field, kept in step with `from.name`. Send `from` instead.
+             */
             fromName?: string;
+            /**
+             * @deprecated
+             * @description Old field, kept in step with `to.name`. Send `to` instead.
+             */
             toName?: string;
+            /** @description The trip stop that `from` matches (same `cityId`, else same name ignoring case and accents). Set by the server; old clients may still send it. */
             fromStopId?: string;
+            /** @description The trip stop that `to` matches. Set by the server; old clients may still send it. */
             toStopId?: string;
             /**
              * @description Local date-time, no offset
@@ -1094,12 +1093,24 @@ export interface components {
             confirmation?: string;
             notes?: string;
         };
-        /** @description departTz defaults to the from-stop's zone, arriveTz to the to-stop's zone. Stop ids must belong to this trip. */
+        /** @description departTz defaults to the from-stop's zone, arriveTz to the to-stop's zone. Stop ids must belong to this trip. A leg stores `from` and `to`; rows saved before that hold only the old name and stop id fields and get `from` and `to` on read (nothing is lost). A write that sets `from` or `to` replaces the old fields of that end; a write that sets only old fields replaces `from` or `to` from them. */
         LegInput: {
             mode?: components["schemas"]["LegMode"];
+            from?: components["schemas"]["Place"];
+            to?: components["schemas"]["Place"];
+            /**
+             * @deprecated
+             * @description Old field, kept in step with `from.name`. Send `from` instead.
+             */
             fromName?: string;
+            /**
+             * @deprecated
+             * @description Old field, kept in step with `to.name`. Send `to` instead.
+             */
             toName?: string;
+            /** @description The trip stop that `from` matches (same `cityId`, else same name ignoring case and accents). Set by the server; old clients may still send it. */
             fromStopId?: string;
+            /** @description The trip stop that `to` matches. Set by the server; old clients may still send it. */
             toStopId?: string;
             /**
              * @description Local date-time, no offset
@@ -1214,10 +1225,12 @@ export interface components {
             url?: string;
             notes?: string;
         };
-        /** @description Leg without `confirmation` and `version` */
+        /** @description Leg without `confirmation` and `version`. `fromStopId` / `toStopId` name the trip stop each end matches (by `cityId`, else by name); both are absent for an end outside the trip. */
         SharedLeg: {
             id: string;
             mode?: components["schemas"]["LegMode"];
+            from?: components["schemas"]["Place"];
+            to?: components["schemas"]["Place"];
             fromName?: string;
             toName?: string;
             fromStopId?: string;
@@ -1250,7 +1263,7 @@ export interface components {
             stopId?: string;
             entries?: components["schemas"]["SharedDayEntry"][];
         };
-        /** @description Optional fields exist only when their section is shared: stop=summary, lodging=lodging, legs=legs, destination=destinations. `day` is always present (the link needs `days`). */
+        /** @description Optional fields exist only when their section is shared: stop=summary, lodging=lodging, legs=legs. `day` is always present (the link needs `days`). */
         SharedTodayView: {
             /** Format: date */
             date: string;
@@ -1261,9 +1274,8 @@ export interface components {
             lodging?: components["schemas"]["SharedLodging"];
             day: components["schemas"]["SharedDay"];
             legs?: components["schemas"]["SharedLeg"][];
-            destination?: components["schemas"]["DestinationInfo"];
         };
-        /** @description Only keys for shared sections exist. No user ids, emails or versions. Section map in DESIGN section 6. Destinations are served by /shared/{token}/destinations. */
+        /** @description Only keys for shared sections exist. No user ids, emails or versions. Section map in DESIGN section 6. Briefings are served by /shared/{token}/briefing. */
         SharedTrip: {
             name: string;
             /** Format: date */
@@ -1661,11 +1673,22 @@ export interface components {
             header?: components["schemas"]["BriefingHeader"];
             sections?: components["schemas"]["BriefingSections"];
         };
-        DestinationList: {
-            /** @description True when the user (or the share-link owner) has no homeCountry */
-            needsHomeCountry: boolean;
-            homeCurrency?: components["schemas"]["Currency"];
-            items: components["schemas"]["DestinationInfo"][];
+        SharedBriefing: {
+            stopId: string;
+            /** @description True when the stop has no cityId; `sections` is then empty. */
+            needsCity: boolean;
+            /** @description Keys are briefing section names; only sections the link includes. */
+            sections: {
+                transit?: components["schemas"]["TransitSection"];
+                airport?: components["schemas"]["AirportSection"];
+                crime?: components["schemas"]["CrimeSection"];
+                plugs?: components["schemas"]["PlugsSection"];
+                weather?: components["schemas"]["WeatherSection"];
+                customs?: components["schemas"]["CustomsSection"];
+                laws?: components["schemas"]["LawsSection"];
+                holidays?: components["schemas"]["HolidaysSection"];
+                dish?: components["schemas"]["DishSection"];
+            };
         };
         DestinationInfo: {
             country: components["schemas"]["Country"];
@@ -3316,36 +3339,6 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
         };
     };
-    getSharedDestinations: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: components["parameters"]["ShareToken"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DestinationList"];
-                };
-            };
-            /** @description Unknown, revoked or expired token, or section hidden */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            429: components["responses"]["TooManyRequests"];
-        };
-    };
     getStopBriefing: {
         parameters: {
             query?: never;
@@ -3414,10 +3407,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CityBriefing"][];
+                    "application/json": components["schemas"]["SharedBriefing"][];
                 };
             };
-            /** @description Unknown, revoked or expired token, or section hidden */
+            /** @description Unknown, revoked or expired token, or no briefing section in the link */
             404: {
                 headers: {
                     [name: string]: unknown;

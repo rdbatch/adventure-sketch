@@ -20,8 +20,7 @@ const API_ROUTES = [
   "/trips/:tripId/days/:date/entries", "/trips/:tripId/days/:date/entries/:entryId", "/trips/:tripId/members",
   "/trips/:tripId/members/:memberId", "/trips/:tripId/invites", "/trips/:tripId/invites/:inviteId",
   "/invites/:token/accept", "/trips/:tripId/share-links", "/trips/:tripId/share-links/:linkId", "/shared/:token",
-  "/shared/:token/today", "/shared/:token/destinations", "/trips/:tripId/destinations",
-  "/trips/:tripId/destinations/:country/refresh",
+  "/shared/:token/today", "/shared/:token/briefing",
 ];
 
 const segs = (p: string) => p.split("/").filter(Boolean);

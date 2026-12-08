@@ -97,9 +97,9 @@ describe("today", () => {
 });
 
 describe("shared view", () => {
-  const share = (sections: ("summary" | "lodging" | "days" | "lists" | "destinations")[]) => {
+  const share = (sections: ("summary" | "lodging" | "days" | "lists")[]) => {
     const t = seedTrip();
-    t.lodgings.push({ id: "l1", version: 1, name: "Secret Hotel", confirmation: "ABC123", checkInDate: addDays(localToday(), -1), checkOutDate: addDays(localToday(), 3) });
+    t.lodgings.push({ id: "l1", version: 1, name: "Secret Hotel", stopId: "stop_a", confirmation: "ABC123", checkInDate: addDays(localToday(), -1), checkOutDate: addDays(localToday(), 3) });
     t.days.push({ date: localToday(), version: 1, entries: [{ id: "e1", version: 1, title: "Private dinner" }] });
     t.links.push({ id: "link_1", token: "tok", hint: "tok", sections, createdAt: "2026-01-01T00:00:00Z" });
     return t;
@@ -110,11 +110,11 @@ describe("shared view", () => {
     localStorage.clear();
     open("/s/tok");
     expect(await screen.findByRole("heading", { name: "Australia" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Cities" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sydney" })).toBeInTheDocument();
     expect(screen.queryByText("Secret Hotel")).not.toBeInTheDocument();
     expect(screen.queryByText("Private dinner")).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Lodging" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Day by day" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Lodging/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Day by day/ })).not.toBeInTheDocument();
     expect(document.head.querySelector('meta[name="referrer"][content="no-referrer"]')).not.toBeNull();
   });
 
@@ -124,7 +124,7 @@ describe("shared view", () => {
       http.get("*/shared/:token", () => HttpResponse.json({ name: "Australia", sections: ["summary"], stops: t.stops, lodgings: t.lodgings, days: t.days })),
     );
     open("/s/tok");
-    expect(await screen.findByRole("heading", { name: "Cities" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sydney" })).toBeInTheDocument();
     expect(screen.queryByText("Secret Hotel")).not.toBeInTheDocument();
     expect(screen.queryByText("ABC123")).not.toBeInTheDocument();
   });
@@ -132,6 +132,7 @@ describe("shared view", () => {
   it("shows shared sections, highlights today and never prints confirmation numbers", async () => {
     share(["summary", "lodging", "days"]);
     open("/s/tok");
+    expect(await screen.findByRole("button", { name: "Lodging" })).toHaveAttribute("aria-expanded", "true");
     expect(await screen.findAllByText("Secret Hotel")).not.toHaveLength(0);
     expect(screen.queryByText(/ABC123/)).not.toBeInTheDocument();
     expect(await screen.findByTestId("today-day")).toHaveTextContent("Private dinner");

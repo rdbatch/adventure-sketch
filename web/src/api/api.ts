@@ -79,5 +79,5 @@ export const api = {
 
   shared: (token: string) => call(client.GET("/shared/{token}", { params: { path: { token } } })),
   sharedToday: (token: string) => call(client.GET("/shared/{token}/today", { params: { path: { token } } })),
-  sharedDestinations: (token: string) => call(client.GET("/shared/{token}/destinations", { params: { path: { token } } })),
+  sharedBriefing: (token: string) => call(client.GET("/shared/{token}/briefing", { params: { path: { token } } })),
 };

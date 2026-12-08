@@ -29,7 +29,7 @@ pub enum Role {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Section {
     Summary,
     Lists,
@@ -37,7 +37,44 @@ pub enum Section {
     Legs,
     Days,
     Skipped,
-    Destinations,
+    BriefingTransit,
+    BriefingAirport,
+    BriefingCrime,
+    BriefingPlugs,
+    BriefingWeather,
+    BriefingCustoms,
+    BriefingLaws,
+    BriefingHolidays,
+    BriefingDish,
+}
+
+impl Section {
+    /// The briefing section key a briefing share section shows, or None for the other sections.
+    pub fn briefing_key(self) -> Option<&'static str> {
+        Some(match self {
+            Section::BriefingTransit => "transit",
+            Section::BriefingAirport => "airport",
+            Section::BriefingCrime => "crime",
+            Section::BriefingPlugs => "plugs",
+            Section::BriefingWeather => "weather",
+            Section::BriefingCustoms => "customs",
+            Section::BriefingLaws => "laws",
+            Section::BriefingHolidays => "holidays",
+            Section::BriefingDish => "dish",
+            _ => return None,
+        })
+    }
+
+    /// Reads a stored `sections` list. Values this build does not know (such as the removed `destinations`) are dropped.
+    pub fn read_list(v: &Value) -> Vec<Section> {
+        v.as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| serde_json::from_value(x.clone()).ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -166,12 +203,21 @@ opt! {
         #[serde(default, skip_serializing_if = "Option::is_none")] pub url: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub notes: Option<String>,
     }
+    pub struct Place {
+        pub name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub city_id: Option<String>,
+    }
     pub struct Leg {
         pub id: String,
         pub version: u64,
         #[serde(default)] pub mode: LegMode,
+        /// Where the leg starts: a picked city (`cityId`) or free text. Old rows get it from `fromName` and `fromStopId` on read.
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub from: Option<Place>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub to: Option<Place>,
+        /// Legacy, kept in step with `from` and `to` for old clients.
         #[serde(default, skip_serializing_if = "Option::is_none")] pub from_name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub to_name: Option<String>,
+        /// The trip stop that `from` / `to` match (by `cityId` or name). Read only for new clients.
         #[serde(default, skip_serializing_if = "Option::is_none")] pub from_stop_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub to_stop_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub depart_at: Option<String>,
@@ -315,11 +361,6 @@ opt! {
         #[serde(default, skip_serializing_if = "Option::is_none")] pub payments: Option<PaymentInfo>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub advisory_url: Option<String>,
     }
-    pub struct DestinationList {
-        pub needs_home_country: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")] pub home_currency: Option<String>,
-        pub items: Vec<DestinationInfo>,
-    }
     // ---- briefing
     pub struct BriefingSection {
         /// pending | complete | failed
@@ -437,6 +478,8 @@ opt! {
     pub struct SharedLeg {
         pub id: String,
         pub mode: LegMode,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub from: Option<Place>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub to: Option<Place>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub from_name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub to_name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub from_stop_id: Option<String>,
@@ -474,7 +517,12 @@ opt! {
         #[serde(default, skip_serializing_if = "Option::is_none")] pub lodging: Option<SharedLodging>,
         pub day: SharedDay,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub legs: Option<Vec<SharedLeg>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")] pub destination: Option<DestinationInfo>,
+    }
+    /// One stop's briefing for a share link: only the sections the link includes, no header (it holds owner-specific data).
+    pub struct SharedBriefing {
+        pub stop_id: String,
+        pub needs_city: bool,
+        pub sections: std::collections::BTreeMap<String, BriefingSection>,
     }
     pub struct SharedTrip {
         pub name: String,
@@ -570,6 +618,8 @@ pub const LODGING_FIELDS: &[&str] = &[
 ];
 pub const LEG_FIELDS: &[&str] = &[
     "mode",
+    "from",
+    "to",
     "fromName",
     "toName",
     "fromStopId",

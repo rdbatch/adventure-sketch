@@ -48,7 +48,7 @@ EventBridge daily ──> Lambda "fx-refresh" ──> open.er-api.com ──> Dy
 | Stop (city) | id, version, name, country?, timezone?, cityId?, arrival/departure dates?, rank |
 | Item | id, version, stopId, title, category, status, notes, url, skipReason, parentId?, rank |
 | Lodging | id, version, stopId?, name, check-in/out date and time, confirmation |
-| Leg | id, version, mode, from/to, departAt, departTz, arriveAt, arriveTz, carrier, number |
+| Leg | id, version, mode, from and to (each `{name, cityId?}`), departAt, departTz, arriveAt, arriveTz, carrier, number |
 | Day | date, version, title, note |
 | DayEntry | id, version, date, rank, time, title, links to item or leg |
 | ShareLink | id, token hash, hint (last 4 of the token), tripId, sections[], expiresAt?, label |
@@ -61,7 +61,8 @@ Notes on the example doc (Australia.docx):
 - "Skipped for timing" is an Item with `status=skipped` and a `skipReason`. The skipped section is a view, not a separate list.
 - Nested bullets (Fitzroy > lane ways) use `Item.parentId`. The parent must be an item of the same stop and trip.
 - "W Brisbane // 3 nights // 3pm in, 12pm out" is a Lodging. Nights are derived from dates.
-- "DL318 BOS → LAX" is a Leg.
+- "DL318 BOS → LAX" is a Leg. Each end is a `Place`: `{name, cityId?}`. The web form has one typeahead per end: pick a city (`cityId` stored) or type any place (home, an airport, somewhere outside the trip).
+- Leg migration: rows written before `from`/`to` hold `fromName`, `toName`, `fromStopId` and `toStopId`. They are mapped on read (nothing is rewritten until the next edit). A write with `from`/`to` replaces the old fields of that end; a write with only old fields (an old client) replaces `from`/`to` from them. The server keeps `fromName`/`toName` in step with `from.name`/`to.name` and sets `fromStopId`/`toStopId` to the trip stop an end matches: same `cityId` as the stop (its own, or the unique match used by the briefing), else the same name ignoring case and accents. An end outside the trip has no stop id.
 - A Day's city is derived from the stop date ranges. It is not stored.
 - Multi-country trips work because country and timezone live on each Stop.
 
@@ -175,11 +176,13 @@ Section-to-data map:
 | `lodging` | lodgings without `confirmation`. |
 | `legs` | legs without `confirmation`. |
 | `days` | days and entries. `DayEntry.itemId` is kept only when `lists` or `skipped` is shared, `legId` only when `legs` is shared. |
-| `destinations` | `/shared/{token}/destinations`, using the owner's home currency, and `/shared/{token}/briefing` (read-only briefing of every stop for the owner's home city; stored research only, a public read never starts research). |
+| `briefing_transit`, `briefing_airport`, `briefing_crime`, `briefing_plugs`, `briefing_weather`, `briefing_customs`, `briefing_laws`, `briefing_holidays`, `briefing_dish` | `/shared/{token}/briefing`: for every stop, only the briefing sections the link lists (stored results from the research pool; a public read never starts research). No header: it holds the owner's home city and currency. Money is not shareable. |
 
-Stops are exposed in full by `summary`. Without `summary`, `lists`, `skipped` and `days` expose only the stops that something visible points at (a visible item, a day's stop), reduced to name, country and dates, so a link for one list does not reveal the whole route. Sections that carry ids of other objects (`lodging` with `stopId`, `legs` with `fromStopId` and `toStopId`, `days` with `itemId` and `legId`) expose those ids even when the object they name is hidden; the ids are opaque ULIDs and carry no data. Free-text `notes` fields are shared as written. The web app warns the owner of this when creating a link.
+Stops are exposed in full by `summary`. Without `summary`, `lists`, `skipped`, `days`, `lodging` and `legs` expose only the stops that something visible points at (a visible item, a day's stop, a lodging's stop, the stop a leg starts or ends at), reduced to name, country and dates, and any briefing section exposes all stops that way (the page names each city), so a link for one list does not reveal the whole route. Sections that carry ids of other objects (`lodging` with `stopId`, `legs` with `fromStopId` and `toStopId`, `days` with `itemId` and `legId`) expose those ids even when the object they name is hidden; the ids are opaque ULIDs and carry no data. Free-text `notes` fields are shared as written. The web app warns the owner of this when creating a link.
 
-- `GET /shared/{token}/today` needs `days`. Every other field of `SharedTodayView` appears only when its section is shared (`stop`=summary, `lodging`=lodging, `legs`=legs, `destination`=destinations).
+- Share page (`/s/<token>`): the trip name, then every city in date order with its name and dates, and below it one collapsible pane per ticked section that has content (lodging, lists, skipped, day by day, and the briefing sections). Panes are collapsed except the first pane of the first city; each title is a button (Enter and Space toggle it) and all content is plain text. With `legs`, travel legs sit between the cities in time order: a leg goes after the city it leaves (`fromStopId`), else before the city it arrives at (`toStopId`), else by its departure date; a leg that starts outside the trip and arrives at the first city comes before it, and a leg that leaves the last city for somewhere outside comes after it. Legs between the same two cities are ordered by `departAt`. Days that belong to no city show in an "Other days" list.
+- `GET /shared/{token}/today` needs `days`. Every other field of `SharedTodayView` appears only when its section is shared (`stop`=summary, `lodging`=lodging, `legs`=legs).
+- The removed section value `destinations` (the old money view) is ignored when an old link is read: the link keeps working with its other sections, and a new link cannot use it (400).
 - Links can expire and can be revoked. A revoked token returns 404.
 - The "today" view algorithm: take now in UTC (or `date`). Candidate stops have `arrival <= d+1day` and `departure >= d-1day`. Convert now to a candidate's timezone and pick the stop whose `[arrival, departure)` holds that local date; on a tie pick the later stop. A `tz` query parameter (from the client) overrides the stop zone. With no match, use the UTC date and no stop. Legs carry `departTz` and `arriveTz`, defaulting to the from/to stop's zone.
 
@@ -202,7 +205,7 @@ Payment research:
 - Content is about the destination only, shared across users and trips.
 - Advisory link: built from a static table in the domain crate (country slug). Only shown when the home country is US. Other home countries are an open item.
 - Foreign means `stop.country != user.homeCountry`. Without a homeCountry, `GET destinations` returns `needsHomeCountry: true` and no items, so web can prompt.
-- Share viewers are anonymous: shared destinations use the trip owner's home country and currency. Members see their own.
+- Share viewers are anonymous: the shared briefing has no header and no home-relative data (no FX, no time difference), so it holds nothing about the owner.
 
 Country data: the backend owns a static table (code, name, currencies, IANA timezones) in the domain crate. `GET /meta/countries` serves it (public, cacheable). It is the one source for country validation, `DestinationInfo.countryName` and `currency`, and the web pickers. Web picks a stop's `timezone` from `timezones` of the chosen country (fallback `Intl.supportedValuesOf('timeZone')`). A multi-currency country uses its first currency.
 
@@ -218,7 +221,7 @@ Country data: the backend owns a static table (code, name, currencies, IANA time
 
 ## 8a. Destination briefing and the research pool
 
-`GET /trips/{tid}/stops/{sid}/briefing` (any member) returns header facts and ten sections for one stop. The old member endpoints `GET /trips/{tid}/destinations` and the user refresh were removed once the web app moved to the briefing. `GET /shared/{token}/destinations` and `PaymentInfo` stay until the share view uses `/shared/{token}/briefing`; `PAY#` rows stay a money fallback until then.
+`GET /trips/{tid}/stops/{sid}/briefing` (any member) returns header facts and ten sections for one stop. The old member endpoints `GET /trips/{tid}/destinations` and the user refresh were removed once the web app moved to the briefing. `GET /shared/{token}/destinations` was removed with the money view of share links. `PaymentInfo` and `PAY#` rows stay as the briefing's money fallback (and the country research queued when a trip is created).
 
 City identity: a city is `<ISO2>-<GeoNames id>` (`cityId`, for example `JP-1850147`), from the embedded GeoNames table (`cities.tsv`, regenerated by `api/crates/domain/scripts/gen_cities.py`). `Stop.cityId` is optional and validated (country must match; an unset country and timezone are filled from the city). A stop without one gets `needsCity: true` and no sections. Older stops get a `cityId` on read when `(name, country)` matches exactly one city; it is derived per read, never written back, so a read never conflicts with an editor.
 

@@ -187,7 +187,25 @@ fn local_dt(field: &str, v: &Option<String>) -> ApiResult<()> {
     }
 }
 
+fn place(field: &str, p: &Option<Place>) -> ApiResult<()> {
+    let Some(p) = p else { return Ok(()) };
+    if p.name.trim().is_empty() || p.name.chars().count() > 100 {
+        return Err(ApiError::bad(format!(
+            "{field}.name must be 1 to 100 characters"
+        )));
+    }
+    if p.city_id
+        .as_deref()
+        .is_some_and(|c| crate::cities::by_id(c).is_none())
+    {
+        return Err(ApiError::bad(format!("{field}.cityId is not a known city")));
+    }
+    Ok(())
+}
+
 pub fn leg(l: &Leg) -> ApiResult<()> {
+    place("from", &l.from)?;
+    place("to", &l.to)?;
     len("fromName", &l.from_name, 100)?;
     len("toName", &l.to_name, 100)?;
     local_dt("departAt", &l.depart_at)?;

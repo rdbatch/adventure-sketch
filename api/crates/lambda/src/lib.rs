@@ -118,7 +118,6 @@ pub fn router(app: Arc<App>) -> Router {
     let shared = Router::new()
         .route("/shared/:token", get(shared_trip))
         .route("/shared/:token/today", get(shared_today))
-        .route("/shared/:token/destinations", get(shared_destinations))
         .route("/shared/:token/briefing", get(shared_briefing))
         .layer(middleware::from_fn(no_store));
 
@@ -588,9 +587,6 @@ async fn shared_today(
         a.shared_today(&token, q.date.as_deref(), q.tz.as_deref())
             .await?
     )))
-}
-async fn shared_destinations(State(a): State<S>, Path(token): Path<String>) -> R<Json<Value>> {
-    Ok(Json(json!(a.shared_destinations(&token).await?)))
 }
 
 // ---- briefing

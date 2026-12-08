@@ -54,6 +54,8 @@ fn shared_leg(l: &Leg) -> SharedLeg {
     SharedLeg {
         id: l.id.clone(),
         mode: l.mode,
+        from: l.from.clone(),
+        to: l.to.clone(),
         from_name: l.from_name.clone(),
         to_name: l.to_name.clone(),
         from_stop_id: l.from_stop_id.clone(),
@@ -162,6 +164,17 @@ fn exposed_stops(
         used.extend(b.days.iter().filter_map(|d| d.stop_id.as_deref()));
         used.extend(extra);
     }
+    // The share page groups lodging, legs and briefing sections under the city, so those name their stops too.
+    if sections.contains(&Section::Lodging) {
+        used.extend(b.lodgings.iter().filter_map(|l| l.stop_id.as_deref()));
+    }
+    if sections.contains(&Section::Legs) {
+        used.extend(b.legs.iter().filter_map(|l| l.from_stop_id.as_deref()));
+        used.extend(b.legs.iter().filter_map(|l| l.to_stop_id.as_deref()));
+    }
+    if sections.iter().any(|s| s.briefing_key().is_some()) {
+        used.extend(b.stops.iter().map(|s| s.id.as_str()));
+    }
     b.stops
         .iter()
         .filter(|s| used.contains(&s.id.as_str()))
@@ -193,12 +206,7 @@ pub fn build_shared_trip(b: &Bundle, sections: &[Section]) -> SharedTrip {
 }
 
 /// The `GET /shared/{token}/today` body. Caller has checked that `days` is shared.
-pub fn build_shared_today(
-    b: &Bundle,
-    sections: &[Section],
-    c: &TodayCalc,
-    destination: Option<DestinationInfo>,
-) -> SharedTodayView {
+pub fn build_shared_today(b: &Bundle, sections: &[Section], c: &TodayCalc) -> SharedTodayView {
     let has = |s: Section| sections.contains(&s);
     let ds = c.date.format("%Y-%m-%d").to_string();
     let items = visible_items(b, sections);
@@ -224,7 +232,6 @@ pub fn build_shared_today(
         legs: has(Section::Legs)
             .then(|| legs_on(&b.legs, &ds).into_iter().map(shared_leg).collect()),
         day: shared_day(&day, sections, &items, &stops),
-        destination: destination.filter(|_| has(Section::Destinations)),
         date: ds,
     }
 }
@@ -232,13 +239,11 @@ pub fn build_shared_today(
 fn parse_sections(v: &Value) -> ApiResult<Vec<Section>> {
     let secs: Vec<Section> =
         serde_json::from_value(v.clone()).map_err(|_| ApiError::bad("invalid sections"))?;
-    let mut uniq = secs.clone();
-    uniq.dedup();
     if secs.is_empty()
-        || secs.len() > 7
+        || secs.len() > 15
         || secs.iter().enumerate().any(|(i, s)| secs[..i].contains(s))
     {
-        return Err(ApiError::bad("sections must be 1 to 7 distinct values"));
+        return Err(ApiError::bad("sections must be 1 to 15 distinct values"));
     }
     Ok(secs)
 }
@@ -266,7 +271,7 @@ impl App {
             label: s(r, "label").map(String::from),
             sections: r
                 .get("sections")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .map(Section::read_list)
                 .unwrap_or_default(),
             expires_at: s(r, "expiresAt").map(String::from),
             created_at: s(r, "createdAt").unwrap_or("").into(),
@@ -433,7 +438,7 @@ impl App {
         }
         let sections: Vec<Section> = r
             .get("sections")
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .map(Section::read_list)
             .unwrap_or_default();
         Ok((pk(&r).trim_start_matches("TRIP#").to_string(), sections))
     }
@@ -456,29 +461,6 @@ impl App {
         }
         let b = self.load_bundle(&tid).await?;
         let c = self.calc_today(&b, date, tz)?;
-        let destination = match (
-            sections.contains(&Section::Destinations),
-            c.stop.as_ref().and_then(|s| s.country.clone()),
-        ) {
-            (true, Some(country)) => {
-                let (home, cur) = self.home_of(&b.meta.owner_id).await?;
-                self.destination_if_foreign(&country, home.as_deref(), cur.as_deref())
-                    .await
-            }
-            _ => None,
-        };
-        Ok(build_shared_today(&b, &sections, &c, destination))
-    }
-
-    pub async fn shared_destinations(&self, token: &str) -> ApiResult<DestinationList> {
-        let (tid, sections) = self.resolve_share(token).await?;
-        if !sections.contains(&Section::Destinations) {
-            return Err(ApiError::NotFound);
-        }
-        let b = self.load_bundle(&tid).await?;
-        let (home, cur) = self.home_of(&b.meta.owner_id).await?;
-        Ok(self
-            .destinations_for(&b.stops, home.as_deref(), cur.as_deref())
-            .await)
+        Ok(build_shared_today(&b, &sections, &c))
     }
 }

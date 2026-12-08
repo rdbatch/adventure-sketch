@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { errorMessage } from "./api/client";
 import { CityInput } from "./CityInput";
 import { DateRange } from "./DateRange";
@@ -70,7 +70,7 @@ export type Option = { value: string; label: string };
 export type FieldSpec = {
   key: string;
   label: string;
-  type?: "text" | "city" | "dateRange" | "date" | "time" | "datetime-local" | "textarea" | "select" | "number" | "url";
+  type?: "text" | "city" | "place" | "dateRange" | "date" | "time" | "datetime-local" | "textarea" | "select" | "number" | "url";
   options?: Option[] | ((values: Record<string, string>) => Option[]);
   required?: boolean;
   hint?: string;
@@ -98,7 +98,15 @@ export function EntityForm({
   onSubmit: (values: Record<string, string>) => Promise<unknown> | unknown;
   onCancel?: () => void;
 }) {
-  const fromInitial = () => Object.fromEntries(fields.flatMap((f) => [f.key, f.key2].filter((k): k is string => !!k).map((k) => [k, String((initial as Record<string, unknown>)[k] ?? "")])));
+  const init = initial as Record<string, unknown>;
+  const fromInitial = () =>
+    Object.fromEntries(
+      fields.flatMap((f) =>
+        f.type === "place"
+          ? [[f.key, String((init[f.key] as { name?: string } | undefined)?.name ?? "")], [`${f.key}CityId`, String((init[f.key] as { cityId?: string } | undefined)?.cityId ?? "")]]
+          : [f.key, f.key2].filter((k): k is string => !!k).map((k) => [k, String(init[k] ?? "")]),
+      ),
+    );
   const [values, setValues] = useState<Record<string, string>>(fromInitial);
   // After "Reload latest" the entity has a new version: show the fresh values instead of the stale draft.
   const version = (initial as { version?: number }).version;
@@ -138,6 +146,14 @@ export function EntityForm({
                 required={f.required}
                 onText={(v) => setValues((p) => ({ ...p, [f.key]: v, cityId: "" }))}
                 onPick={(c) => setValues((p) => ({ ...p, [f.key]: c.name, country: c.country, timezone: c.timezone, cityId: c.cityId ?? "" }))}
+              />
+            ) : f.type === "place" ? (
+              <CityInput
+                id={id}
+                value={values[f.key]}
+                required={f.required}
+                onText={(v) => setValues((p) => ({ ...p, [f.key]: v, [`${f.key}CityId`]: "" }))}
+                onPick={(c) => setValues((p) => ({ ...p, [f.key]: c.name, [`${f.key}CityId`]: c.cityId ?? "" }))}
               />
             ) : f.type === "dateRange" && f.key2 ? (
               <DateRange
@@ -220,5 +236,29 @@ export function CopyButton({ text, label = "Copy link" }: { text: string; label?
     >
       {done ? "Copied" : label}
     </button>
+  );
+}
+
+/** The `{name, cityId?}` body value of a "place" field (see `EntityForm`), or `null` to clear it on update. */
+export function placeBody(values: Record<string, string>, key: string) {
+  const name = values[key]?.trim();
+  if (!name) return null;
+  return values[`${key}CityId`] ? { name, cityId: values[`${key}CityId`] } : { name };
+}
+
+/** A collapsible pane: the title is a button, so Enter and Space toggle it. Collapsed unless `defaultOpen`. */
+export function Pane({ title, defaultOpen = false, children, id }: { title: string; defaultOpen?: boolean; children: ReactNode; id?: string }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const body = useId();
+  return (
+    <section className="bsec" data-pane={id}>
+      <h4>
+        <button type="button" className="bsec-toggle" aria-expanded={open} aria-controls={body} onClick={() => setOpen((o) => !o)}>
+          <span className="bsec-title">{title}</span>
+          <span className="fold-chevron" aria-hidden="true">{open ? "▾" : "▸"}</span>
+        </button>
+      </h4>
+      <div id={body} className="bsec-body" hidden={!open}>{children}</div>
+    </section>
   );
 }

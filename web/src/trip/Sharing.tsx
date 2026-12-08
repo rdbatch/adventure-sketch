@@ -8,6 +8,8 @@ import { Banner, CopyButton, Empty, EntityForm, Loading, useLoad } from "../ui";
 import { useTrip } from "./context";
 
 const SECTIONS = Object.keys(SECTION_LABEL) as S["Section"][];
+const TRIP_SECTIONS = SECTIONS.filter((s) => !s.startsWith("briefing_"));
+const BRIEFING_SECTIONS = SECTIONS.filter((s) => s.startsWith("briefing_"));
 const shareUrl = (c: S["ShareLinkCreated"]) => c.url ?? `${window.location.origin}/s/${c.token}`;
 const inviteUrl = (token: string) => `${window.location.origin}/invite/${token}`;
 
@@ -179,15 +181,21 @@ function ShareLinks() {
           }
         }}
       >
-        <fieldset>
-          <legend>Sections to share</legend>
-          {SECTIONS.map((s) => (
-            <label key={s} className="check">
-              <input type="checkbox" checked={sections.includes(s)} onChange={(e) => setSections((p) => (e.target.checked ? [...p, s] : p.filter((x) => x !== s)))} />{" "}
-              {SECTION_LABEL[s]}
-            </label>
-          ))}
-        </fieldset>
+        {[
+          ["Sections to share", TRIP_SECTIONS],
+          ["Destination briefing for each city", BRIEFING_SECTIONS],
+        ].map(([legend, list]) => (
+          <fieldset key={legend as string}>
+            <legend>{legend as string}</legend>
+            {(list as S["Section"][]).map((s) => (
+              <label key={s} className="check">
+                <input type="checkbox" checked={sections.includes(s)} onChange={(e) => setSections((p) => (e.target.checked ? [...p, s] : p.filter((x) => x !== s)))} />{" "}
+                {SECTION_LABEL[s]}
+              </label>
+            ))}
+            {list === BRIEFING_SECTIONS && <small className="muted">Viewers see the saved research only. Opening the link never starts research.</small>}
+          </fieldset>
+        ))}
         <div className="field">
           <label htmlFor="sl-label">Label (only you see it)</label>
           <input id="sl-label" value={label} maxLength={200} onChange={(e) => setLabel(e.target.value)} />

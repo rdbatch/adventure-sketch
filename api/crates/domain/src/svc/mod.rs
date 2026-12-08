@@ -4,6 +4,7 @@ mod briefing;
 mod destinations;
 mod itinerary;
 mod members;
+mod places;
 mod sharing;
 mod today;
 mod trips;

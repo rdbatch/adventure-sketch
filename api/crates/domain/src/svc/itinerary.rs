@@ -1,5 +1,6 @@
 //! Stops, items, lodgings, legs, days and day entries. Every write is editor+ and, for updates, version-checked.
 use super::app::*;
+use super::places::{prepare_leg_body, resolve_leg};
 use super::trips::req_version;
 use crate::error::{ApiError, ApiResult};
 use crate::models::*;
@@ -369,6 +370,10 @@ impl App {
             .iter()
             .map(from_row)
             .collect::<ApiResult<_>>()?;
+        let stops = self.load_stops(tid).await?;
+        for l in &mut v {
+            resolve_leg(l, &stops);
+        }
         v.sort_by(|a, b| (&a.depart_at, &a.id).cmp(&(&b.depart_at, &b.id)));
         Ok(v)
     }
@@ -387,9 +392,14 @@ impl App {
         body: &Map<String, Value>,
     ) -> ApiResult<Leg> {
         self.need(tid, uid, Role::Editor).await?;
-        let l: Leg = merge(&base(&new_id(), json!({})), body, LEG_FIELDS)?;
+        let mut l: Leg = merge(
+            &base(&new_id(), json!({})),
+            &prepare_leg_body(body),
+            LEG_FIELDS,
+        )?;
         validate::leg(&l)?;
         self.leg_refs(tid, &l).await?;
+        resolve_leg(&mut l, &self.load_stops(tid).await?);
         self.create_row(tid, &format!("LEG#{}", l.id), &l).await?;
         Ok(l)
     }
@@ -402,9 +412,12 @@ impl App {
         body: &Map<String, Value>,
     ) -> ApiResult<Leg> {
         let key = format!("LEG#{id}");
-        let (l, v): (Leg, u64) = self.prepare(tid, uid, &key, body, LEG_FIELDS).await?;
+        let (mut l, v): (Leg, u64) = self
+            .prepare(tid, uid, &key, &prepare_leg_body(body), LEG_FIELDS)
+            .await?;
         validate::leg(&l)?;
         self.leg_refs(tid, &l).await?;
+        resolve_leg(&mut l, &self.load_stops(tid).await?);
         self.commit(tid, &key, &l, v).await?;
         Ok(l)
     }

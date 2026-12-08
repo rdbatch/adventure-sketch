@@ -1400,26 +1400,6 @@ paths:
           description: Unknown, revoked or expired token, or section hidden
         '429':
           $ref: '#/components/responses/TooManyRequests'
-  /shared/{token}/destinations:
-    parameters:
-    - $ref: '#/components/parameters/ShareToken'
-    get:
-      tags:
-      - shared
-      operationId: getSharedDestinations
-      summary: Per-country info (FX, payments, advisory link) for the trip's foreign countries, using the owner's home country and currency; 404 unless the link includes destinations. Kept for the share view until it moves to /shared/{token}/briefing.
-      security: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DestinationList'
-        '404':
-          description: Unknown, revoked or expired token, or section hidden
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
   /trips/{tripId}/stops/{stopId}/briefing:
     parameters:
     - $ref: '#/components/parameters/TripId'
@@ -1484,10 +1464,11 @@ paths:
       tags:
       - shared
       operationId: getSharedBriefing
-      summary: Read-only briefing of every stop (needs the `destinations` section)
-      description: 'One CityBriefing per stop, in stop order, for the trip owner''s home city and country (as
-        `/shared/{token}/destinations`). Shows stored research only: a public read never starts research, so a
-        section that was never researched stays `pending` until a member opens the briefing.'
+      summary: Read-only briefing of every stop, only the sections the link includes (needs a `briefing_*` section)
+      description: 'One SharedBriefing per stop, in stop order. `sections` holds one entry for each `briefing_*` section
+        of the link, keyed by the briefing section name (`transit`, `airport`, ...). It shows stored research only: a public
+        read never starts research, so a section that was never researched stays `pending` until a member opens the
+        briefing. There is no header: it holds the owner''s home city and currency, which a link never shows.'
       security: []
       responses:
         '200':
@@ -1498,9 +1479,9 @@ paths:
                 type: array
                 maxItems: 50
                 items:
-                  $ref: '#/components/schemas/CityBriefing'
+                  $ref: '#/components/schemas/SharedBriefing'
         '404':
-          description: Unknown, revoked or expired token, or section hidden
+          description: Unknown, revoked or expired token, or no briefing section in the link
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /operator/research/{section}/{scopeKey}:
@@ -1789,8 +1770,17 @@ components:
       - legs
       - days
       - skipped
-      - destinations
-      description: Units of visibility for share links. See DESIGN section 6.
+      - briefing_transit
+      - briefing_airport
+      - briefing_crime
+      - briefing_plugs
+      - briefing_weather
+      - briefing_customs
+      - briefing_laws
+      - briefing_holidays
+      - briefing_dish
+      description: Units of visibility for share links. See DESIGN section 6. The `briefing_*` values show that section of
+        each city's destination briefing. Old links may hold the removed value `destinations`; the server ignores it.
     ItemCategory:
       type: string
       enum:
@@ -2259,23 +2249,50 @@ components:
           version:
             type: integer
             minimum: 1
+    Place:
+      type: object
+      required:
+      - name
+      description: One end of a travel leg. `cityId` is set when the user picked a city from `GET /meta/cities`; otherwise
+        `name` is free text (home, an airport, somewhere outside the trip).
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        cityId:
+          type: string
+          description: Id from `GET /meta/cities`; 400 when unknown
     LegFields:
       type: object
-      description: departTz defaults to the from-stop's zone, arriveTz to the to-stop's zone. Stop ids must belong to this
-        trip.
+      description: "departTz defaults to the from-stop's zone, arriveTz to the to-stop's zone. Stop ids must belong to this
+        trip. A leg stores `from` and `to`; rows saved before that hold only the old name and stop id fields and get `from`
+        and `to` on read (nothing is lost). A write that sets `from` or `to` replaces the old fields of that end; a write
+        that sets only old fields replaces `from` or `to` from them."
       properties:
         mode:
           $ref: '#/components/schemas/LegMode'
+        from:
+          $ref: '#/components/schemas/Place'
+        to:
+          $ref: '#/components/schemas/Place'
         fromName:
           type: string
           maxLength: 100
+          deprecated: true
+          description: Old field, kept in step with `from.name`. Send `from` instead.
         toName:
           type: string
           maxLength: 100
+          deprecated: true
+          description: Old field, kept in step with `to.name`. Send `to` instead.
         fromStopId:
           type: string
+          description: The trip stop that `from` matches (same `cityId`, else same name ignoring case and accents). Set by
+            the server; old clients may still send it.
         toStopId:
           type: string
+          description: The trip stop that `to` matches. Set by the server; old clients may still send it.
         departAt:
           type: string
           maxLength: 16
@@ -2305,21 +2322,34 @@ components:
           maxLength: 5000
     LegInput:
       type: object
-      description: departTz defaults to the from-stop's zone, arriveTz to the to-stop's zone. Stop ids must belong to this
-        trip.
+      description: "departTz defaults to the from-stop's zone, arriveTz to the to-stop's zone. Stop ids must belong to this
+        trip. A leg stores `from` and `to`; rows saved before that hold only the old name and stop id fields and get `from`
+        and `to` on read (nothing is lost). A write that sets `from` or `to` replaces the old fields of that end; a write
+        that sets only old fields replaces `from` or `to` from them."
       properties:
         mode:
           $ref: '#/components/schemas/LegMode'
+        from:
+          $ref: '#/components/schemas/Place'
+        to:
+          $ref: '#/components/schemas/Place'
         fromName:
           type: string
           maxLength: 100
+          deprecated: true
+          description: Old field, kept in step with `from.name`. Send `from` instead.
         toName:
           type: string
           maxLength: 100
+          deprecated: true
+          description: Old field, kept in step with `to.name`. Send `to` instead.
         fromStopId:
           type: string
+          description: The trip stop that `from` matches (same `cityId`, else same name ignoring case and accents). Set by
+            the server; old clients may still send it.
         toStopId:
           type: string
+          description: The trip stop that `to` matches. Set by the server; old clients may still send it.
         departAt:
           type: string
           maxLength: 16
@@ -2587,12 +2617,17 @@ components:
       type: object
       required:
       - id
-      description: Leg without `confirmation` and `version`
+      description: Leg without `confirmation` and `version`. `fromStopId` / `toStopId` name the trip stop each end matches
+        (by `cityId`, else by name); both are absent for an end outside the trip.
       properties:
         id:
           type: string
         mode:
           $ref: '#/components/schemas/LegMode'
+        from:
+          $ref: '#/components/schemas/Place'
+        to:
+          $ref: '#/components/schemas/Place'
         fromName:
           type: string
         toName:
@@ -2664,7 +2699,7 @@ components:
       - date
       - state
       - day
-      description: 'Optional fields exist only when their section is shared: stop=summary, lodging=lodging, legs=legs, destination=destinations.
+      description: 'Optional fields exist only when their section is shared: stop=summary, lodging=lodging, legs=legs.
         `day` is always present (the link needs `days`).'
       properties:
         date:
@@ -2688,15 +2723,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SharedLeg'
-        destination:
-          $ref: '#/components/schemas/DestinationInfo'
     SharedTrip:
       type: object
       required:
       - name
       - sections
       description: Only keys for shared sections exist. No user ids, emails or versions. Section map in DESIGN section 6.
-        Destinations are served by /shared/{token}/destinations.
+        Briefings are served by /shared/{token}/briefing.
       properties:
         name:
           type: string
@@ -2890,7 +2923,7 @@ components:
         sections:
           type: array
           minItems: 1
-          maxItems: 7
+          maxItems: 15
           uniqueItems: true
           items:
             $ref: '#/components/schemas/Section'
@@ -2909,7 +2942,7 @@ components:
         sections:
           type: array
           minItems: 1
-          maxItems: 7
+          maxItems: 15
           uniqueItems: true
           items:
             $ref: '#/components/schemas/Section'
@@ -2938,7 +2971,7 @@ components:
         sections:
           type: array
           minItems: 1
-          maxItems: 7
+          maxItems: 15
           uniqueItems: true
           items:
             $ref: '#/components/schemas/Section'
@@ -3697,21 +3730,40 @@ components:
           $ref: '#/components/schemas/BriefingHeader'
         sections:
           $ref: '#/components/schemas/BriefingSections'
-    DestinationList:
+    SharedBriefing:
       type: object
       required:
-      - items
-      - needsHomeCountry
+      - stopId
+      - needsCity
+      - sections
       properties:
-        needsHomeCountry:
+        stopId:
+          type: string
+        needsCity:
           type: boolean
-          description: True when the user (or the share-link owner) has no homeCountry
-        homeCurrency:
-          $ref: '#/components/schemas/Currency'
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/DestinationInfo'
+          description: True when the stop has no cityId; `sections` is then empty.
+        sections:
+          type: object
+          description: Keys are briefing section names; only sections the link includes.
+          properties:
+            transit:
+              $ref: '#/components/schemas/TransitSection'
+            airport:
+              $ref: '#/components/schemas/AirportSection'
+            crime:
+              $ref: '#/components/schemas/CrimeSection'
+            plugs:
+              $ref: '#/components/schemas/PlugsSection'
+            weather:
+              $ref: '#/components/schemas/WeatherSection'
+            customs:
+              $ref: '#/components/schemas/CustomsSection'
+            laws:
+              $ref: '#/components/schemas/LawsSection'
+            holidays:
+              $ref: '#/components/schemas/HolidaysSection'
+            dish:
+              $ref: '#/components/schemas/DishSection'
     DestinationInfo:
       type: object
       required:

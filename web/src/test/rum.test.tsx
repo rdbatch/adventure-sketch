@@ -42,7 +42,7 @@ describe("templates", () => {
     expect(apiTemplate(`/api/shared/${TOKEN}/today`)).toBe("/api/shared/:token/today");
     expect(apiTemplate(`/api/invites/${TOKEN}/accept`)).toBe("/api/invites/:token/accept");
     expect(apiTemplate(`/api/trips/${ID}/days/2026-05-01`)).toBe("/api/trips/:tripId/days/:date");
-    expect(apiTemplate(`/api/trips/${ID}/destinations/JP/refresh`)).toBe("/api/trips/:tripId/destinations/:country/refresh");
+    expect(apiTemplate(`/api/shared/${TOKEN}/briefing`)).toBe("/api/shared/:token/briefing");
     expect(apiTemplate(`/api/meta/cities?q=Paris`)).toBe("/api/meta/cities");
   });
   test("api: unknown paths do not leak", () => {

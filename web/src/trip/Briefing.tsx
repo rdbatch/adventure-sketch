@@ -358,6 +358,33 @@ function DishBody({ d }: { d: S["DishData"] }) {
   );
 }
 
+/** Pane titles of the briefing sections a share link can include, keyed by briefing section name. */
+export const SHARED_BRIEFING_TITLE: Record<string, string> = {
+  transit: "Transit", airport: "Airport info", crime: "Crime", plugs: "Plugs and voltage", weather: "Weather",
+  customs: "Customs", laws: "Local laws", holidays: "National holidays", dish: "Local dish",
+};
+
+/** One briefing section as a share page shows it: plain text, stored data only, never a spinner or a trigger. */
+export function SharedSectionContent({ id, sec }: { id: string; sec?: Meta & { data?: unknown } }) {
+  if (!sec?.data) return <p className="muted">{sec?.status === "failed" ? "This section is not available." : "This section has not been researched yet."}</p>;
+  const d = sec.data;
+  return (
+    <>
+      {id === "transit" && <TransitBody d={d as S["TransitData"]} />}
+      {id === "airport" && <AirportBody d={d as S["AirportData"]} />}
+      {id === "crime" && <CrimeBody d={d as S["CrimeData"]} />}
+      {id === "plugs" && <PlugsBody d={d as S["PlugsData"]} />}
+      {id === "weather" && <WeatherBody d={d as S["WeatherData"]} />}
+      {(id === "customs" || id === "laws") && <NotesBody summary={(d as S["CustomsData"]).summary} items={(d as S["CustomsData"]).items} />}
+      {id === "holidays" && <HolidaysBody d={d as S["HolidaysData"]} />}
+      {id === "dish" && <DishBody d={d as S["DishData"]} />}
+      {(id === "crime" || id === "laws" || sec.checkOfficialSources) && <Official />}
+      <Sources sources={sec.sources} />
+      <Provenance meta={sec} />
+    </>
+  );
+}
+
 /* ---------- header ---------- */
 
 function FlagImg({ h }: { h: Header }) {

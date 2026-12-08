@@ -3,11 +3,11 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../api/api";
 import type { S } from "../api/client";
 import { MODES } from "../lib/trip";
-import { EntityForm, toBody, type FieldSpec } from "../ui";
+import { EntityForm, placeBody, toBody, type FieldSpec } from "../ui";
 import { useTrip } from "./context";
 import { LegList, LodgingList } from "./views";
 
-const KEEP = ["checkInDate", "checkOutDate", "checkInTime", "checkOutTime", "stopId", "fromStopId", "toStopId", "departAt", "arriveAt", "departTz", "arriveTz", "mode"];
+const KEEP = ["checkInDate", "checkOutDate", "checkInTime", "checkOutTime", "stopId", "departAt", "arriveAt", "departTz", "arriveTz", "mode"];
 
 export function Lodging() {
   const { trip, canEdit, mutate } = useTrip();
@@ -73,18 +73,27 @@ export function Lodging() {
   );
 }
 
+/** Form values to a leg body: `from` and `to` as `{name, cityId?}` (null clears one on update). */
+function legBody(v: Record<string, string>, update: boolean) {
+  const { from: _f, to: _t, fromCityId: _fc, toCityId: _tc, ...rest } = v;
+  void [_f, _t, _fc, _tc];
+  const body: Record<string, unknown> = toBody(rest, update ? { update: true, keep: KEEP } : {});
+  for (const k of ["from", "to"]) {
+    const p = placeBody(v, k);
+    if (p || update) body[k] = p;
+  }
+  return body;
+}
+
 export function Legs() {
   const { trip, canEdit, mutate } = useTrip();
   const [params] = useSearchParams();
   const [adding, setAdding] = useState(params.get("add") === "1"); // from an empty Summary section
   const [editId, setEditId] = useState<string>();
-  const stops = (trip.stops ?? []).map((s) => ({ value: s.id, label: s.name }));
   const fields: FieldSpec[] = [
     { key: "mode", label: "How", type: "select", options: MODES.map((m) => ({ value: m, label: m })) },
-    { key: "fromName", label: "From" },
-    { key: "toName", label: "To" },
-    { key: "fromStopId", label: "From city", type: "select", options: stops },
-    { key: "toStopId", label: "To city", type: "select", options: stops },
+    { key: "from", label: "From", type: "place", hint: "Pick a city or type any place, such as an airport." },
+    { key: "to", label: "To", type: "place", hint: "Pick a city or type any place, such as an airport." },
     { key: "departAt", label: "Departs (local time)", type: "datetime-local" },
     { key: "arriveAt", label: "Arrives (local time)", type: "datetime-local" },
     { key: "carrier", label: "Carrier" },
@@ -105,7 +114,7 @@ export function Legs() {
               initial={cur}
               onCancel={() => setEditId(undefined)}
               onSubmit={async (v) => {
-                if (await mutate(() => api.updateLeg(trip.id, l.id, { ...toBody(v, { update: true, keep: KEEP }), version: cur.version } as S["LegUpdate"]))) setEditId(undefined);
+                if (await mutate(() => api.updateLeg(trip.id, l.id, { ...legBody(v, true), version: cur.version } as S["LegUpdate"]))) setEditId(undefined);
               }}
             />
           ) : (
@@ -128,7 +137,7 @@ export function Legs() {
             submitLabel="Add leg"
             onCancel={() => setAdding(false)}
             onSubmit={async (v) => {
-              if (await mutate(() => api.createLeg(trip.id, toBody(v) as S["LegInput"]))) setAdding(false);
+              if (await mutate(() => api.createLeg(trip.id, legBody(v, false) as S["LegInput"]))) setAdding(false);
             }}
           />
         ) : (

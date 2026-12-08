@@ -121,8 +121,9 @@ test("trip dates, cities, lists, lodging, travel, day entries, skip", async () =
   await p.getByRole("link", { name: "Travel" }).click();
   await p.getByRole("button", { name: "Add a travel leg" }).click();
   await p.getByLabel("How").selectOption({ index: 1 });
-  await p.getByLabel("From city").selectOption({ label: "Tokyo" });
-  await p.getByLabel("To city").selectOption({ label: "Kyoto" });
+  await p.getByLabel("From", { exact: true }).fill("Tokyo");
+  await p.getByRole("option", { name: /^Tokyo, Japan/ }).first().click();
+  await p.getByLabel("To", { exact: true }).fill("Kyoto station"); // free text is fine
   await p.getByLabel("Departs (local time)").fill(`${iso(2)}T09:00`);
   await p.getByLabel("Arrives (local time)").fill(`${iso(2)}T11:30`);
   await p.getByRole("button", { name: "Add leg" }).click();
@@ -182,18 +183,16 @@ test("share link with limited sections, opened logged out", async ({ browser, re
   a.on("request", (r) => r.headers()["authorization"] && authSeen.push(r.url()));
   await a.goto(new URL(url).pathname);
   await expect(a.getByRole("heading", { name: "Japan spring" })).toBeVisible();
-  await expect(a.getByRole("heading", { name: "Lists" })).toBeVisible();
+  await expect(a.getByRole("button", { name: "Lists" })).toBeVisible();
   await expect(a.getByText("Senso-ji")).toBeVisible();
   await expect(a.getByRole("heading", { name: /^Today ·/ })).toBeVisible();
   await expect(a.getByTestId("today-day")).toBeVisible();
   await expect(a.getByText("Tea ceremony").first()).toBeVisible();
-  // hidden sections: lodging, legs, summary, skipped, money
+  // hidden sections: lodging, legs, skipped
   await expect(a.getByText("Hotel Gracery")).toHaveCount(0);
-  await expect(a.getByRole("heading", { name: "Lodging" })).toHaveCount(0);
-  await expect(a.getByRole("heading", { name: "Travel" })).toHaveCount(0);
-  await expect(a.getByRole("heading", { name: "Cities" })).toHaveCount(0);
+  await expect(a.getByRole("button", { name: "Lodging" })).toHaveCount(0);
+  await expect(a.getByText(/Flight:|Train:|Bus:/)).toHaveCount(0);
   await expect(a.getByText("too crowded")).toHaveCount(0);
-  await expect(a.getByRole("heading", { name: "Money" })).toHaveCount(0);
   expect(authSeen).toEqual([]);
   await shot(a, "10-shared-view");
 

@@ -73,7 +73,7 @@ export function LegList({ legs, actions, emptyAction }: { legs: S["SharedLeg"][]
       {sorted.map((l) => (
         <li key={l.id} className="card">
           <h4>
-            {(l.mode ?? "other").replace(/^./, (c) => c.toUpperCase())}: {l.fromName || "?"} to {l.toName || "?"}
+            {(l.mode ?? "other").replace(/^./, (c) => c.toUpperCase())}: {(l.from?.name ?? l.fromName) || "?"} to {(l.to?.name ?? l.toName) || "?"}
           </h4>
           <p className="muted">
             {[l.carrier, l.number].filter(Boolean).join(" ")}

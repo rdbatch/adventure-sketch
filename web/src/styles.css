@@ -92,3 +92,6 @@ button.secondary { background: #fff; color: var(--accent); } button.small { padd
 .home-prompt { margin-bottom: 1rem; border-color: var(--accent); }
 .briefing .plain li { margin-bottom: .35rem; }
 @media (max-width: 480px) { .bhead { flex-direction: column; } .facts { grid-template-columns: 1fr; } .facts dt { margin-top: .35rem; } .bsec-body { padding: 0 .75rem .75rem; } }
+.share .city > h3 { margin-bottom: .1rem; } .share .city > .muted { margin-top: 0; }
+.between-legs { border-left: 3px dashed var(--line); padding-left: .75rem; margin-left: .25rem; }
+.between-legs .cards { margin: 0; }
