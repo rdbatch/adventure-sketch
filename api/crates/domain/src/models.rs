@@ -272,6 +272,7 @@ opt! {
         pub timezone: String,
         pub population: u64,
         pub city_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub state_or_province: Option<String>,
     }
     pub struct CountryMeta {
         pub code: String,
@@ -359,6 +360,7 @@ opt! {
     pub struct BriefingHeader {
         #[serde(default, skip_serializing_if = "Option::is_none")] pub city_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub city_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub state_or_province: Option<String>,
         pub country: String,
         pub country_name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub language: Option<Language>,

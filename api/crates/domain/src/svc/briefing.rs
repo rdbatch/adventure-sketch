@@ -131,6 +131,36 @@ impl App {
                 .await?
                 .ok_or(ApiError::NotFound)?,
         )?;
+        self.briefing_for(&st, uid, Mode::Full).await
+    }
+
+    /// Header facts of every stop, in stop order. Reads no research and starts none.
+    pub async fn briefing_headers(&self, uid: &str, tid: &str) -> ApiResult<Vec<CityBriefing>> {
+        self.need(tid, uid, Role::Viewer).await?;
+        let mut out = vec![];
+        for st in self.load_stops(tid).await? {
+            out.push(self.briefing_for(&st, uid, Mode::HeaderOnly).await?);
+        }
+        Ok(out)
+    }
+
+    /// Read-only briefing of every stop for a share link with `destinations`: the trip owner's home
+    /// city and country, stored results only (a public read never starts research).
+    pub async fn shared_briefing(&self, token: &str) -> ApiResult<Vec<CityBriefing>> {
+        let (tid, sections) = self.resolve_share(token).await?;
+        if !sections.contains(&Section::Destinations) {
+            return Err(ApiError::NotFound);
+        }
+        let owner = self.trip_meta(&tid).await?.owner_id;
+        let mut out = vec![];
+        for st in self.load_stops(&tid).await? {
+            out.push(self.briefing_for(&st, &owner, Mode::ReadOnly).await?);
+        }
+        Ok(out)
+    }
+
+    async fn briefing_for(&self, st: &Stop, uid: &str, mode: Mode) -> ApiResult<CityBriefing> {
+        let st = st.clone();
         let user = self.get_user(uid).await?;
         let (home_country, home_currency) = self.home_of(uid).await?;
         let home_city = user
@@ -171,6 +201,10 @@ impl App {
                             .map(|c| c.name.to_string())
                             .unwrap_or(st.name.clone()),
                     ),
+                    state_or_province: city
+                        .as_ref()
+                        .filter(|c| !c.admin1.is_empty())
+                        .map(|c| c.admin1.to_string()),
                     country: cm.code.clone(),
                     country_name: cm.name.clone(),
                     language: f.as_ref().map(|f| Language {
@@ -192,10 +226,12 @@ impl App {
             }
         };
 
-        let sections = match (&city, st.country.as_deref()) {
-            (Some(c), Some(country)) => {
-                Some(self.sections_for(&st, &c.city_id, country, today).await)
-            }
+        let sections = match (&city, st.country.as_deref(), mode) {
+            (_, _, Mode::HeaderOnly) => None,
+            (Some(c), Some(country), _) => Some(
+                self.sections_for(&st, &c.city_id, country, today, mode == Mode::Full)
+                    .await,
+            ),
             _ => None,
         };
         Ok(CityBriefing {
@@ -213,9 +249,23 @@ impl App {
         city_id: &str,
         country: &str,
         today: NaiveDate,
+        trigger: bool,
     ) -> BriefingSections {
         let keys = stop_keys(st, city_id, today);
-        let res = self.ensure_keys(&keys).await;
+        let res = if trigger {
+            self.ensure_keys(&keys).await
+        } else {
+            let now = self.now();
+            self.pool
+                .get(&keys)
+                .await
+                .into_iter()
+                .map(|s| {
+                    let d = decide(&s, now);
+                    (s, d)
+                })
+                .collect()
+        };
         let mut by: std::collections::BTreeMap<SectionKey, BriefingSection> = SectionKey::ALL
             .into_iter()
             .map(|k| (k, section(k)))
@@ -351,6 +401,16 @@ impl App {
         ResearchKey::parse(section, scope, year)
             .ok_or_else(|| ApiError::bad("unknown section, scope or year"))
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Mode {
+    /// Member read: sections, starting research where needed.
+    Full,
+    /// Header only, no research read or started.
+    HeaderOnly,
+    /// Public share read: stored sections only, nothing started.
+    ReadOnly,
 }
 
 fn strip_nulls(v: Option<&mut Value>) {

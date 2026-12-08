@@ -492,6 +492,28 @@ async fn every_operation_matches_the_contract() {
         404,
     )
     .await;
+    let heads = c
+        .call(
+            "GET",
+            "/trips/{tripId}/briefing-headers",
+            &p,
+            Some(alice),
+            None,
+            200,
+        )
+        .await;
+    let heads = heads.as_array().unwrap();
+    assert!(heads.iter().all(|h| h.get("sections").is_none()));
+    assert!(heads.iter().any(|h| h["header"]["cityId"] == "FR-2988507"));
+    c.call(
+        "GET",
+        "/trips/{tripId}/briefing-headers",
+        &p,
+        Some(dan),
+        None,
+        404,
+    )
+    .await;
     let op = "dev:operator1:op@x.com";
     let dish = [("section", "dish"), ("scopeKey", "FR-2988507")];
     c.call(
@@ -981,6 +1003,19 @@ async fn every_operation_matches_the_contract() {
         .call("GET", "/shared/{token}/destinations", &pt, None, None, 200)
         .await;
     assert_eq!(sh_dest["items"][0]["country"], "JP");
+    // shared briefing: read only, the owner's home city, stored sections only
+    let sh_b = c
+        .call("GET", "/shared/{token}/briefing", &pt, None, None, 200)
+        .await;
+    let paris_b = sh_b
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["header"]["cityName"] == "Paris")
+        .unwrap();
+    assert_eq!(paris_b["header"]["stateOrProvince"], "Île-de-France");
+    assert_eq!(paris_b["header"]["homeTimezone"], "America/New_York");
+    assert_eq!(paris_b["sections"]["dish"]["status"], "complete");
     c.call(
         "GET",
         "/shared/{token}",
@@ -1001,6 +1036,15 @@ async fn every_operation_matches_the_contract() {
         )
         .await;
     let nt = s(&narrow, "token");
+    c.call(
+        "GET",
+        "/shared/{token}/briefing",
+        &[("token", nt.as_str())],
+        None,
+        None,
+        404,
+    )
+    .await;
     c.call(
         "GET",
         "/shared/{token}/today",

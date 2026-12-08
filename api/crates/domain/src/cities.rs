@@ -17,6 +17,7 @@ struct City {
     tz: &'static str,
     pop: u64,
     id: u32,
+    admin1: &'static str, // empty when unknown
     /// Lowercase, accent-free forms of `name` and `ascii`, used for matching.
     keys: [String; 2],
 }
@@ -39,6 +40,7 @@ fn table() -> &'static Vec<City> {
                 let tz = *tzs.get(p.next()?.parse::<usize>().ok()?)?;
                 let pop = p.next()?.parse().ok()?;
                 let id = p.next()?.parse().ok()?;
+                let admin1 = p.next().unwrap_or("");
                 Some(City {
                     name,
                     ascii,
@@ -46,6 +48,7 @@ fn table() -> &'static Vec<City> {
                     tz,
                     pop,
                     id,
+                    admin1,
                     keys: [
                         fold(name),
                         fold(if ascii.is_empty() { name } else { ascii }),
@@ -115,6 +118,7 @@ pub fn search(q: &str, limit: usize) -> Vec<CitySuggestion> {
             timezone: c.tz.to_string(),
             population: c.pop,
             city_id: city_id(c),
+            state_or_province: (!c.admin1.is_empty()).then(|| c.admin1.to_string()),
         })
         .collect()
 }
@@ -130,6 +134,8 @@ pub struct CityRef {
     pub name: &'static str,
     pub country: &'static str,
     pub timezone: &'static str,
+    /// State or province (GeoNames admin1), empty when unknown.
+    pub admin1: &'static str,
 }
 
 /// `<ISO2>-<geonameId>` to the city, `None` when unknown or the country part does not match.
@@ -144,6 +150,7 @@ pub fn by_id(city_id: &str) -> Option<CityRef> {
             name: c.name,
             country: c.country,
             timezone: c.tz,
+            admin1: c.admin1,
         })
 }
 
@@ -201,7 +208,15 @@ mod tests {
         let tokyo = search("tokyo", 1).remove(0);
         assert_eq!(tokyo.city_id, "JP-1850147");
         let c = by_id("JP-1850147").unwrap();
-        assert_eq!((c.name, c.timezone), ("Tokyo", "Asia/Tokyo"));
+        assert_eq!(
+            (c.name, c.timezone, c.admin1),
+            ("Tokyo", "Asia/Tokyo", "Tokyo")
+        );
+        assert_eq!(by_id("FR-2988507").unwrap().admin1, "Île-de-France");
+        assert_eq!(
+            search("springfield", 3)[0].state_or_province.as_deref(),
+            Some("Missouri")
+        );
         assert!(by_id("FR-1850147").is_none());
         assert!(by_id("JP-x").is_none());
         assert_eq!(unique_match("tokyo", "JP").as_deref(), Some("JP-1850147"));

@@ -118,6 +118,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/shared/:token", get(shared_trip))
         .route("/shared/:token/today", get(shared_today))
         .route("/shared/:token/destinations", get(shared_destinations))
+        .route("/shared/:token/briefing", get(shared_briefing))
         .layer(middleware::from_fn(no_store));
 
     Router::new()
@@ -186,6 +187,7 @@ pub fn router(app: Arc<App>) -> Router {
             post(refresh_research),
         )
         .route("/trips/:tid/stops/:sid/briefing", get(get_briefing))
+        .route("/trips/:tid/briefing-headers", get(briefing_headers))
         .route(
             "/operator/research/:section/:scope",
             delete(operator_invalidate),
@@ -610,6 +612,18 @@ async fn get_briefing(
     Path((t, s)): Path<(String, String)>,
 ) -> R<Json<Value>> {
     Ok(Json(json!(a.get_briefing(&id.sub, &t, &s).await?)))
+}
+
+async fn briefing_headers(
+    State(a): State<S>,
+    Auth(id): Auth,
+    Path(t): Path<String>,
+) -> R<Json<Value>> {
+    Ok(Json(json!(a.briefing_headers(&id.sub, &t).await?)))
+}
+
+async fn shared_briefing(State(a): State<S>, Path(token): Path<String>) -> R<Json<Value>> {
+    Ok(Json(json!(a.shared_briefing(&token).await?)))
 }
 
 #[derive(Deserialize)]

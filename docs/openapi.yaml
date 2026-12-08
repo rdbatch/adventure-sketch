@@ -1451,6 +1451,58 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /trips/{tripId}/briefing-headers:
+    parameters:
+    - $ref: '#/components/parameters/TripId'
+    get:
+      tags:
+      - briefing
+      operationId: listBriefingHeaders
+      summary: Header facts of every stop, in stop order (any member). For the Summary city cards.
+      description: Same items as the stop briefing but without `sections`. Reads no research and starts none, so it is
+        cheap to call on every Summary load.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 50
+                items:
+                  $ref: '#/components/schemas/CityBriefing'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /shared/{token}/briefing:
+    parameters:
+    - $ref: '#/components/parameters/ShareToken'
+    get:
+      tags:
+      - shared
+      operationId: getSharedBriefing
+      summary: Read-only briefing of every stop (needs the `destinations` section)
+      description: 'One CityBriefing per stop, in stop order, for the trip owner''s home city and country (as
+        `/shared/{token}/destinations`). Shows stored research only: a public read never starts research, so a
+        section that was never researched stays `pending` until a member opens the briefing.'
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 50
+                items:
+                  $ref: '#/components/schemas/CityBriefing'
+        '404':
+          description: Unknown, revoked or expired token, or section hidden
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /operator/research/{section}/{scopeKey}:
     parameters:
     - $ref: '#/components/parameters/BriefingSectionParam'
@@ -1846,6 +1898,9 @@ components:
         cityId:
           $ref: '#/components/schemas/CityId'
           description: Always present. Send it as `Stop.cityId`. (Not in `required` only so older mocks stay valid.)
+        stateOrProvince:
+          type: string
+          description: State or province (GeoNames admin1), to tell same-name cities apart. Absent when unknown.
     CountryMeta:
       type: object
       required:
@@ -3590,6 +3645,9 @@ components:
           $ref: '#/components/schemas/CityId'
         cityName:
           type: string
+        stateOrProvince:
+          type: string
+          description: State or province of the city (GeoNames admin1). Absent when unknown or without a cityId.
         country:
           $ref: '#/components/schemas/Country'
         countryName:

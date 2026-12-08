@@ -756,6 +756,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trips/{tripId}/briefing-headers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Header facts of every stop, in stop order (any member). For the Summary city cards.
+         * @description Same items as the stop briefing but without `sections`. Reads no research and starts none, so it is cheap to call on every Summary load.
+         */
+        get: operations["listBriefingHeaders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shared/{token}/briefing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: components["parameters"]["ShareToken"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read-only briefing of every stop (needs the `destinations` section)
+         * @description One CityBriefing per stop, in stop order, for the trip owner's home city and country (as `/shared/{token}/destinations`). Shows stored research only: a public read never starts research, so a section that was never researched stays `pending` until a member opens the briefing.
+         */
+        get: operations["getSharedBriefing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/operator/research/{section}/{scopeKey}": {
         parameters: {
             query?: {
@@ -906,6 +950,8 @@ export interface components {
             population: number;
             /** @description Always present. Send it as `Stop.cityId`. (Not in `required` only so older mocks stay valid.) */
             cityId?: components["schemas"]["CityId"];
+            /** @description State or province (GeoNames admin1), to tell same-name cities apart. Absent when unknown. */
+            stateOrProvince?: string;
         };
         CountryMeta: {
             code: components["schemas"]["Country"];
@@ -1606,6 +1652,8 @@ export interface components {
         BriefingHeader: {
             cityId?: components["schemas"]["CityId"];
             cityName?: string;
+            /** @description State or province of the city (GeoNames admin1). Absent when unknown or without a cityId. */
+            stateOrProvince?: string;
             country: components["schemas"]["Country"];
             countryName: string;
             /** @description Primary spoken language */
@@ -3364,6 +3412,61 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listBriefingHeaders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CityBriefing"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getSharedBriefing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: components["parameters"]["ShareToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CityBriefing"][];
+                };
+            };
+            /** @description Unknown, revoked or expired token, or section hidden */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             429: components["responses"]["TooManyRequests"];
         };
     };
