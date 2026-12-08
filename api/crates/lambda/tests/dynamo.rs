@@ -515,3 +515,47 @@ async fn briefing_status_rows_lock_and_finish() {
     assert_eq!(s.searches_today("2027-01-01").await.unwrap(), 5);
     assert_eq!(s.searches_today("2027-01-02").await.unwrap(), 0);
 }
+
+/// Failures in a row count up on DynamoDB Local and reset on success (drives the retry back-off).
+#[tokio::test]
+async fn briefing_failures_in_a_row_reset_on_success() {
+    use triplan_research::briefing::{DynamoStatus, Finish, StatusStore};
+    let Some(t) = setup() else { return };
+    let s = DynamoStatus::new(t.store().await.client().clone(), t.table_name());
+    let fail = |j: &'static str| {
+        (
+            j,
+            Finish::Failed {
+                reason: "sources_not_seen",
+                at: 1,
+            },
+        )
+    };
+    for (i, j) in ["a", "b"].iter().enumerate() {
+        assert!(s
+            .try_lock("TW", "customs", j, 100 * (i as i64 + 1), 50)
+            .await
+            .unwrap());
+        let (j, f) = fail(j);
+        assert!(s
+            .finish("TW", &["customs".into(), "laws".into()], j, f)
+            .await
+            .unwrap());
+    }
+    let rows = s.rows("TW").await.unwrap();
+    assert!(
+        rows.iter().all(|r| r.failures == 2 && r.status == "failed"),
+        "{rows:?}"
+    );
+    assert!(s.try_lock("TW", "customs", "c", 500, 600).await.unwrap());
+    assert!(s
+        .finish(
+            "TW",
+            &["customs".into(), "laws".into()],
+            "c",
+            Finish::Ready { researched_at: 9 }
+        )
+        .await
+        .unwrap());
+    assert!(s.rows("TW").await.unwrap().iter().all(|r| r.failures == 0));
+}

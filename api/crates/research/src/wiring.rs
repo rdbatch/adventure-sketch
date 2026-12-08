@@ -54,13 +54,15 @@ pub async fn build_researcher(mode: Mode, conf: &aws_config::SdkConfig) -> Arc<d
 
 /// Caps of one briefing job: 3 to 4 tool calls (DESIGN 8a), a smaller token budget than payments.
 pub fn briefing_agent_config() -> AgentConfig {
+    // Ergo counts reasoning as output: 8192 per call ran out on the 12-month weather table (dev,
+    // 2026-12-08, "model stopped without a result (MaxTokens)"), so a call may use 16k.
     AgentConfig {
         max_tool_calls: 4,
-        max_output_tokens: 24_000,
+        max_output_tokens: 32_000,
         max_input_tokens: 80_000,
         max_page_chars: 30_000,
         max_turns: 8,
-        per_call_tokens: 8_192,
+        per_call_tokens: 16_384,
     }
 }
 

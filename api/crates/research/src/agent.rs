@@ -154,6 +154,28 @@ struct Budget {
     fetch_ms: Vec<f64>,
     /// Top URLs of each search, the source fallback when nothing was fetched.
     hit_urls: Vec<String>,
+    /// Normalized URLs from search results and fetched pages, over ALL attempts of the job. The retry is a
+    /// new conversation but shares the tool budget, so it may have no calls left; it must still be able to
+    /// cite what the first attempt saw (dev failure 2026-12-08: TW customs_laws, Shenzhen weather).
+    observed: HashSet<String>,
+    /// Pages actually read (final URLs), over all attempts.
+    fetched: Vec<String>,
+}
+
+impl Budget {
+    /// Last-resort source list: https pages the agent read, then https top search hits, at most 5.
+    fn fallback_sources(&self) -> Vec<Value> {
+        let mut out: Vec<String> = vec![];
+        for u in self.fetched.iter().chain(self.hit_urls.iter()) {
+            if u.starts_with("https://") && !out.contains(u) {
+                out.push(u.clone());
+            }
+        }
+        out.into_iter()
+            .take(5)
+            .map(|u| json!({"url": u, "title": host_of(&u)}))
+            .collect()
+    }
 }
 
 impl Budget {
@@ -238,9 +260,6 @@ impl AgentResearcher {
             role: Role::User,
             content: vec![Block::Text(user)],
         }];
-        let mut observed: HashSet<String> = HashSet::new();
-        // Pages actually read; the last-resort source list when the model cannot produce a valid one.
-        let mut fetched: Vec<String> = Vec::new();
         let mut fixes = 0;
         for _ in 0..self.cfg.max_turns {
             if used.in_tokens >= self.cfg.max_input_tokens
@@ -302,7 +321,7 @@ impl AgentResearcher {
                 return match (text.find('{'), text.rfind('}')) {
                     (Some(a), Some(z)) if a < z => {
                         match serde_json::from_str::<Value>(&text[a..=z]) {
-                            Ok(v) => check(&v, &observed),
+                            Ok(v) => self.check_with_fallback(check, &v, used, true, country),
                             Err(_) => {
                                 Err(ResearchError::Invalid("model returned no result".into()))
                             }
@@ -320,28 +339,10 @@ impl AgentResearcher {
             let mut results = Vec::new();
             for (id, name, input) in uses {
                 if name == "submit_result" {
-                    let mut r = check(&input, &observed);
-                    // After one correction, a still-missing source list is filled from the pages the agent read
-                    // (or, with no page read, from the top search hits).
-                    let src_err = matches!(&r, Err(ResearchError::Invalid(m)) if reason_code(m).starts_with("sources_"));
-                    let pool = if fetched.is_empty() {
-                        &used.hit_urls
-                    } else {
-                        &fetched
-                    };
-                    if src_err && fixes >= 1 && !pool.is_empty() {
-                        let list: Vec<Value> = pool
-                            .iter()
-                            .take(5)
-                            .map(|u| json!({"url": u, "title": host_of(u)}))
-                            .collect();
-                        let mut v = input.clone();
-                        if let Some(o) = v.as_object_mut() {
-                            o.insert("sources".into(), Value::Array(list));
-                            r = check(&v, &observed);
-                            tracing::warn!(country, "research sources taken from fetched pages");
-                        }
-                    }
+                    // After one correction, or when no tool call is left to find better sources, a still
+                    // invalid source list is filled from the pages the agent read (then the top search hits).
+                    let last_chance = fixes >= 1 || used.calls >= self.cfg.max_tool_calls;
+                    let r = self.check_with_fallback(check, &input, used, last_chance, country);
                     match r {
                         Err(ResearchError::Invalid(m)) => {
                             tracing::warn!(country, code = reason_code(&m), shape = %shape(&input), fixes, "research submit rejected");
@@ -367,8 +368,7 @@ impl AgentResearcher {
                     )
                 } else {
                     used.calls += 1;
-                    self.run_tool(&name, &input, &mut observed, &mut fetched, used)
-                        .await
+                    self.run_tool(&name, &input, used).await
                 };
                 results.push(Block::ToolResult { id, text, is_error });
             }
@@ -392,14 +392,30 @@ impl AgentResearcher {
         Err(ResearchError::Budget("turn limit".into()))
     }
 
-    async fn run_tool(
+    /// Validates a result; on a source error and `fallback`, retries the check once with the fallback sources.
+    fn check_with_fallback<T>(
         &self,
-        name: &str,
+        check: &Check<T>,
         input: &Value,
-        observed: &mut HashSet<String>,
-        fetched: &mut Vec<String>,
-        used: &mut Budget,
-    ) -> (String, bool) {
+        used: &Budget,
+        fallback: bool,
+        label: &str,
+    ) -> Result<T, ResearchError> {
+        let r = check(input, &used.observed);
+        let src_err =
+            matches!(&r, Err(ResearchError::Invalid(m)) if reason_code(m).starts_with("sources_"));
+        let list = used.fallback_sources();
+        if !(src_err && fallback && !list.is_empty()) {
+            return r;
+        }
+        let mut v = input.clone();
+        let Some(o) = v.as_object_mut() else { return r };
+        o.insert("sources".into(), Value::Array(list));
+        tracing::warn!(label, "research sources taken from pages the agent saw");
+        check(&v, &used.observed)
+    }
+
+    async fn run_tool(&self, name: &str, input: &Value, used: &mut Budget) -> (String, bool) {
         match name {
             "search" => {
                 // Some models send `query` as a list of strings; use the first non-empty one.
@@ -423,7 +439,7 @@ impl AgentResearcher {
                         let mut body = String::new();
                         for h in &hits {
                             if let Some(n) = norm_url(&h.url) {
-                                observed.insert(n);
+                                used.observed.insert(n);
                             }
                             body.push_str(&format!(
                                 "- {}\n  {}\n  {}\n",
@@ -460,10 +476,10 @@ impl AgentResearcher {
                         let room = self.cfg.max_page_chars - used.page_chars;
                         let text: String = p.text.chars().take(room).collect();
                         used.page_chars += text.chars().count();
-                        fetched.push(p.final_url.clone());
+                        used.fetched.push(p.final_url.clone());
                         for x in [u, p.final_url.as_str()] {
                             if let Some(n) = norm_url(x) {
-                                observed.insert(n);
+                                used.observed.insert(n);
                             }
                         }
                         (
@@ -798,6 +814,87 @@ pub(crate) mod tests {
         let (a, _, _) = agent(llm, "mobile payments dominate", AgentConfig::default());
         let d = a.research("CN").await.unwrap();
         assert_eq!(d.sources[0].url, "https://guide.example/cn");
+    }
+
+    /// Dev failure 2026-12-08 (TW customs_laws, Shenzhen weather): the first attempt saw the pages and failed
+    /// for another reason; the retry is a new conversation with no tool calls left and cites what attempt 1
+    /// found. Before the fix the retry had an empty observed set and the job failed `sources_not_seen`.
+    #[tokio::test]
+    async fn retry_can_cite_what_the_first_attempt_saw() {
+        let mut no_content = good_submit();
+        no_content["cashUsage"] = Value::Null;
+        no_content["tips"] = Value::Null;
+        no_content["cardAcceptance"] = json!({});
+        let llm = ScriptedLlm::new(vec![
+            tool("1", "search", json!({"query":"q"})),
+            tool("2", "fetch", json!({"url":"https://guide.example/au"})),
+            tool("3", "submit_result", no_content.clone()),
+            tool("4", "submit_result", no_content),
+            // attempt 2: tool budget used up, cites the page from attempt 1
+            tool("5", "submit_result", good_submit()),
+        ]);
+        let cfg = AgentConfig {
+            max_tool_calls: 2,
+            ..Default::default()
+        };
+        let (a, _, _) = agent(llm, "cards everywhere", cfg);
+        let d = a.research("AU").await.unwrap();
+        assert_eq!(d.sources[0].url, "https://guide.example/au");
+    }
+
+    /// With no tool call left, an unseen or http-only source list is replaced at once by https pages the
+    /// agent saw; an http page the agent saw is never used as a source.
+    #[tokio::test]
+    async fn no_calls_left_uses_https_pages_seen_never_http() {
+        let mut bad = good_submit();
+        bad["sources"] = json!([{"url":"https://made-up.example/x"}]);
+        let llm = ScriptedLlm::new(vec![
+            tool("1", "fetch", json!({"url":"http://plain.example/page"})),
+            tool("2", "search", json!({"query":"q"})),
+            tool("3", "submit_result", bad),
+        ]);
+        let cfg = AgentConfig {
+            max_tool_calls: 2,
+            ..Default::default()
+        };
+        let (a, _, _) = agent(llm, "cards everywhere", cfg);
+        let (r, _) = a
+            .run_task(
+                &Task {
+                    system: "x <untrusted_page>".into(),
+                    user: "u".into(),
+                    submit_schema: json!({}),
+                    check: Box::new(|v, o| {
+                        let s = crate::validate::sources(v, o)?;
+                        let https: Vec<_> = s
+                            .into_iter()
+                            .filter(|x| x.url.starts_with("https://"))
+                            .collect();
+                        if https.is_empty() {
+                            return Err(ResearchError::Invalid(
+                                "at least one source URL (https only)".into(),
+                            ));
+                        }
+                        Ok(https)
+                    }),
+                },
+                "t",
+            )
+            .await;
+        let urls: Vec<String> = r.unwrap().into_iter().map(|s| s.url).collect();
+        assert_eq!(urls, ["https://guide.example/au"]);
+    }
+
+    #[test]
+    fn empty_query_is_the_same_page() {
+        assert_eq!(
+            norm_url("https://a.example/x.pdf?"),
+            norm_url("https://a.example/x.pdf")
+        );
+        assert_ne!(
+            norm_url("https://a.example/x?id=1"),
+            norm_url("https://a.example/x")
+        );
     }
 
     /// The model cites a search-result URL in another spelling (http, www, slash, fragment).

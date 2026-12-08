@@ -12,8 +12,22 @@ use std::sync::Mutex;
 
 /// A result older than this is stale: served, with a refresh started.
 pub const RESULT_TTL_DAYS: i64 = 365;
-/// A failed key is not retried before this many minutes have passed.
+/// A failed key is not retried before this many minutes have passed. The wait doubles with each
+/// failure in a row (30 min, 1 h, 2 h, ...) up to `FAILED_COOLDOWN_MAX_MIN`, so a section that keeps
+/// failing cannot keep spending searches on every page view.
 pub const FAILED_COOLDOWN_MIN: i64 = 30;
+pub const FAILED_COOLDOWN_MAX_MIN: i64 = 24 * 60;
+/// No dataset covers the key (for example holidays of a country Nager.Date lacks): retry weekly.
+pub const NO_DATA_COOLDOWN_MIN: i64 = 7 * 24 * 60;
+
+/// Cool-down after `failures` failures in a row with `reason`.
+pub fn cooldown(failures: u32, reason: &str) -> Duration {
+    if reason == "no_data" {
+        return Duration::minutes(NO_DATA_COOLDOWN_MIN);
+    }
+    let k = failures.clamp(1, 7) - 1;
+    Duration::minutes((FAILED_COOLDOWN_MIN << k).min(FAILED_COOLDOWN_MAX_MIN))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum SectionKey {
@@ -151,6 +165,8 @@ pub enum JobState {
     Failed {
         at: DateTime<Utc>,
         reason: String,
+        /// Failures in a row (1 for the first).
+        failures: u32,
     },
 }
 
@@ -197,7 +213,7 @@ pub enum Decision {
 
 pub fn decide(st: &KeyState, now: DateTime<Utc>) -> Decision {
     let running = matches!(st.job, JobState::Running { lock_until } if lock_until > now);
-    let cooling = matches!(&st.job, JobState::Failed { at, .. } if now - *at < Duration::minutes(FAILED_COOLDOWN_MIN));
+    let cooling = matches!(&st.job, JobState::Failed { at, reason, failures } if now - *at < cooldown(*failures, reason));
     let can_start = !running && !cooling;
     match &st.result {
         Some(r) if now - r.researched_at < Duration::days(RESULT_TTL_DAYS) => Decision::Serve {
@@ -483,6 +499,7 @@ mod tests {
         let failed_recent = JobState::Failed {
             at: at("2027-05-31T23:50:00Z"),
             reason: "no_sources".into(),
+            failures: 1,
         };
         assert_eq!(
             decide(&st(None, failed_recent), now),
@@ -493,11 +510,25 @@ mod tests {
         let failed_old = JobState::Failed {
             at: at("2027-05-31T20:00:00Z"),
             reason: "no_sources".into(),
+            failures: 1,
         };
         assert_eq!(
-            decide(&st(None, failed_old), now),
+            decide(&st(None, failed_old.clone()), now),
             Decision::Pending { start: true }
         );
+        // five failures in a row: 8 h wait, the last one 4 h ago is still cooling
+        let mut many = failed_old.clone();
+        if let JobState::Failed { failures, .. } = &mut many {
+            *failures = 5;
+        }
+        assert!(matches!(
+            decide(&st(None, many), now),
+            Decision::Failed { .. }
+        ));
+        assert_eq!(cooldown(1, "x"), Duration::minutes(30));
+        assert_eq!(cooldown(3, "x"), Duration::minutes(120));
+        assert_eq!(cooldown(50, "x"), Duration::minutes(24 * 60));
+        assert_eq!(cooldown(1, "no_data"), Duration::days(7));
         assert_eq!(
             decide(&st(None, JobState::Idle), now),
             Decision::Pending { start: true }

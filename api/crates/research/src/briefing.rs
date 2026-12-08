@@ -113,6 +113,8 @@ pub struct StatusRow {
     pub reason: Option<String>,
     pub researched_at: Option<i64>,
     pub invalid: bool,
+    /// Failures in a row; reset to 0 when the job succeeds.
+    pub failures: u32,
 }
 
 pub enum Finish<'a> {
@@ -313,6 +315,9 @@ impl HolidayApi {
     }
 
     pub async fn year(&self, cc: &str, year: i32) -> Result<JobResult, ResearchError> {
+        if let Some(r) = static_holidays(cc, year) {
+            return Ok(r);
+        }
         let url = format!("{}/PublicHolidays/{year}/{cc}", self.base);
         let r = self
             .http
@@ -321,9 +326,9 @@ impl HolidayApi {
             .await
             .map_err(|e| ResearchError::Model(format!("holidays: {e}")))?;
         if r.status().as_u16() == 404 || r.status().as_u16() == 204 {
-            return Err(ResearchError::Invalid(
-                "no content: no_data for this country".into(),
-            ));
+            return Err(ResearchError::Invalid(format!(
+                "no holiday data for {cc} {year}"
+            )));
         }
         if !r.status().is_success() {
             return Err(ResearchError::Model(format!(
@@ -358,6 +363,41 @@ impl HolidayApi {
             }],
         })
     }
+}
+
+const STATIC_HOLIDAYS: &str = include_str!("holidays.tsv");
+
+/// Holidays from the static table (`holidays.tsv`) for countries Nager.Date lacks. `None` when the table
+/// has no row for that country and year.
+pub fn static_holidays(cc: &str, year: i32) -> Option<JobResult> {
+    let prefix = format!("{cc}|{year}-");
+    let items: Vec<Value> = STATIC_HOLIDAYS
+        .lines()
+        .filter(|l| l.starts_with(&prefix))
+        .filter_map(|l| {
+            let p: Vec<&str> = l.split('|').collect();
+            (p.len() == 4).then(
+                || json!({"date": p[1], "name": p[2], "localName": p[3], "scope": "national"}),
+            )
+        })
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    let source = match cc {
+        "TW" => Source {
+            url: "https://data.gov.tw/dataset/14718".into(),
+            title: Some("DGPA government office calendar (data.gov.tw)".into()),
+        },
+        _ => Source {
+            url: "https://date.nager.at".into(),
+            title: None,
+        },
+    };
+    Some(JobResult {
+        sections: vec![("holidays".into(), json!({ "items": items }))],
+        sources: vec![source],
+    })
 }
 
 impl Default for HolidayApi {
@@ -457,6 +497,12 @@ impl BriefingWorker {
             Err(e) => {
                 let code = failure_code(&e);
                 tracing::warn!(job = job.name(), scope = %key.scope, code, "briefing job failed");
+                Emf::new()
+                    .dim("Code", &code)
+                    .group(&[&["Code"]])
+                    .metric("BriefingFailures", 1.0, Unit::Count)
+                    .prop("job", job.name())
+                    .emit();
                 self.status
                     .finish(
                         &key.scope,
@@ -576,11 +622,13 @@ impl StatusStore for MemoryStatus {
                     r.researched_at = Some(researched_at);
                     r.invalid = false;
                     r.reason = None;
+                    r.failures = 0;
                 }
                 Finish::Failed { reason, at } => {
                     r.status = "failed".into();
                     r.reason = Some(reason.into());
                     r.failed_at = Some(at);
+                    r.failures += 1;
                 }
             }
         }
@@ -661,6 +709,7 @@ impl StatusStore for DynamoStatus {
                     .and_then(|a| a.as_bool().ok())
                     .copied()
                     .unwrap_or(false),
+                failures: n(i.get("failures")).unwrap_or(0) as u32,
             })
             .collect())
     }
@@ -735,13 +784,13 @@ impl StatusStore for DynamoStatus {
                 .expression_attribute_names("#s", "status");
             u = match f {
                 Finish::Ready { researched_at } => u
-                    .update_expression(
-                        "SET #s = :st, researchedAt = :t REMOVE lockUntil, invalid, reason",
-                    )
+                    .update_expression("SET #s = :st, researchedAt = :t, failures = :z REMOVE lockUntil, invalid, reason")
+                    .expression_attribute_values(":z", A::N("0".into()))
                     .expression_attribute_values(":st", A::S("ready".into()))
                     .expression_attribute_values(":t", A::N(researched_at.to_string())),
                 Finish::Failed { reason, at } => u
-                    .update_expression("SET #s = :st, reason = :r, failedAt = :t REMOVE lockUntil")
+                    .update_expression("SET #s = :st, reason = :r, failedAt = :t REMOVE lockUntil ADD failures :one")
+                    .expression_attribute_values(":one", A::N("1".into()))
                     .expression_attribute_values(":st", A::S("failed".into()))
                     .expression_attribute_values(":r", A::S(reason.chars().take(64).collect()))
                     .expression_attribute_values(":t", A::N(at.to_string())),
@@ -1010,6 +1059,30 @@ mod tests {
             self.0.lock().unwrap().push(b);
             Ok(())
         }
+    }
+
+    #[test]
+    fn static_holidays_cover_taiwan_and_match_the_schema() {
+        for y in [2026, 2027] {
+            let r = static_holidays("TW", y).unwrap();
+            let d = &r.sections[0].1;
+            let n = d["items"].as_array().unwrap().len();
+            assert!(n >= 14, "{y}: {n}");
+            let c =
+                crate::shape::conform(&sections::data_schema("holidays"), d, "holidays").unwrap();
+            assert_eq!(&c, d, "already in schema shape");
+            assert!(d["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|h| h["date"].as_str().unwrap().starts_with(&y.to_string())));
+        }
+        assert!(static_holidays("TW", 2031).is_none());
+        assert!(static_holidays("JP", 2027).is_none());
+        assert_eq!(
+            crate::validate::reason_code("no holiday data for TW 2031"),
+            "no_data"
+        );
     }
 
     #[test]

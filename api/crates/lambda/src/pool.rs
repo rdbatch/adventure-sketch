@@ -51,6 +51,7 @@ fn job_state(lock: Option<&StatusRow>) -> JobState {
         Some(r) if r.status == "failed" => JobState::Failed {
             at: time(r.failed_at.unwrap_or(0)),
             reason: r.reason.clone().unwrap_or_else(|| "failed".into()),
+            failures: r.failures.max(1),
         },
         _ => JobState::Idle,
     }

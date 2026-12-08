@@ -116,6 +116,8 @@ pub fn reason_code(msg: &str) -> &'static str {
         "sources_not_seen"
     } else if msg.contains("is not one of") {
         "bad_enum"
+    } else if msg.starts_with("no holiday data") {
+        "no_data"
     } else if msg.starts_with("no content") {
         "no_content"
     } else if msg.contains("must be a string") || msg.contains("must be an object") {
@@ -136,7 +138,12 @@ pub fn norm_url(u: &str) -> Option<String> {
     // Same page whether the model (or a redirect) wrote http or https, with or without www, a fragment or a final slash.
     let host = p.host_str()?.trim_start_matches("www.").to_string();
     let port = p.port().map(|p| format!(":{p}")).unwrap_or_default();
-    let q = p.query().map(|q| format!("?{q}")).unwrap_or_default();
+    // An empty query (`page.pdf?`, seen in AgentCore hits) is the same page as no query.
+    let q = p
+        .query()
+        .filter(|q| !q.is_empty())
+        .map(|q| format!("?{q}"))
+        .unwrap_or_default();
     Some(
         format!("{host}{port}{}{q}", p.path())
             .trim_end_matches('/')

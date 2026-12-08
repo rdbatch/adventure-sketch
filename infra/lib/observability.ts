@@ -266,6 +266,8 @@ export class Observability extends Construct {
       graph("Briefing jobs by outcome, requests", [custom("BriefingJobs", { Outcome: "ready" }, "Sum", { label: "ready" }), custom("BriefingJobs", { Outcome: "failed" }, "Sum", { label: "failed" })]
         .concat(["queued", "capped"].map((o) => custom("BriefingRequests", { Outcome: o }, "Sum", { label: `requested ${o}` })))),
       graph("Briefing job duration (ms)", [custom("BriefingJobMs", undefined, "p50"), custom("BriefingJobMs", undefined, "p90"), custom("BriefingJobMs", undefined, "Maximum")]),
+      graph("Briefing failures by code", ["sources_missing", "sources_not_seen", "bad_enum", "no_content", "no_data", "bad_type", "cut_off", "other", "budget", "not_configured", "model", "store"]
+        .map((c) => custom("BriefingFailures", { Code: c }, "Sum", { label: c })), { stacked: true }),
     );
 
     // FX

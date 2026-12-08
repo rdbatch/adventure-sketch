@@ -36,6 +36,7 @@ Each metric name times each dimension set is one billed custom metric.
 | ResearchCacheReads | Result (`hit`, `stale`, `miss`, `error`) | Count | API read of the research cache |
 | BriefingJobs | Job (`money`, `customs_laws`, `getting_around`, `crime`, `weather`, `dish`, `holidays`); Outcome (`ready`, `failed`) | Count | Finished briefing jobs. The log line also carries `reason`, `scope`, `searches`, `fetches`, `inputTokens`, `outputTokens` |
 | BriefingJobMs | none | ms | Time of a briefing job |
+| BriefingFailures | Code (`sources_missing`, `sources_not_seen`, `no_content`, `no_data`, `bad_enum`, `bad_type`, `cut_off`, `other`, `budget`, `not_configured`, `model`, `store`) | Count | Failed briefing jobs by reason code (log field `job`) |
 | BriefingRequests | Outcome (`queued`, `capped`) | Count | API started a briefing job, or the daily search cap refused it (log field `job`) |
 | FxRefresh | Result (`updated`, `unchanged`, `error`) | Count | Refresh results |
 | FxRefreshDurationMs, FxSourceLatencyMs | none | ms | Refresh and source HTTP time |
