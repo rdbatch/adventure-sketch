@@ -21,7 +21,7 @@ function City({ stop, trip, briefing, first, todayDate }: { stop: S["SharedStop"
   const skipped = has("skipped") ? items.filter((i) => i.status === "skipped") : [];
   const lodgings = has("lodging") ? (trip.lodgings ?? []).filter((l) => l.stopId === stop.id) : [];
   const days = has("days") ? (trip.days ?? []).filter((d) => d.stopId === stop.id) : [];
-  const panes: { id: string; title: string; body: React.ReactNode }[] = [];
+  const panes: { id: string; title: string; body: React.ReactNode; open?: boolean }[] = [];
   if (lodgings.length) panes.push({ id: "lodging", title: "Lodging", body: <LodgingList lodgings={lodgings} stops={[stop]} /> });
   if (active.length) panes.push({ id: "lists", title: "Lists", body: <ItemGroups items={active} /> });
   if (skipped.length)
@@ -37,7 +37,7 @@ function City({ stop, trip, briefing, first, todayDate }: { stop: S["SharedStop"
       ),
     });
   if (days.length)
-    panes.push({ id: "days", title: "Day by day", body: <DayList days={days} dates={days.map((d) => d.date)} stops={[stop]} lodgings={trip.lodgings ?? []} legs={trip.legs ?? []} todayDate={todayDate} /> });
+    panes.push({ id: "days", title: "Day by day", open: days.some((d) => d.date === todayDate), body: <DayList days={days} dates={days.map((d) => d.date)} stops={[stop]} lodgings={trip.lodgings ?? []} legs={trip.legs ?? []} todayDate={todayDate} /> });
   for (const k of BRIEFING_ORDER) {
     if (!has(`briefing_${k}`)) continue;
     const sec = (briefing?.sections as Record<string, S["BriefingSectionMeta"] & { data?: unknown }> | undefined)?.[k];
@@ -49,7 +49,7 @@ function City({ stop, trip, briefing, first, todayDate }: { stop: S["SharedStop"
       <p className="muted">{[country, fmtRange(stop.arrivalDate, stop.departureDate)].filter(Boolean).join(" · ")}</p>
       {has("summary") && <Text>{stop.notes}</Text>}
       {panes.map((p, i) => (
-        <Pane key={p.id} id={p.id} title={p.title} defaultOpen={first && i === 0}>{p.body}</Pane>
+        <Pane key={`${p.id}-${!!p.open}`} id={p.id} title={p.title} defaultOpen={(first && i === 0) || p.open}>{p.body}</Pane>
       ))}
     </article>
   );
