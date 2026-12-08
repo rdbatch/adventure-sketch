@@ -1,6 +1,8 @@
 # TriPlan
 
-Collaborative trip-itinerary planner. Contract: [docs/DESIGN.md](docs/DESIGN.md) and [docs/openapi.yaml](docs/openapi.yaml) (API source of truth).
+Collaborative trip-itinerary planner. Contract: [docs/DESIGN.md](docs/DESIGN.md) and [docs/openapi.yaml](docs/openapi.yaml) (API source of truth). Monitoring: [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) (dashboard `Triplan-<stage>`, metrics, alarms).
+
+Real user monitoring (CloudWatch RUM): what is collected, privacy, cost, metrics: [docs/RUM.md](docs/RUM.md).
 
 | Dir | Stack |
 |---|---|
@@ -278,7 +280,7 @@ Permissions policy (inline, attached to the role):
 ### What the pipeline does
 All workflows run on arm64 runners (`ubuntu-24.04-arm`).
 
-`build.yml` (**Build**, on PRs and pushes to `main`, or by hand): compiles and tests everything with no AWS credentials. Rust fmt/clippy/test, web (generated types up to date, lint, test, build), CDK build/test/synth, DynamoDB Local store tests, Playwright e2e, OpenAPI lint, actionlint. It also builds the Lambdas natively for arm64 inside an Amazon Linux 2023 container (no cross compile; the job checks the binaries need glibc 2.34 or older) and uploads two artifacts named with the commit sha: `lambdas-<sha>` and `web-dist-<sha>` (web build with placeholders for the Cognito values).
+`build.yml` (**Build**, on PRs and pushes to `main`, or by hand): compiles and tests everything with no AWS credentials. One `rust` job is the only Rust compile: fmt, clippy, one release-profile test pass (including the DynamoStore tests against DynamoDB Local) and the release binaries; the `e2e` job reuses its `triplan-local` binary. Web (generated types up to date, lint, test, build), CDK build/test/synth, Playwright e2e, OpenAPI lint, actionlint. The `rust` job runs natively on arm64 inside an Amazon Linux 2023 container (no cross compile; the job checks the binaries need glibc 2.34 or older) and uploads the artifacts named with the commit sha: `lambdas-<sha>` and `web-dist-<sha>` (web build with placeholders for the Cognito values).
 
 `deploy.yml` (**Deploy**): compiles nothing. It downloads the artifacts of a successful Build of a push to `main`, runs `cdk deploy` on the downloaded Lambda directories, fills the stack outputs into the web build, uploads it to S3 and invalidates CloudFront. It runs automatically for **dev** after Build succeeds on `main`. **prod** is only deployed by hand: Actions > Deploy > Run workflow, branch `main`, stage `prod` (optional inputs: Build `run-id` or `sha`). The `prod` environment asks for one approval.
 
@@ -286,4 +288,6 @@ All workflows run on arm64 runners (`ubuntu-24.04-arm`).
 Run `Deploy` by hand with the `sha` (or `run-id`) of a previous Build on `main`; artifacts are kept 14 days, after that re-run Build for that commit first. The table, buckets and user pool are retained on stack deletion.
 
 ## Attribution
-City search uses data from [GeoNames](https://www.geonames.org) (cities15000), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The extract is `api/crates/domain/src/cities.tsv`, reduced to name, ascii name, country, IANA time zone and population.
+City search uses data from [GeoNames](https://www.geonames.org) (cities15000), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The extract is `api/crates/domain/src/cities.tsv`, reduced to name, ascii name, country, IANA time zone, population and GeoNames id.
+
+Country flags are vendored from [Wikimedia Commons](https://commons.wikimedia.org); licence, author and source per file are in `api/crates/domain/flags/ATTRIBUTION.md`. Public holidays come from [Nager.Date](https://date.nager.at) (MIT). Plug types and mains voltage follow [IEC World Plugs](https://www.iec.ch/world-plugs).

@@ -107,6 +107,15 @@ impl Contract {
             documented.is_some() || general,
             "{method} {tpl} answered {status}, which the contract does not document"
         );
+        if headers
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|c| c.starts_with("image/svg+xml"))
+        {
+            assert!(op["responses"][status.to_string()]["content"]["image/svg+xml"].is_object());
+            assert!(text.contains("<svg"), "{tpl}: not an SVG");
+            return Value::Null;
+        }
         let json_body: Value = if bytes.is_empty() {
             Value::Null
         } else {
@@ -327,6 +336,262 @@ async fn every_operation_matches_the_contract() {
     let ps = [("tripId", tid.as_str()), ("stopId", sid.as_str())];
     c.call("GET", "/trips/{tripId}/stops", &p, Some(alice), None, 200)
         .await;
+
+    // briefing: home city, city ids, sections, operator endpoints
+    let me = c
+        .call(
+            "PUT",
+            "/me",
+            &[],
+            Some(alice),
+            Some(json!({"homeCityId": "US-5128581"})),
+            200,
+        )
+        .await;
+    assert_eq!(me["homeCity"]["timezone"], "America/New_York");
+    assert_eq!(
+        (me["needsHomeCity"].clone(), me["homeCountry"].clone()),
+        (json!(false), json!("US"))
+    );
+    let me = c
+        .call(
+            "PUT",
+            "/me",
+            &[],
+            Some(alice),
+            Some(json!({"displayName": "Alice"})),
+            200,
+        )
+        .await;
+    assert_eq!(
+        me["homeCityId"], "US-5128581",
+        "PUT without homeCityId keeps it"
+    );
+    c.call(
+        "PUT",
+        "/me",
+        &[],
+        Some(alice),
+        Some(json!({"homeCityId": "US-1"})),
+        400,
+    )
+    .await;
+    let paris = c
+        .call(
+            "POST",
+            "/trips/{tripId}/stops",
+            &p,
+            Some(alice),
+            Some(json!({"name": "Paris", "cityId": "FR-2988507", "arrivalDate": "2026-12-30", "departureDate": "2027-01-02"})),
+            201,
+        )
+        .await;
+    assert_eq!(
+        (paris["country"].clone(), paris["timezone"].clone()),
+        (json!("FR"), json!("Europe/Paris"))
+    );
+    c.call(
+        "POST",
+        "/trips/{tripId}/stops",
+        &p,
+        Some(alice),
+        Some(json!({"name": "Paris", "country": "JP", "cityId": "FR-2988507"})),
+        400,
+    )
+    .await;
+    let pp = [
+        ("tripId", tid.as_str()),
+        ("stopId", paris["id"].as_str().unwrap()),
+    ];
+    let b = c
+        .call(
+            "GET",
+            "/trips/{tripId}/stops/{stopId}/briefing",
+            &pp,
+            Some(bob),
+            None,
+            200,
+        )
+        .await;
+    assert_eq!(
+        (b["needsCity"].clone(), b["needsHomeCity"].clone()),
+        (json!(false), json!(true))
+    );
+    assert_eq!(b["header"]["countryName"], "France");
+    assert_eq!(b["header"]["language"]["code"], "fr");
+    assert_eq!(
+        b["sections"]["plugs"]["data"]["plugTypes"],
+        json!(["C", "E"])
+    );
+    assert_eq!(
+        b["sections"]["weather"]["data"]["months"]
+            .as_array()
+            .unwrap()
+            .len(),
+        12
+    );
+    assert_eq!(
+        b["sections"]["weather"]["data"]["tripMonths"],
+        json!([1, 12])
+    );
+    assert_eq!(
+        b["sections"]["holidays"]["data"]["years"],
+        json!([2026, 2027])
+    );
+    assert_eq!(b["sections"]["dish"]["status"], "complete");
+    assert_eq!(b["sections"]["crime"]["checkOfficialSources"], true);
+    let b = c
+        .call(
+            "GET",
+            "/trips/{tripId}/stops/{stopId}/briefing",
+            &pp,
+            Some(alice),
+            None,
+            200,
+        )
+        .await;
+    assert_eq!(b["header"]["hoursFromHome"], 6.0);
+    let b2 = b.clone();
+    assert!(b["header"]["advisoryUrl"]
+        .as_str()
+        .unwrap()
+        .contains("france"));
+    // free text stop with no unique city: no sections
+    let spring = c
+        .call(
+            "POST",
+            "/trips/{tripId}/stops",
+            &p,
+            Some(alice),
+            Some(json!({"name": "Springfield", "country": "US"})),
+            201,
+        )
+        .await;
+    let sp = [
+        ("tripId", tid.as_str()),
+        ("stopId", spring["id"].as_str().unwrap()),
+    ];
+    let b = c
+        .call(
+            "GET",
+            "/trips/{tripId}/stops/{stopId}/briefing",
+            &sp,
+            Some(alice),
+            None,
+            200,
+        )
+        .await;
+    assert_eq!(b["needsCity"], true);
+    assert!(b.get("sections").is_none());
+    c.call(
+        "GET",
+        "/trips/{tripId}/stops/{stopId}/briefing",
+        &pp,
+        Some(dan),
+        None,
+        404,
+    )
+    .await;
+    let heads = c
+        .call(
+            "GET",
+            "/trips/{tripId}/briefing-headers",
+            &p,
+            Some(alice),
+            None,
+            200,
+        )
+        .await;
+    let heads = heads.as_array().unwrap();
+    assert!(heads.iter().all(|h| h.get("sections").is_none()));
+    assert!(heads.iter().any(|h| h["header"]["cityId"] == "FR-2988507"));
+    c.call(
+        "GET",
+        "/trips/{tripId}/briefing-headers",
+        &p,
+        Some(dan),
+        None,
+        404,
+    )
+    .await;
+    let op = "dev:operator1:op@x.com";
+    let dish = [("section", "dish"), ("scopeKey", "FR-2988507")];
+    c.call(
+        "POST",
+        "/operator/research/{section}/{scopeKey}/refresh",
+        &dish,
+        Some(alice),
+        None,
+        403,
+    )
+    .await;
+    let r = c
+        .call(
+            "POST",
+            "/operator/research/{section}/{scopeKey}/refresh",
+            &dish,
+            Some(op),
+            None,
+            202,
+        )
+        .await;
+    assert_eq!(r["status"], "queued");
+    c.call(
+        "POST",
+        "/operator/research/{section}/{scopeKey}/refresh",
+        &[("section", "dish"), ("scopeKey", "FR")],
+        Some(op),
+        None,
+        400,
+    )
+    .await;
+    c.call(
+        "DELETE",
+        "/operator/research/{section}/{scopeKey}",
+        &dish,
+        Some(alice),
+        None,
+        403,
+    )
+    .await;
+    c.call(
+        "DELETE",
+        "/operator/research/{section}/{scopeKey}?year=2027",
+        &[("section", "holidays"), ("scopeKey", "FR")],
+        Some(op),
+        None,
+        204,
+    )
+    .await;
+    c.call(
+        "GET",
+        "/meta/flags/{file}",
+        &[("file", "ZZ.svg")],
+        None,
+        None,
+        404,
+    )
+    .await;
+    c.call(
+        "GET",
+        "/meta/flags/{file}",
+        &[("file", "JP.svg")],
+        None,
+        None,
+        200,
+    )
+    .await;
+    // licence-restricted flags are not served (clients show the emoji)
+    c.call(
+        "GET",
+        "/meta/flags/{file}",
+        &[("file", "CN.svg")],
+        None,
+        None,
+        404,
+    )
+    .await;
+    assert_eq!(b2["header"]["flag"]["path"], "/meta/flags/FR.svg");
     c.call(
         "POST",
         "/trips/{tripId}/stops",
@@ -738,6 +1003,19 @@ async fn every_operation_matches_the_contract() {
         .call("GET", "/shared/{token}/destinations", &pt, None, None, 200)
         .await;
     assert_eq!(sh_dest["items"][0]["country"], "JP");
+    // shared briefing: read only, the owner's home city, stored sections only
+    let sh_b = c
+        .call("GET", "/shared/{token}/briefing", &pt, None, None, 200)
+        .await;
+    let paris_b = sh_b
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["header"]["cityName"] == "Paris")
+        .unwrap();
+    assert_eq!(paris_b["header"]["stateOrProvince"], "Île-de-France");
+    assert_eq!(paris_b["header"]["homeTimezone"], "America/New_York");
+    assert_eq!(paris_b["sections"]["dish"]["status"], "complete");
     c.call(
         "GET",
         "/shared/{token}",
@@ -758,6 +1036,15 @@ async fn every_operation_matches_the_contract() {
         )
         .await;
     let nt = s(&narrow, "token");
+    c.call(
+        "GET",
+        "/shared/{token}/briefing",
+        &[("token", nt.as_str())],
+        None,
+        None,
+        404,
+    )
+    .await;
     c.call(
         "GET",
         "/shared/{token}/today",
@@ -798,57 +1085,7 @@ async fn every_operation_matches_the_contract() {
     )
     .await;
 
-    // destinations and today
-    let dest = c
-        .call(
-            "GET",
-            "/trips/{tripId}/destinations",
-            &p,
-            Some(alice),
-            None,
-            200,
-        )
-        .await;
-    assert_eq!(dest["items"][0]["payments"]["status"], "ready");
-    assert_eq!(dest["items"][0]["fx"]["base"], "JPY");
-    let nohome = c
-        .call(
-            "GET",
-            "/trips/{tripId}/destinations",
-            &p,
-            Some(bob),
-            None,
-            200,
-        )
-        .await;
-    assert_eq!(nohome["needsHomeCountry"], true);
-    c.call(
-        "POST",
-        "/trips/{tripId}/destinations/{country}/refresh",
-        &[("tripId", tid.as_str()), ("country", "JP")],
-        Some(alice),
-        None,
-        202,
-    )
-    .await;
-    c.call(
-        "POST",
-        "/trips/{tripId}/destinations/{country}/refresh",
-        &[("tripId", tid.as_str()), ("country", "JP")],
-        Some(alice),
-        None,
-        429,
-    )
-    .await;
-    c.call(
-        "POST",
-        "/trips/{tripId}/destinations/{country}/refresh",
-        &[("tripId", tid.as_str()), ("country", "FR")],
-        Some(alice),
-        None,
-        400,
-    )
-    .await;
+    // today
     let today = c
         .call(
             "GET",

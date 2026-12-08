@@ -12,6 +12,7 @@ name = "api"
 path = "src/main.rs"
 
 [dependencies]
+triplan-metrics = { path = "../metrics" }
 triplan-domain.workspace = true
 axum.workspace = true
 tokio = { workspace = true, features = ["sync"] }

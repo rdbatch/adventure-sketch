@@ -12,7 +12,17 @@ pub fn identity_from_claims(c: &HashMap<String, String>) -> Option<Identity> {
         email: c.get("email").filter(|e| !e.is_empty()).cloned(),
         email_verified: c.get("email_verified").is_some_and(|v| v == "true"),
         name: c.get("name").filter(|n| !n.is_empty()).cloned(),
+        operator: c
+            .get("cognito:groups")
+            .is_some_and(|g| in_group(g, "operators")),
     })
+}
+
+/// API Gateway HTTP APIs pass a list claim as text, for example `[operators admins]` or `["operators"]`.
+fn in_group(claim: &str, group: &str) -> bool {
+    claim
+        .split(|c: char| c == '[' || c == ']' || c == ',' || c == '"' || c.is_whitespace())
+        .any(|g| g == group)
 }
 
 /// Middleware: copies the authorizer claims of the API Gateway request into an `Identity` extension.
@@ -50,6 +60,18 @@ mod tests {
         let mut c2 = c.clone();
         c2.insert("email_verified".into(), "false".into());
         assert!(!identity_from_claims(&c2).unwrap().email_verified);
+        assert!(!identity_from_claims(&c2).unwrap().operator);
+        for g in [
+            "[operators]",
+            "[admins operators]",
+            "[\"operators\"]",
+            "operators",
+        ] {
+            c2.insert("cognito:groups".into(), g.into());
+            assert!(identity_from_claims(&c2).unwrap().operator, "{g}");
+        }
+        c2.insert("cognito:groups".into(), "[operators-x notoperators]".into());
+        assert!(!identity_from_claims(&c2).unwrap().operator);
         c2.remove("sub");
         assert!(identity_from_claims(&c2).is_none());
     }

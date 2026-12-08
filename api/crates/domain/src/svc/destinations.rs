@@ -1,9 +1,8 @@
 //! Destination info: currency, FX, payment research status and advisory link, per foreign country.
+//! Still used by `/shared/{token}/destinations` and the today view; the member endpoints were replaced by the briefing.
 use super::app::*;
 use crate::countries;
-use crate::error::{ApiError, ApiResult};
 use crate::models::*;
-use crate::ports::EnqueueOutcome;
 
 impl App {
     pub async fn destination_info(
@@ -90,40 +89,6 @@ impl App {
             needs_home_country: false,
             home_currency: home_currency.map(String::from),
             items,
-        }
-    }
-
-    pub async fn list_destinations(&self, uid: &str, tid: &str) -> ApiResult<DestinationList> {
-        self.need(tid, uid, Role::Viewer).await?;
-        let stops = self.load_stops(tid).await?;
-        let (home, cur) = self.home_of(uid).await?;
-        Ok(self
-            .destinations_for(&stops, home.as_deref(), cur.as_deref())
-            .await)
-    }
-
-    /// Editor+. The country must be a stop country of the trip. 1 per 24h per country is enforced by the queue.
-    pub async fn refresh_research(
-        &self,
-        uid: &str,
-        tid: &str,
-        country: &str,
-    ) -> ApiResult<PaymentInfo> {
-        self.need(tid, uid, Role::Editor).await?;
-        if !countries::is_valid(country) {
-            return Err(ApiError::bad("unknown country"));
-        }
-        let stops = self.load_stops(tid).await?;
-        if !stops.iter().any(|s| s.country.as_deref() == Some(country)) {
-            return Err(ApiError::bad("the trip has no stop in that country"));
-        }
-        match self.research.enqueue(country, true).await {
-            Ok(EnqueueOutcome::RateLimited) => Err(ApiError::RateLimited),
-            Ok(_) => Ok(PaymentInfo {
-                status: "pending".into(),
-                ..Default::default()
-            }),
-            Err(_) => Err(ApiError::Internal("research queue".into())),
         }
     }
 }

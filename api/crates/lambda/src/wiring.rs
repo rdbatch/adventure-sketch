@@ -11,6 +11,11 @@ use triplan_domain::ports::*;
 use triplan_domain::store::{Cond, Row, Store, StoreError};
 use triplan_domain::App;
 use triplan_fx::{ddb::DynamoFxStore, memory::MemoryFxStore, source::ErApiSource, FxService};
+use triplan_metrics::{Emf, Unit};
+use triplan_research::briefing::{
+    start_local, BriefingRequester, BriefingWorker, DirObjects, DynamoStatus, HolidayApi,
+    MemoryStatus, ObjectStore, S3Objects, SqsMessages, StatusStore,
+};
 use triplan_research::service::{RefreshGate, RequestOutcome, ResearchRequester};
 use triplan_research::store::{DynamoPaymentStore, MemoryPaymentStore, PaymentStore};
 use triplan_research::{now_secs, wiring::SqsQueue, ResearchError};
@@ -42,11 +47,17 @@ pub fn build_app(store: Arc<dyn Store>) -> App {
             Arc::new(StorePaymentInfo(store.clone())),
         )
     };
+    let pool: Arc<dyn triplan_domain::pool::ResearchPool> = if stub_research {
+        Arc::new(triplan_domain::pool::StubPool::new())
+    } else {
+        Arc::new(triplan_domain::pool::NoopPool)
+    };
     App {
         store,
         fx,
         research,
         payments,
+        pool,
         clock: Arc::new(SystemClock),
         web_base_url: web_base_url(),
     }
@@ -128,12 +139,22 @@ impl ResearchQueue for ResearchAdapter {
             }
         }
         let gate: Option<&dyn RefreshGate> = if force { Some(&marker) } else { None };
-        match self
+        let out = self
             .requester
             .request_gated(country, now, force, gate)
-            .await
-            .map_err(|e| e.to_string())?
-        {
+            .await;
+        let label = match &out {
+            Ok(RequestOutcome::Queued) => "queued",
+            Ok(RequestOutcome::NotNeeded) => "already_fresh",
+            Ok(RequestOutcome::RateLimited) => "rate_limited",
+            Err(_) => "error",
+        };
+        Emf::new()
+            .dim("Outcome", label)
+            .group(&[&["Outcome"]])
+            .metric("ResearchRequests", 1.0, Unit::Count)
+            .emit();
+        match out.map_err(|e| e.to_string())? {
             RequestOutcome::Queued => Ok(EnqueueOutcome::Queued),
             RequestOutcome::NotNeeded => Ok(EnqueueOutcome::AlreadyFresh),
             RequestOutcome::RateLimited => Ok(EnqueueOutcome::RateLimited),
@@ -147,10 +168,19 @@ pub struct PaymentAdapter(pub Arc<dyn PaymentStore>);
 #[async_trait]
 impl PaymentInfoStore for PaymentAdapter {
     async fn get(&self, country: &str, now: DateTime<Utc>) -> Option<PaymentInfo> {
-        let rec = self.0.get(country).await.ok()??;
-        if !rec.is_fresh(now.timestamp()) {
-            return None;
-        }
+        let rec = self.0.get(country).await;
+        let (res, rec) = match rec {
+            Ok(Some(r)) if r.is_fresh(now.timestamp()) => ("hit", Some(r)),
+            Ok(Some(_)) => ("stale", None),
+            Ok(None) => ("miss", None),
+            Err(_) => ("error", None),
+        };
+        Emf::new()
+            .dim("Result", res)
+            .group(&[&["Result"]])
+            .metric("ResearchCacheReads", 1.0, Unit::Count)
+            .emit();
+        let rec = rec?;
         serde_json::from_value(serde_json::to_value(rec.to_info()).ok()?).ok()
     }
 }
@@ -169,12 +199,36 @@ fn fx_service(client: Option<(&aws_sdk_dynamodb::Client, &str)>) -> Result<FxSer
     })
 }
 
+fn noop_pool() -> Arc<dyn triplan_domain::pool::ResearchPool> {
+    Arc::new(triplan_domain::pool::NoopPool)
+}
+
 /// The Lambda app: DynamoDB, live FX, research through SQS (`QUEUE_URL`; without it research is not started).
+/// The briefing pool needs `QUEUE_URL` and `RESEARCH_BUCKET` (read only: the API never writes the bucket).
 pub async fn lambda_app(table: &str) -> Result<App, String> {
     let conf = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
     let ddb = aws_sdk_dynamodb::Client::new(&conf);
     let store: Arc<dyn Store> = Arc::new(DynamoStore::new(ddb.clone(), table));
     let pay: Arc<dyn PaymentStore> = Arc::new(DynamoPaymentStore::new(ddb.clone(), table));
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let pool = match (env("QUEUE_URL"), env("RESEARCH_BUCKET")) {
+        (Some(url), Some(bucket)) => {
+            let status: Arc<dyn StatusStore> = Arc::new(DynamoStatus::new(ddb.clone(), table));
+            Arc::new(crate::pool::PoolAdapter {
+                status: status.clone(),
+                objects: Arc::new(S3Objects::from_conf(&conf, bucket)),
+                requester: BriefingRequester {
+                    status,
+                    queue: Arc::new(SqsMessages {
+                        client: aws_sdk_sqs::Client::new(&conf),
+                        url,
+                    }),
+                    daily_search_cap: triplan_research::wiring::daily_search_cap_from_env(),
+                },
+            }) as Arc<dyn triplan_domain::pool::ResearchPool>
+        }
+        _ => noop_pool(),
+    };
     let research: Arc<dyn ResearchQueue> =
         match std::env::var("QUEUE_URL").ok().filter(|u| !u.is_empty()) {
             Some(url) => {
@@ -190,9 +244,39 @@ pub async fn lambda_app(table: &str) -> Result<App, String> {
         fx: Arc::new(FxAdapter(fx_service(Some((&ddb, table)))?)),
         research,
         payments: Arc::new(PaymentAdapter(pay)),
+        pool,
         clock: Arc::new(SystemClock),
         web_base_url: web_base_url(),
         store,
+    })
+}
+
+/// Local briefing pool with real Bedrock and AgentCore: status rows in DynamoDB Local (or memory), files in
+/// `RESEARCH_DIR` (default `.research`, the stand-in for the bucket), jobs on an in-process queue.
+async fn local_pool(
+    ddb: &Option<(aws_sdk_dynamodb::Client, String)>,
+) -> Arc<dyn triplan_domain::pool::ResearchPool> {
+    let conf = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+    let status: Arc<dyn StatusStore> = match ddb {
+        Some((c, t)) => Arc::new(DynamoStatus::new(c.clone(), t)),
+        None => Arc::new(MemoryStatus::default()),
+    };
+    let dir = std::env::var("RESEARCH_DIR").unwrap_or_else(|_| ".research".into());
+    let objects: Arc<dyn ObjectStore> = Arc::new(DirObjects(dir.into()));
+    let worker = Arc::new(BriefingWorker {
+        status: status.clone(),
+        objects: objects.clone(),
+        ai: triplan_research::wiring::build_sections(&conf),
+        holidays: Arc::new(HolidayApi::new()),
+    });
+    Arc::new(crate::pool::PoolAdapter {
+        status: status.clone(),
+        objects,
+        requester: BriefingRequester {
+            status,
+            queue: Arc::new(start_local(worker)),
+            daily_search_cap: triplan_research::wiring::daily_search_cap_from_env(),
+        },
     })
 }
 
@@ -202,6 +286,12 @@ pub async fn local_app(
     store: Arc<dyn Store>,
     ddb: Option<(aws_sdk_dynamodb::Client, String)>,
 ) -> Result<App, String> {
+    let pool: Arc<dyn triplan_domain::pool::ResearchPool> =
+        if std::env::var("RESEARCH_MODE").is_ok_and(|m| m == "bedrock") {
+            local_pool(&ddb).await
+        } else {
+            Arc::new(triplan_domain::pool::StubPool::new())
+        };
     let pay: Arc<dyn PaymentStore> = match &ddb {
         Some((c, t)) => Arc::new(DynamoPaymentStore::new(c.clone(), t)),
         None => Arc::new(MemoryPaymentStore::default()),
@@ -221,6 +311,7 @@ pub async fn local_app(
             store: store.clone(),
         }),
         payments: Arc::new(PaymentAdapter(pay)),
+        pool,
         clock: Arc::new(SystemClock),
         web_base_url: web_base_url(),
         store,

@@ -3,6 +3,7 @@ import { api } from "../api/api";
 import { errorMessage } from "../api/client";
 import { logout } from "../auth/auth";
 import { countryOptions, useCountries } from "../lib/countries";
+import { HomeCityPicker } from "../HomeCity";
 import { Banner, Empty, EntityForm, Loading, useLoad } from "../ui";
 
 export function Profile() {
@@ -51,6 +52,10 @@ export function Profile() {
           }}
         />
         {u.homeCurrency && <p className="muted">Home currency: {u.homeCurrency}</p>}
+        <HomeCityPicker
+          initial={u.homeCity ? `${u.homeCity.name}, ${u.homeCity.countryName}` : ""}
+          onSaved={() => { setMsg({ kind: "info", text: "Home city saved." }); void me.reload(); }}
+        />
       </section>
 
       <section>

@@ -38,14 +38,14 @@ EventBridge daily ──> Lambda "fx-refresh" ──> open.er-api.com ──> Dy
 
 | Entity | Key fields |
 |---|---|
-| User | id (Cognito sub), email, displayName, homeCountry, homeCurrency |
+| User | id (Cognito sub), email, displayName, homeCountry, homeCurrency, homeCityId |
 | Trip | id, name, startDate?, endDate?, description?, private, ownerId, version |
 | Member | tripId, userId, role (owner/editor/viewer), denormalized trip name, dates, cities, private |
 | Pending member | tripId, id `pend_<ulid>`, email, role |
 | Invite | id, token, tripId, email, role, expiresAt (single use, bound to one verified email) |
 | Companion | ownerId, id `cmp_<ulid>`, email, userId? (set after first login), status active/pending |
 | AutoAddOptOut | userId, ownerId (the user stopped being auto-added by that owner) |
-| Stop (city) | id, version, name, country?, timezone?, arrival/departure dates?, rank |
+| Stop (city) | id, version, name, country?, timezone?, cityId?, arrival/departure dates?, rank |
 | Item | id, version, stopId, title, category, status, notes, url, skipReason, parentId?, rank |
 | Lodging | id, version, stopId?, name, check-in/out date and time, confirmation |
 | Leg | id, version, mode, from/to, departAt, departTz, arriveAt, arriveTz, carrier, number |
@@ -93,7 +93,9 @@ Table `triplan` (on-demand billing). Keys: `PK`, `SK`. GSI1: `GSI1PK`, `GSI1SK` 
 | Day entry | `TRIP#<tid>` | `DAY#<yyyy-mm-dd>#ENTRY#<eid>` | version, rank |
 | ShareLink | `TRIP#<tid>` | `SHARE#<id>` | tokenHash, hint, sections, label, expiresAt, createdAt; GSI2PK=`SHARE#<token-hash>`, GSI2SK=`SHARE` |
 | FX latest (global) | `FX` | `LATEST` | base, asOf, rates (map, about 5 KB) |
-| Payment info (global) | `PAY#<country>` | `INFO` | status, data, researchedAt, expiresAt, lockUntil, ttl |
+| Payment info (global) | `PAY#<country>` | `INFO` | status, data, researchedAt, expiresAt, lockUntil, ttl (old Money tab; read as a money fallback until removed) |
+| Briefing research status (global) | `RESEARCH#<ISO2 or cityId>` | `<section>` or `holidays#<year>` | status (running/ready/failed), jobId, lockUntil, attempts, failedAt, reason, researchedAt, invalid. No content (content is in S3, 8a) |
+| Briefing search budget | `RESEARCHCAP#<yyyy-mm-dd>` | `SEARCHES` | n (searches used today), ttl |
 
 IDs are ULIDs, so lists sort by creation time. Tokens are stored as SHA-256 hashes only; the raw token is never stored. An invite token is returned once, by `createInvite`. A share link token and URL are returned once, by `createShareLink` (`ShareLinkCreated`); list and update return metadata only (id, label, sections, expiresAt, createdAt, `hint` = last 4 characters). A lost link cannot be recovered: revoke it and create a new one. The web app shows the new link in a one-time box ("copy now, it will not be shown again").
 
@@ -173,7 +175,7 @@ Section-to-data map:
 | `lodging` | lodgings without `confirmation`. |
 | `legs` | legs without `confirmation`. |
 | `days` | days and entries. `DayEntry.itemId` is kept only when `lists` or `skipped` is shared, `legId` only when `legs` is shared. |
-| `destinations` | `/shared/{token}/destinations`, using the owner's home currency. |
+| `destinations` | `/shared/{token}/destinations`, using the owner's home currency, and `/shared/{token}/briefing` (read-only briefing of every stop for the owner's home city; stored research only, a public read never starts research). |
 
 Stops are exposed in full by `summary`. Without `summary`, `lists`, `skipped` and `days` expose only the stops that something visible points at (a visible item, a day's stop), reduced to name, country and dates, so a link for one list does not reveal the whole route. Sections that carry ids of other objects (`lodging` with `stopId`, `legs` with `fromStopId` and `toStopId`, `days` with `itemId` and `legId`) expose those ids even when the object they name is hidden; the ids are opaque ULIDs and carry no data. Free-text `notes` fields are shared as written. The web app warns the owner of this when creating a link.
 
@@ -209,10 +211,49 @@ Country data: the backend owns a static table (code, name, currencies, IANA time
 - Choice: Amazon Bedrock. It stays inside the AWS accounts, uses IAM (no API keys to store), and bills to the same account.
 - Web grounding: the research Lambda must not answer from model memory. It runs an agent loop with two tools: `search(query)` (Amazon Bedrock AgentCore Web Search, an AWS-managed connector on an AgentCore Gateway in the same region, called with the Lambda role over SigV4; queries stay in AWS, $7 per 1,000) and `fetch(url)`. The model returns JSON that matches `PaymentInfo`, with `sources[]`. A result with no sources is rejected and retried once, then stored as `failed`.
 - Model: Amazon Ergo-1.0 on Bedrock (default profile `us.amazon.ergo-1.0`, a reasoning model, 1.10 USD in / 3.30 USD out per 1M tokens, billed under Amazon Bedrock so the Bedrock budget alarm and AWS credits apply), tool use via the Converse API. Model ID is config (`BEDROCK_MODEL_ID`).
-- Inputs and abuse: `country` must be in the country table and the trip must have a stop in it (`refresh` and stop writes both check). Unknown codes never start a job.
+- Inputs and abuse: `country` must be in the country table and the trip must have a stop in it (stop writes check). Unknown codes never start a job.
 - `fetch` tool rules (SSRF): http and https only, ports 80 and 443 only. Resolve DNS first and refuse private, loopback, link-local and metadata addresses (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, ::1, fc00::/7, fe80::/10), including after redirects (follow at most 3, re-check each). Also refuse the Lambda runtime API on 127.0.0.1:9001. Response size cap 1 MB, timeout 10 s, text content types only.
 - Poisoning: fetched pages are untrusted and the result is cached for all users. Output is validated against a strict schema: enums for acceptance, length-limited strings (see openapi), unknown fields dropped, at most 10 sources. Web renders all text as plain text, never HTML or markdown.
 - Cost control: one job per country per 90 days, `refresh` limited to 1 per 24h per country (a conditional put of a marker row, written only after the research lock was taken; a refused refresh restores the row), per job at most 8 search/fetch calls, 60k characters of page text, 150k input tokens and 40k output tokens (reasoning counts as output; 8192 per call) (both attempts of a job share one budget), a per-account daily job cap in code (default 20, one slot per job, not per retry), and a CloudWatch/Budgets alarm. The Lambda fails soft (status `failed`) when the search gateway or Bedrock access is missing.
+
+## 8a. Destination briefing and the research pool
+
+`GET /trips/{tid}/stops/{sid}/briefing` (any member) returns header facts and ten sections for one stop. The old member endpoints `GET /trips/{tid}/destinations` and the user refresh were removed once the web app moved to the briefing. `GET /shared/{token}/destinations` and `PaymentInfo` stay until the share view uses `/shared/{token}/briefing`; `PAY#` rows stay a money fallback until then.
+
+City identity: a city is `<ISO2>-<GeoNames id>` (`cityId`, for example `JP-1850147`), from the embedded GeoNames table (`cities.tsv`, regenerated by `api/crates/domain/scripts/gen_cities.py`). `Stop.cityId` is optional and validated (country must match; an unset country and timezone are filled from the city). A stop without one gets `needsCity: true` and no sections. Older stops get a `cityId` on read when `(name, country)` matches exactly one city; it is derived per read, never written back, so a read never conflicts with an editor.
+
+Header only: `GET /trips/{tid}/briefing-headers` returns the header of every stop (no sections, no research read or started), for the Summary city cards. The header carries `stateOrProvince` (GeoNames admin1, also on `CitySuggestion`).
+
+Profile: `homeCityId` (omit-safe on PUT). `GET /me` adds the read-only `homeCity` and `needsHomeCity`. Setting the city sets `homeCountry` (and `homeCurrency` unless sent). The home city is only used for the time difference.
+
+Where each fact comes from (facts are never researched):
+
+| Field | Source |
+|---|---|
+| country name, currency | country table (`countries.rs`) |
+| language | static table (`facts.rs`) |
+| city timezone | GeoNames tz of the city |
+| hours from home | computed per request from the two IANA zones on the arrival date (and departure date when DST changes in between); never stored |
+| FX | existing FX rates (`FX/LATEST`) |
+| advisory link | fixed per-country table (US home country only), never model output |
+| flag | vendored Commons SVGs with a committed licence table, served by `GET /meta/flags/<ISO2>.svg` |
+| plugs, voltage, frequency | static table (`facts.rs`, IEC World Plugs) |
+| holidays | Nager.Date public holiday API, cached per country per year |
+| money, transit, airport, crime, customs, laws, weather, dish | AI research (section 8) |
+
+Sections: country level = money, plugs, customs, laws, holidays; city level = transit, airport, crime, weather, dish. Each section has its own `status` (`pending`, `complete`, `failed`), `origin`, `researchedAt`, `sources`, and typed `data` (openapi `<Name>Data`). Crime and laws carry `checkOfficialSources: true`. Weather holds 12 months of climate normals (high, low, rainy days), plus the trip months. Holidays are filtered to the stop dates; a stay across New Year reads two year files.
+
+Policy (domain crate, `pool.rs`, the same for every backend): a result older than 365 days is stale; it is still served (`stale: true`) while a new job runs. A failed key is not retried for 30 minutes. Reading a briefing and every stop write (create trip, add or change a stop) start jobs for keys that are missing, stale or failed past the cool-down. A key with a fresh result never starts a job, so user B reading Tokyo after user A costs nothing. Operators (Cognito group `operators`, `cognito:groups` claim) can refresh or invalidate one key (`/operator/research/...`); every call writes an audit log line. There is no user refresh.
+
+Storage: content lives only in the private research bucket `triplan-<stage>-research-<account>-<region>` (S3-managed encryption, public access blocked, TLS only, RETAIN). One JSON file per result: `research/country/<ISO2>/<section>.json`, `research/city/<ISO2>-<geonameId>/<section>.json`, `research/country/<ISO2>/holidays-<year>.json`, each with `schemaVersion`, `key`, `data`, `researchedAt`, `model`, `sources`. Only the research Lambda can write (`s3:PutObject` on `research/*` plus a bucket policy that denies writes by anyone else); the API Lambda has `s3:GetObject` only. An S3 PUT replaces an object atomically, so a reader never sees a half-written file; two writers mean the last write wins. Old `PAY#` rows stay until the old Money tab is removed; nothing else of research lives in DynamoDB except the status rows.
+
+Status and locks: one DynamoDB row per (scope, section) (section 4). A job takes its lock with one conditional update on the row of its first section (no row, not running, or `lockUntil` passed), so one key never has two jobs in flight; the SQS message carries the `jobId`, and a duplicate or replaced delivery is skipped. Order of a job: write the files, then flip the rows to `ready` (conditional on `jobId`). A reader that sees `researchedAt` on a row reads the file; with no row or an `invalid` row it treats the result as missing. Failed jobs keep the old `researchedAt`, so old data stays visible while the section shows the last failure.
+
+Jobs (one SQS message each, same queue, `maxConcurrency` 2, no reserved concurrency): `money` (country), `customs_laws` (country, customs and laws share sources), `getting_around` (city, transit and airport), `crime`, `weather`, `dish` (city), and `holidays` per country and year (Nager.Date, no AI, no search). A new city with a new country costs 6 AI jobs; a second city in a known country costs 4. Each AI job has at most 4 search/fetch calls, 80k input and 24k output tokens, one retry on invalid output inside the same budget. The daily budget is counted in searches (`DAILY_SEARCH_CAP`, default 300), not jobs: at the cap new jobs are refused (`Capped`, the section stays pending) until the next UTC day. The `AgentCoreSearches` alarm guards AgentCore spend.
+
+Validation: every section has a strict schema (`api/crates/research/src/sections.rs`, same fields and caps as openapi). Unknown fields are dropped; strings lose control characters, HTML tags and URLs, and are cut at a sentence end; placeholders ("N/A", "TBD", lorem ipsum) count as missing; enums and number ranges must match; weather needs all 12 months once each. Sources must be https URLs the agent saw in a search result or fetched (`ssrf.rs` guards every fetch). Empty output fails with `no_content`. The failure code (`failureReason`) is stored on the status row and logged.
+
+Local and tests: `RESEARCH_MODE=stub` uses `StubPool`, which stores canned data for every section at once (fixed data for Tokyo, Paris, Sao Paulo; generic for others). In the local server a dev user id starting with `operator` acts as an operator.
 
 ## 9. Async flow
 
@@ -226,7 +267,7 @@ Country data: the backend owns a static table (code, name, currencies, IANA time
 - `docker-compose.yml` runs DynamoDB Local on `:8000`.
 - `cargo run -p triplan-local` serves the same axum router as Lambda on `:3001`, with the dev auth layer injected (see 5). Env: `DYNAMODB_ENDPOINT=http://localhost:8000`.
 - The local server creates the table on start if it is missing.
-- Research locally: an in-process queue replaces SQS. `RESEARCH_MODE=stub` returns canned data; `RESEARCH_MODE=bedrock` uses real AWS credentials. FX needs internet or a stub item.
+- Research locally: an in-process queue replaces SQS. `RESEARCH_MODE=stub` returns canned data; `RESEARCH_MODE=bedrock` uses real AWS credentials. FX needs internet or a stub item. With `bedrock`, briefing files go to `RESEARCH_DIR` (default `.research`, the local stand-in for the bucket; written via temp file and rename) and status rows to DynamoDB Local (or memory).
 - `npm run dev` in `web/` serves `:5173` and proxies `/api/*` to `:3001`, stripping `/api`. The API has no prefix.
 - `make setup`, `make dev`, `make test`, `make build` at the root.
 - Not testable locally: Cognito hosted UI and PKCE callback, Google OAuth client creation (a human puts id and secret in Secrets Manager before the first deploy), AgentCore web search, Bedrock model access. One manual login smoke test on `dev` covers Cognito.
@@ -276,8 +317,8 @@ These are the hand-off points between the backend, web and infra workers.
 ### Lambda artifacts
 | Bin | Purpose | Env vars |
 |---|---|---|
-| `api` | HTTP API (axum via `lambda_http`) | `TABLE_NAME`, `QUEUE_URL`, `FX_BASE_URL` (default `https://open.er-api.com/v6`), `STAGE` |
-| `research` | SQS consumer, Bedrock research | `TABLE_NAME`, `BEDROCK_MODEL_ID`, `AGENTCORE_GATEWAY_URL`, `AGENTCORE_REGION`, `DAILY_JOB_CAP` |
+| `api` | HTTP API (axum via `lambda_http`) | `TABLE_NAME`, `QUEUE_URL`, `RESEARCH_BUCKET`, `DAILY_SEARCH_CAP`, `FX_BASE_URL` (default `https://open.er-api.com/v6`), `STAGE` |
+| `research` | SQS consumer, Bedrock research, briefing jobs | `TABLE_NAME`, `RESEARCH_BUCKET`, `BEDROCK_MODEL_ID`, `AGENTCORE_GATEWAY_URL`, `AGENTCORE_REGION`, `DAILY_JOB_CAP`, `DAILY_SEARCH_CAP` |
 | `fx-refresh` | daily FX refresh | `TABLE_NAME`, `FX_BASE_URL` |
 
 - Build: `cargo lambda build --release --arm64` in `api/`. Output: `api/target/lambda/<bin>/bootstrap` for each bin (`api`, `research`, `fx-refresh`).

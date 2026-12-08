@@ -4,8 +4,9 @@ import { api } from "../api/api";
 import { countryOptions, useCountries } from "../lib/countries";
 import { fmtRange, isDate } from "../lib/dates";
 import { suggestedMonthDate } from "../DateRange";
-import { Empty, EntityForm, toBody, Text, type FieldSpec } from "../ui";
+import { Empty, EntityForm, toBody, Text, useLoad, type FieldSpec } from "../ui";
 import { useTrip } from "./context";
+import { CityFacts } from "./CityFacts";
 import { CityList, LegList, LodgingList, StayByDay, ItemLine } from "./views";
 import type { S } from "../api/client";
 
@@ -90,6 +91,7 @@ export function Summary() {
   const [adding, setAdding] = useState(false);
   const [editingTrip, setEditingTrip] = useState(false);
   const [editId, setEditId] = useState<string>();
+  const me = useLoad(api.me, []).data;
   const stops = trip.stops ?? [];
   // Empty-state buttons for people who can edit. They open the add form on the tab that owns it.
   const goAdd = (tab: string, label: string) => canEdit && <button className="small" onClick={() => nav(`/trips/${trip.id}/${tab}?add=1`)}>{label}</button>;
@@ -106,6 +108,7 @@ export function Summary() {
         <h3>Cities</h3>
         <CityList
           stops={stops}
+          facts={(s) => <CityFacts tripId={trip.id} stop={s as S["Stop"]} me={me} />}
           actions={(s) =>
             canEdit &&
             (editId === s.id ? (

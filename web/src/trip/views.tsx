@@ -2,14 +2,17 @@ import type { ReactNode } from "react";
 import type { S } from "../api/client";
 import { eachDay, fmtDate, fmtLocal, fmtRange, nights } from "../lib/dates";
 import { CATEGORIES, lodgingForDate, sortStops, STATUS_LABEL, stopForDate } from "../lib/trip";
+import { useCountries } from "../lib/countries";
 import { Empty, SafeLink, Text } from "../ui";
 
 // Read-only building blocks shared by the member workspace and the public /s/<token> page.
 // Every string is rendered as React text, never as HTML.
 
-type CityStop = S["SharedStop"] & { advisoryUrl?: string };
+type CityStop = S["SharedStop"];
 
-export function CityList({ stops, actions }: { stops: CityStop[]; actions?: (s: CityStop) => ReactNode }) {
+export function CityList({ stops, actions, facts }: { stops: CityStop[]; actions?: (s: CityStop) => ReactNode; facts?: (s: CityStop) => ReactNode }) {
+  const countries = useCountries();
+  const countryName = (code?: string) => countries.find((c) => c.code === code)?.name ?? code;
   if (!stops.length) return <Empty>No cities yet.</Empty>;
   return (
     <ol className="cards">
@@ -17,15 +20,11 @@ export function CityList({ stops, actions }: { stops: CityStop[]; actions?: (s: 
         <li key={s.id} className="card">
           <h4>{s.name}</h4>
           <p className="muted">
-            {s.country}
+            {countryName(s.country)}
             {s.country && (s.arrivalDate || s.departureDate) ? " · " : ""}
             {fmtRange(s.arrivalDate, s.departureDate)}
           </p>
-          {s.advisoryUrl && (
-            <p>
-              <SafeLink url={s.advisoryUrl}>Travel advisory</SafeLink>
-            </p>
-          )}
+          {facts?.(s)}
           <Text>{s.notes}</Text>
           {actions?.(s)}
         </li>

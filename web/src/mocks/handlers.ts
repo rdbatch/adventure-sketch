@@ -95,7 +95,7 @@ function destinations(t: Trip): S["DestinationList"] {
       country: s.country,
       countryName: c?.name,
       currency: c?.currencies[0] ?? "USD",
-      fx: { base: c?.currencies[0] ?? "USD", quote: db.me.homeCurrency ?? "USD", rate: 0.65, asOf: "2026-03-01T00:00:00Z", source: "Rates by open.er-api.com" },
+      fx: { base: c?.currencies[0] ?? "USD", quote: db.me.homeCurrency ?? "USD", rate: 0.65, asOf: "2026-03-01T00:00:00Z", source: "Rates By Exchange Rate API (https://www.exchangerate-api.com)" },
       payments: polls < 2 ? { status: "pending" } : { status: "ready", cashUsage: "Cash is rarely needed.", tips: "Tap to pay works almost everywhere.", cardAcceptance: { visa: "widespread", mastercard: "widespread", amex: "limited" }, sources: [{ url: "https://example.com/pay", title: "Example guide" }], researchedAt: "2026-03-01T00:00:00Z" },
       advisoryUrl: "https://travel.state.gov/",
     });

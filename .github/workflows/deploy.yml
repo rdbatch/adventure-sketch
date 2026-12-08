@@ -180,11 +180,15 @@ jobs:
           fill "@@COGNITO_CLIENT_ID@@" "$(out UserPoolClientId)"
           fill "@@COGNITO_REDIRECT_URI@@" "$(out CognitoRedirectUri)"
           fill "@@COGNITO_LOGOUT_URI@@" "$(out CognitoLogoutUri)"
-          if grep -rF "@@COGNITO_" web-dist; then echo "placeholder left in build"; exit 1; fi
+          fill "@@RUM_APP_MONITOR_ID@@" "$(out RumAppMonitorId)"
+          fill "@@RUM_IDENTITY_POOL_ID@@" "$(out RumIdentityPoolId)"
+          fill "@@RUM_REGION@@" "$(out RumRegion)"
+          fill "@@RUM_SAMPLE_RATE@@" "$(out RumSampleRate)"
+          if grep -rF -e "@@COGNITO_" -e "@@RUM_" web-dist; then echo "placeholder left in build"; exit 1; fi
           # Non-secret URLs for the run summary (the account id inside them is masked by GitHub).
           {
             echo "### $STACK outputs"
-            for k in WebUrl ApiUrl CognitoDomain GoogleRedirectUri SearchGatewayUrl; do echo "- $k: $(out "$k")"; done
+            for k in WebUrl ApiUrl DashboardUrl CognitoDomain GoogleRedirectUri SearchGatewayUrl RumAppMonitorName RumAppMonitorId RumIdentityPoolId; do echo "- $k: $(out "$k")"; done
           } >> "$GITHUB_STEP_SUMMARY"
           {
             echo "WEB_BUCKET=$(out WebBucketName)"

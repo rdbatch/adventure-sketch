@@ -9,6 +9,8 @@ use crate::{PaymentData, ResearchError, Researcher};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Instant;
+use triplan_metrics::{ms_since, Emf, Unit};
 
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
@@ -144,6 +146,47 @@ struct Budget {
     in_tokens: u32,
     out_tokens: u32,
     page_chars: usize,
+    searches: u32,
+    fetches: u32,
+    fetch_failures: u32,
+    throttles: u32,
+    search_ms: Vec<f64>,
+    fetch_ms: Vec<f64>,
+    /// Top URLs of each search, the source fallback when nothing was fetched.
+    hit_urls: Vec<String>,
+}
+
+impl Budget {
+    /// One EMF line per job, whatever the outcome: tokens, tool calls, tool latency, Bedrock throttles.
+    fn emit(&self) {
+        let mut m = Emf::new()
+            .dim("Tool", "search")
+            .group(&[&["Tool"]])
+            .metric("ResearchToolCalls", f64::from(self.searches), Unit::Count)
+            .group(&[&[]])
+            .metric(
+                "ResearchInputTokens",
+                f64::from(self.in_tokens),
+                Unit::Count,
+            )
+            .metric(
+                "ResearchOutputTokens",
+                f64::from(self.out_tokens),
+                Unit::Count,
+            )
+            .metric("BedrockThrottles", f64::from(self.throttles), Unit::Count)
+            .metric("FetchFailures", f64::from(self.fetch_failures), Unit::Count)
+            .metrics("SearchLatencyMs", &self.search_ms, Unit::Milliseconds)
+            .metrics("FetchLatencyMs", &self.fetch_ms, Unit::Milliseconds);
+        m = m.prop("fetchCalls", self.fetches);
+        m.emit();
+        // The fetch count is its own line: one metric name, one dimension value per line.
+        Emf::new()
+            .dim("Tool", "fetch")
+            .group(&[&["Tool"]])
+            .metric("ResearchToolCalls", f64::from(self.fetches), Unit::Count)
+            .emit();
+    }
 }
 
 pub struct AgentResearcher {
@@ -173,12 +216,27 @@ impl AgentResearcher {
         country: &str,
         used: &mut Budget,
     ) -> Result<PaymentData, ResearchError> {
-        let tools = tools();
+        let user = format!(
+            "Research payment methods for the country with ISO 3166-1 alpha-2 code {country}: cash usage, Visa/Mastercard/Amex acceptance, ATMs, tipping and contactless tips."
+        );
+        self.attempt_with(SYSTEM_PROMPT, user, &tools(), &validate, country, used)
+            .await
+    }
+
+    /// One conversation: the model researches with `search` and `fetch`, then calls `submit_result`,
+    /// whose input goes through `check` (with the URLs the agent saw). `label` is only for logs.
+    async fn attempt_with<T>(
+        &self,
+        system: &str,
+        user: String,
+        tools: &[ToolSpec],
+        check: &Check<T>,
+        country: &str,
+        used: &mut Budget,
+    ) -> Result<T, ResearchError> {
         let mut msgs = vec![Message {
             role: Role::User,
-            content: vec![Block::Text(format!(
-                "Research payment methods for the country with ISO 3166-1 alpha-2 code {country}: cash usage, Visa/Mastercard/Amex acceptance, ATMs, tipping and contactless tips."
-            ))],
+            content: vec![Block::Text(user)],
         }];
         let mut observed: HashSet<String> = HashSet::new();
         // Pages actually read; the last-resort source list when the model cannot produce a valid one.
@@ -190,10 +248,27 @@ impl AgentResearcher {
             {
                 return Err(ResearchError::Budget("token budget used up".into()));
             }
-            let resp = self
-                .llm
-                .converse(SYSTEM_PROMPT, &msgs, &tools, self.cfg.per_call_tokens)
-                .await?;
+            // Bedrock throttling: wait and retry the same call (2 s, 6 s, 15 s), then give up.
+            let mut waits = [2u64, 6, 15].into_iter();
+            let resp = loop {
+                match self
+                    .llm
+                    .converse(system, &msgs, tools, self.cfg.per_call_tokens)
+                    .await
+                {
+                    Ok(r) => break r,
+                    Err(e) => {
+                        if !matches!(&e, ResearchError::Model(m) if m.contains("hrottl")) {
+                            return Err(e);
+                        }
+                        used.throttles += 1;
+                        match waits.next() {
+                            Some(s) => tokio::time::sleep(std::time::Duration::from_secs(s)).await,
+                            _ => return Err(e),
+                        }
+                    }
+                }
+            };
             used.out_tokens += resp.output_tokens;
             used.in_tokens += resp.input_tokens;
             msgs.push(Message {
@@ -227,7 +302,7 @@ impl AgentResearcher {
                 return match (text.find('{'), text.rfind('}')) {
                     (Some(a), Some(z)) if a < z => {
                         match serde_json::from_str::<Value>(&text[a..=z]) {
-                            Ok(v) => validate(&v, &observed),
+                            Ok(v) => check(&v, &observed),
                             Err(_) => {
                                 Err(ResearchError::Invalid("model returned no result".into()))
                             }
@@ -245,11 +320,17 @@ impl AgentResearcher {
             let mut results = Vec::new();
             for (id, name, input) in uses {
                 if name == "submit_result" {
-                    let mut r = validate(&input, &observed);
-                    // After one correction, a still-missing source list is filled from the pages the agent read.
+                    let mut r = check(&input, &observed);
+                    // After one correction, a still-missing source list is filled from the pages the agent read
+                    // (or, with no page read, from the top search hits).
                     let src_err = matches!(&r, Err(ResearchError::Invalid(m)) if reason_code(m).starts_with("sources_"));
-                    if src_err && fixes >= 1 && !fetched.is_empty() {
-                        let list: Vec<Value> = fetched
+                    let pool = if fetched.is_empty() {
+                        &used.hit_urls
+                    } else {
+                        &fetched
+                    };
+                    if src_err && fixes >= 1 && !pool.is_empty() {
+                        let list: Vec<Value> = pool
                             .iter()
                             .take(5)
                             .map(|u| json!({"url": u, "title": host_of(u)}))
@@ -257,7 +338,7 @@ impl AgentResearcher {
                         let mut v = input.clone();
                         if let Some(o) = v.as_object_mut() {
                             o.insert("sources".into(), Value::Array(list));
-                            r = validate(&v, &observed);
+                            r = check(&v, &observed);
                             tracing::warn!(country, "research sources taken from fetched pages");
                         }
                     }
@@ -331,8 +412,14 @@ impl AgentResearcher {
                 let Some(q) = q else {
                     return ("query must be one non-empty string".into(), true);
                 };
-                match self.searcher.search(q).await {
+                let t = Instant::now();
+                let found = self.searcher.search(q).await;
+                used.searches += 1;
+                used.search_ms.push(ms_since(t));
+                match found {
                     Ok(hits) => {
+                        used.hit_urls
+                            .extend(hits.iter().take(2).map(|h| h.url.clone()));
                         let mut body = String::new();
                         for h in &hits {
                             if let Some(n) = norm_url(&h.url) {
@@ -361,7 +448,14 @@ impl AgentResearcher {
                         true,
                     );
                 }
-                match self.fetcher.fetch(u).await {
+                let t = Instant::now();
+                let got = self.fetcher.fetch(u).await;
+                used.fetches += 1;
+                used.fetch_ms.push(ms_since(t));
+                if got.is_err() {
+                    used.fetch_failures += 1;
+                }
+                match got {
                     Ok(p) => {
                         let room = self.cfg.max_page_chars - used.page_chars;
                         let text: String = p.text.chars().take(room).collect();
@@ -389,18 +483,92 @@ impl AgentResearcher {
     }
 }
 
+/// Validator of a `submit_result` input, given the URLs the agent saw.
+pub type Check<T> = dyn Fn(&Value, &HashSet<String>) -> Result<T, ResearchError> + Send + Sync;
+
+/// What one job used, for the daily search budget and the cost log.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Usage {
+    pub searches: u32,
+    pub fetches: u32,
+    pub input_tokens: u32,
+    pub output_tokens: u32,
+}
+
+/// A research task other than payments (briefing sections): prompts, the `submit_result` schema and
+/// the validator of its input.
+pub struct Task<T> {
+    pub system: String,
+    pub user: String,
+    pub submit_schema: Value,
+    pub check: Box<Check<T>>,
+}
+
+impl AgentResearcher {
+    /// Runs a task with one retry on invalid output (both attempts share one budget).
+    pub async fn run_task<T>(
+        &self,
+        task: &Task<T>,
+        label: &str,
+    ) -> (Result<T, ResearchError>, Usage) {
+        let mut tools = tools();
+        tools.retain(|t| t.name != "submit_result");
+        tools.push(ToolSpec {
+            name: "submit_result",
+            description: "Submit the final answer. Call once, when done.",
+            schema: task.submit_schema.clone(),
+        });
+        let mut used = Budget::default();
+        let first = self
+            .attempt_with(
+                &task.system,
+                task.user.clone(),
+                &tools,
+                &*task.check,
+                label,
+                &mut used,
+            )
+            .await;
+        let out = match first {
+            Err(ResearchError::Invalid(first)) => {
+                tracing::warn!(label, %first, "research output invalid, retrying once");
+                self.attempt_with(
+                    &task.system,
+                    task.user.clone(),
+                    &tools,
+                    &*task.check,
+                    label,
+                    &mut used,
+                )
+                .await
+            }
+            other => other,
+        };
+        used.emit();
+        let usage = Usage {
+            searches: used.searches,
+            fetches: used.fetches,
+            input_tokens: used.in_tokens,
+            output_tokens: used.out_tokens,
+        };
+        (out, usage)
+    }
+}
+
 #[async_trait::async_trait]
 impl Researcher for AgentResearcher {
     /// Validation failures retry once with a fresh conversation, then give up. Budget and model errors do not retry.
     async fn research(&self, country: &str) -> Result<PaymentData, ResearchError> {
         let mut used = Budget::default();
-        match self.attempt(country, &mut used).await {
+        let out = match self.attempt(country, &mut used).await {
             Err(ResearchError::Invalid(first)) => {
                 tracing::warn!(country, %first, "research output invalid, retrying once");
                 self.attempt(country, &mut used).await
             }
             other => other,
-        }
+        };
+        used.emit();
+        out
     }
 }
 
@@ -510,6 +678,31 @@ pub(crate) mod tests {
         });
         let s = Arc::new(FakeSearch(Mutex::new(0)));
         (AgentResearcher::new(llm, s.clone(), f.clone(), cfg), f, s)
+    }
+
+    #[tokio::test]
+    async fn job_emits_tool_calls_tokens_and_latency() {
+        triplan_metrics::capture_start();
+        let llm = ScriptedLlm::new(vec![
+            tool("1", "search", json!({"query":"AU payments"})),
+            tool("2", "fetch", json!({"url":"https://guide.example/au"})),
+            tool("3", "submit_result", good_submit()),
+        ]);
+        let (a, _, _) = agent(llm, "cards are everywhere", AgentConfig::default());
+        a.research("AU").await.unwrap();
+        let l = triplan_metrics::capture_take();
+        let calls: Vec<(String, f64)> = triplan_metrics::find(&l, "ResearchToolCalls")
+            .iter()
+            .map(|(v, l)| (l["Tool"].as_str().unwrap().to_string(), *v))
+            .collect();
+        assert_eq!(
+            calls,
+            [("search".to_string(), 1.0), ("fetch".to_string(), 1.0)]
+        );
+        assert_eq!(triplan_metrics::find(&l, "SearchLatencyMs").len(), 1);
+        assert_eq!(triplan_metrics::find(&l, "FetchLatencyMs").len(), 1);
+        assert_eq!(triplan_metrics::find(&l, "FetchFailures")[0].0, 0.0);
+        assert!(triplan_metrics::find(&l, "ResearchInputTokens").len() == 1);
     }
 
     #[tokio::test]

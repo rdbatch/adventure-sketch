@@ -1,7 +1,10 @@
 //! Build the real researcher from environment. Shared by the `research` Lambda and local `bedrock` mode.
+use crate::agent::Usage;
 use crate::agent::{AgentConfig, AgentResearcher};
+use crate::briefing::{AgentSections, JobKey, SectionResearcher};
 use crate::llm::BedrockLlm;
 use crate::search::AgentCoreSearcher;
+use crate::sections::{Job, JobResult};
 use crate::service::StubResearcher;
 use crate::ssrf::SafeFetcher;
 use crate::{PaymentData, ResearchError, Researcher};
@@ -43,38 +46,91 @@ pub async fn build_researcher(mode: Mode, conf: &aws_config::SdkConfig) -> Arc<d
     if mode == Mode::Stub {
         return Arc::new(StubResearcher);
     }
-    let Ok(model) = std::env::var("BEDROCK_MODEL_ID") else {
-        return Arc::new(Unconfigured("BEDROCK_MODEL_ID is not set".into()));
-    };
-    let Ok(url) = std::env::var("AGENTCORE_GATEWAY_URL") else {
-        return Arc::new(Unconfigured("AGENTCORE_GATEWAY_URL is not set".into()));
-    };
+    match build_agent(conf, AgentConfig::default()) {
+        Ok((a, _)) => Arc::new(a),
+        Err(e) => Arc::new(Unconfigured(e)),
+    }
+}
+
+/// Caps of one briefing job: 3 to 4 tool calls (DESIGN 8a), a smaller token budget than payments.
+pub fn briefing_agent_config() -> AgentConfig {
+    AgentConfig {
+        max_tool_calls: 4,
+        max_output_tokens: 24_000,
+        max_input_tokens: 80_000,
+        max_page_chars: 30_000,
+        max_turns: 8,
+        per_call_tokens: 8_192,
+    }
+}
+
+/// `DAILY_SEARCH_CAP`: AgentCore searches per day for briefing jobs (default 300, about 2 USD).
+pub fn daily_search_cap_from_env() -> u32 {
+    std::env::var("DAILY_SEARCH_CAP")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300)
+}
+
+/// The agent over Bedrock (`BEDROCK_MODEL_ID`) and the AgentCore gateway (`AGENTCORE_GATEWAY_URL`), and the model id.
+pub fn build_agent(
+    conf: &aws_config::SdkConfig,
+    cfg: AgentConfig,
+) -> Result<(AgentResearcher, String), String> {
+    let model =
+        std::env::var("BEDROCK_MODEL_ID").map_err(|_| "BEDROCK_MODEL_ID is not set".to_string())?;
+    let url = std::env::var("AGENTCORE_GATEWAY_URL")
+        .map_err(|_| "AGENTCORE_GATEWAY_URL is not set".to_string())?;
     // The gateway's MCP endpoint is `<gateway url>/mcp`; accept either form.
     let url = if url.trim_end_matches('/').ends_with("/mcp") {
         url
     } else {
         format!("{}/mcp", url.trim_end_matches('/'))
     };
-    let Some(creds) = conf.credentials_provider() else {
-        return Arc::new(Unconfigured("no AWS credentials provider".into()));
-    };
+    let creds = conf
+        .credentials_provider()
+        .ok_or_else(|| "no AWS credentials provider".to_string())?;
     let region = std::env::var("AGENTCORE_REGION")
         .ok()
         .or_else(|| conf.region().map(|r| r.to_string()))
         .unwrap_or_else(|| "us-east-2".into());
-    let searcher = match AgentCoreSearcher::new(url, region, creds) {
-        Ok(s) => s,
-        Err(e) => return Arc::new(Unconfigured(e.to_string())),
-    };
-    Arc::new(AgentResearcher::new(
-        Arc::new(BedrockLlm::new(
-            aws_sdk_bedrockruntime::Client::new(conf),
-            model,
-        )),
-        Arc::new(searcher),
-        Arc::new(SafeFetcher::system()),
-        AgentConfig::default(),
+    let searcher = AgentCoreSearcher::new(url, region, creds).map_err(|e| e.to_string())?;
+    Ok((
+        AgentResearcher::new(
+            Arc::new(BedrockLlm::new(
+                aws_sdk_bedrockruntime::Client::new(conf),
+                model.clone(),
+            )),
+            Arc::new(searcher),
+            Arc::new(SafeFetcher::system()),
+            cfg,
+        ),
+        model,
     ))
+}
+
+/// Fails every briefing job (fail soft) when Bedrock or the gateway is not configured.
+pub struct UnconfiguredSections(pub String);
+
+#[async_trait::async_trait]
+impl SectionResearcher for UnconfiguredSections {
+    async fn run(&self, _: &JobKey, _: Job, _: &str) -> (Result<JobResult, ResearchError>, Usage) {
+        (
+            Err(ResearchError::NotConfigured(self.0.clone())),
+            Usage::default(),
+        )
+    }
+    fn model(&self, _: Job) -> String {
+        "none".into()
+    }
+}
+
+/// The AI side of briefing jobs.
+pub fn build_sections(conf: &aws_config::SdkConfig) -> Arc<dyn SectionResearcher> {
+    match build_agent(conf, briefing_agent_config()) {
+        Ok((agent, model)) => Arc::new(AgentSections { agent, model }),
+        Err(e) => Arc::new(UnconfiguredSections(e)),
+    }
 }
 
 /// SQS sender for the API Lambda (`QUEUE_URL`).

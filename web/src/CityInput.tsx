@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "./api/api";
 import type { S } from "./api/client";
+import { track } from "./rum";
 
 export type City = S["CitySuggestion"];
 
@@ -42,6 +43,7 @@ export function CityInput({
           setItems(r);
           setActive(-1);
           setOpen(r.length > 0);
+          if (r.length === 0) track("city_typeahead_no_results", { queryLength: q.length });
         })
         .catch(() => mine === seq.current && setOpen(false)); // free text still works without suggestions
     }, 150);

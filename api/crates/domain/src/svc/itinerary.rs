@@ -117,7 +117,7 @@ impl App {
         if st.rank.is_none() {
             st.rank = Some(self.next_rank(stops.iter().filter_map(|x| x.rank.as_deref())));
         }
-        validate::stop(&st)?;
+        validate::stop(&mut st)?;
         self.create_row(tid, &format!("STOP#{}", st.id), &st)
             .await?;
         self.refresh_members(tid).await?;
@@ -129,6 +129,7 @@ impl App {
         if let (Some(c), Ok((home, _))) = (st.country.as_deref(), self.home_of(uid).await) {
             self.research_hook(home.as_deref(), c).await;
         }
+        self.briefing_hook(st).await;
     }
 
     pub async fn update_stop(
@@ -139,8 +140,8 @@ impl App {
         body: &Map<String, Value>,
     ) -> ApiResult<Stop> {
         let key = format!("STOP#{sid}");
-        let (st, v): (Stop, u64) = self.prepare(tid, uid, &key, body, STOP_FIELDS).await?;
-        validate::stop(&st)?;
+        let (mut st, v): (Stop, u64) = self.prepare(tid, uid, &key, body, STOP_FIELDS).await?;
+        validate::stop(&mut st)?;
         self.commit(tid, &key, &st, v).await?;
         self.refresh_members(tid).await?;
         self.stop_research(uid, &st).await;

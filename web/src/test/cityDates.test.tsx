@@ -110,7 +110,8 @@ describe("add a city", () => {
     expect(within(screen.getByLabelText("Country")).getByRole("option", { name: "Japan" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add city" }));
     expect(await screen.findByRole("heading", { name: "Tokyo" })).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: "Travel advisory" })).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    expect(await screen.findByRole("link", { name: "Destination Briefing" })).toHaveAttribute("href", expect.stringMatching(/\/stops\/.+\/briefing$/));
+    expect(screen.queryByRole("link", { name: "Travel advisory" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Add a city" }));
     await user.type(screen.getByLabelText("City or place name"), "Nowhereville");

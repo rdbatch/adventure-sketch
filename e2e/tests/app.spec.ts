@@ -110,7 +110,7 @@ test("trip dates, cities, lists, lodging, travel, day entries, skip", async () =
   await p.getByRole("link", { name: "Lodging" }).click();
   await p.getByRole("button", { name: "Add lodging" }).click();
   await p.getByLabel("Name").fill("Hotel Gracery");
-  await p.getByLabel("City").selectOption({ label: "Tokyo" });
+  await p.getByLabel("City", { exact: true }).selectOption({ label: "Tokyo" });
   await pickRange(p, "Check in and out", iso(-1), iso(2));
   await p.getByLabel("Address").fill("1-19-1 Kabukicho");
   await p.getByRole("button", { name: "Add lodging" }).last().click();
@@ -210,27 +210,6 @@ test("share link with limited sections, opened logged out", async ({ browser, re
   await expect(p.getByText("No share links yet.")).toBeVisible();
   const gone = await request.get(`http://localhost:${process.env.E2E_API_PORT || 3101}/shared/${token}`);
   expect(gone.status()).toBe(404);
-});
-
-test("money tab: stub research ready (local stub resolves instantly), stub FX", async ({ request }) => {
-  const p = annPage;
-  await p.goto("/profile");
-  await p.getByLabel("Home country").selectOption("US");
-  await p.getByRole("button", { name: "Save" }).click();
-  await expect.poll(async () => (await call(request, ann, "GET", "/me")).body.homeCountry).toBe("US");
-  await p.goto(`/trips/${tripId}/money`);
-  await expect(p.getByRole("heading", { name: "Japan", exact: true })).toBeVisible();
-  await expect(p.getByText(/AI-generated, verify/)).toBeVisible({ timeout: 30_000 });
-  await expect(p.getByText(/JPY|¥/).first()).toBeVisible();
-  await expect(p.getByText(/travel advisory/i)).toHaveCount(0); // moved to the Summary tab
-  await shot(p, "11-money");
-
-  await p.goto(`/trips/${tripId}/summary`);
-  const links = p.getByRole("link", { name: "Travel advisory" });
-  await expect(links).toHaveCount(2); // Tokyo and Kyoto, both foreign for a US user
-  await expect(links.first()).toHaveAttribute("target", "_blank");
-  await expect(links.first()).toHaveAttribute("rel", /noopener/);
-  await shot(p, "13-summary-advisory");
 });
 
 test("date range picker: keyboard, same-day, limits, two months wide and one month on a phone", async () => {

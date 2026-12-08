@@ -89,6 +89,18 @@ opt! {
         #[serde(default, skip_serializing_if = "Option::is_none")] pub display_name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub home_country: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub home_currency: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub home_city_id: Option<String>,
+        /// Read only: resolved from `home_city_id` on output. Never stored.
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub home_city: Option<HomeCity>,
+        /// Read only: set on output. Never stored.
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub needs_home_city: Option<bool>,
+    }
+    pub struct HomeCity {
+        pub city_id: String,
+        pub name: String,
+        pub country: String,
+        pub country_name: String,
+        pub timezone: String,
     }
     pub struct Trip {
         pub id: String,
@@ -122,6 +134,7 @@ opt! {
         #[serde(default, skip_serializing_if = "Option::is_none")] pub departure_date: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub rank: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub notes: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub city_id: Option<String>,
         /// Read only, set by GET /trips/{id} for stops in a country other than the viewer's home country. Never stored.
         #[serde(default, skip_serializing_if = "Option::is_none")] pub advisory_url: Option<String>,
     }
@@ -258,6 +271,8 @@ opt! {
         pub country_name: String,
         pub timezone: String,
         pub population: u64,
+        pub city_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub state_or_province: Option<String>,
     }
     pub struct CountryMeta {
         pub code: String,
@@ -304,6 +319,73 @@ opt! {
         pub needs_home_country: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub home_currency: Option<String>,
         pub items: Vec<DestinationInfo>,
+    }
+    // ---- briefing
+    pub struct BriefingSection {
+        /// pending | complete | failed
+        pub status: String,
+        /// research | dataset | static
+        pub origin: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub researched_at: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub stale: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub check_official_sources: Option<bool>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")] pub sources: Vec<PaymentSource>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub failure_reason: Option<String>,
+        /// Section data, typed by the research crate's validators (see openapi `<Name>Data`).
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub data: Option<Value>,
+    }
+    pub struct BriefingSections {
+        pub money: BriefingSection,
+        pub transit: BriefingSection,
+        pub airport: BriefingSection,
+        pub crime: BriefingSection,
+        pub plugs: BriefingSection,
+        pub weather: BriefingSection,
+        pub customs: BriefingSection,
+        pub laws: BriefingSection,
+        pub holidays: BriefingSection,
+        pub dish: BriefingSection,
+    }
+    pub struct Language {
+        pub name: String,
+        pub code: String,
+    }
+    pub struct FlagInfo {
+        pub path: String,
+        pub license: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub author: Option<String>,
+        pub source_url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub attribution_required: Option<bool>,
+    }
+    pub struct BriefingHeader {
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub city_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub city_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub state_or_province: Option<String>,
+        pub country: String,
+        pub country_name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub language: Option<Language>,
+        pub currency: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub fx: Option<FxRate>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub timezone: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub home_timezone: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub hours_from_home: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub hours_from_home_at_departure: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub flag_emoji: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub flag: Option<FlagInfo>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub advisory_url: Option<String>,
+    }
+    pub struct CityBriefing {
+        pub stop_id: String,
+        pub needs_city: bool,
+        pub needs_home_city: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub header: Option<BriefingHeader>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub sections: Option<BriefingSections>,
+    }
+    pub struct ResearchJobStatus {
+        pub section: String,
+        pub scope_key: String,
+        /// queued | already_running
+        pub status: String,
     }
     // ---- today
     pub struct TodayView {
@@ -461,6 +543,7 @@ pub const STOP_FIELDS: &[&str] = &[
     "departureDate",
     "rank",
     "notes",
+    "cityId",
 ];
 pub const ITEM_FIELDS: &[&str] = &[
     "title",

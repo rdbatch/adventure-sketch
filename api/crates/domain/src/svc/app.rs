@@ -19,6 +19,8 @@ pub struct Identity {
     pub email: Option<String>,
     pub email_verified: bool,
     pub name: Option<String>,
+    /// Member of the Cognito group `operators` (operator endpoints only).
+    pub operator: bool,
 }
 
 pub struct App {
@@ -26,6 +28,8 @@ pub struct App {
     pub fx: Arc<dyn FxProvider>,
     pub research: Arc<dyn ResearchQueue>,
     pub payments: Arc<dyn PaymentInfoStore>,
+    /// Shared research pool of the destination briefing.
+    pub pool: Arc<dyn crate::pool::ResearchPool>,
     pub clock: Arc<dyn Clock>,
     /// Base URL of the web app, used to build share link URLs (`<base>/s/<token>`).
     pub web_base_url: Option<String>,
@@ -283,7 +287,7 @@ impl App {
     pub async fn get_me(&self, id: &Identity) -> ApiResult<User> {
         let u = self.ensure_user(id).await?;
         self.resolve_pending(id).await?;
-        Ok(u)
+        Ok(with_home_city(u))
     }
 
     pub async fn update_me(&self, id: &Identity, body: &Map<String, Value>) -> ApiResult<User> {
@@ -293,8 +297,22 @@ impl App {
             .get(&user_pk(&id.sub), "PROFILE")
             .await?
             .ok_or(ApiError::NotFound)?;
-        let mut u: User = merge(&row, body, &["displayName", "homeCountry", "homeCurrency"])?;
+        let mut u: User = merge(
+            &row,
+            body,
+            &["displayName", "homeCountry", "homeCurrency", "homeCityId"],
+        )?;
         validate::display_name(&u.display_name)?;
+        if let Some(cid) = u.home_city_id.as_deref() {
+            let c = crate::cities::by_id(cid)
+                .ok_or_else(|| ApiError::bad("homeCityId: unknown city"))?;
+            if u.home_city_id != cur.home_city_id && u.home_country.as_deref() != Some(c.country) {
+                u.home_country = Some(c.country.to_string());
+                if !body.contains_key("homeCurrency") {
+                    u.home_currency = None;
+                }
+            }
+        }
         validate::country("homeCountry", &u.home_country)?;
         validate::currency(&u.home_currency)?;
         if u.home_currency.is_none()
@@ -310,7 +328,7 @@ impl App {
             out.insert("createdAt".into(), c.clone());
         }
         self.store.put(out, Cond::None).await?;
-        Ok(u)
+        Ok(with_home_city(u))
     }
 
     /// Home country and currency of a user (currency falls back to the country default).
@@ -570,6 +588,22 @@ impl App {
         v.sort_by_key(|x| rank_key(&x.rank, &x.id));
         Ok(v)
     }
+}
+
+/// Adds the read-only `homeCity` and `needsHomeCity` to a profile for output.
+fn with_home_city(mut u: User) -> User {
+    let c = u.home_city_id.as_deref().and_then(crate::cities::by_id);
+    u.needs_home_city = Some(c.is_none());
+    u.home_city = c.map(|c| HomeCity {
+        city_id: c.city_id,
+        name: c.name.into(),
+        country: c.country.into(),
+        country_name: countries::get(c.country)
+            .map(|m| m.name)
+            .unwrap_or_default(),
+        timezone: c.timezone.into(),
+    });
+    u
 }
 
 /// Owner id out of a companion row key (`GSI2SK = COMPANION#<ownerUid>`).

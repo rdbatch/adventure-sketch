@@ -144,28 +144,8 @@ pub fn norm_url(u: &str) -> Option<String> {
     )
 }
 
-/// `observed`: normalized URLs from search results and fetched pages.
-pub fn validate(v: &Value, observed: &HashSet<String>) -> Result<PaymentData, ResearchError> {
-    if !v.is_object() {
-        return bad("result must be an object");
-    }
-    let cash_usage = text(v, "cashUsage", MAX_TEXT)?;
-    let tips = text(v, "tips", MAX_TEXT)?;
-    let empty = Value::Null;
-    let cards = v.get("cardAcceptance").unwrap_or(&empty);
-    if !cards.is_null() && !cards.is_object() {
-        return bad("cardAcceptance must be an object");
-    }
-    let card_acceptance = CardAcceptance {
-        visa: acceptance(cards, "visa")?,
-        mastercard: acceptance(cards, "mastercard")?,
-        amex: acceptance(cards, "amex")?,
-        notes: if cards.is_object() {
-            text(cards, "notes", MAX_TEXT)?
-        } else {
-            None
-        },
-    };
+/// The `sources` of a result: URLs the agent saw (search hit or fetched page), at most 10, deduplicated.
+pub fn sources(v: &Value, observed: &HashSet<String>) -> Result<Vec<Source>, ResearchError> {
     let Some(raw) = source_items(v.get("sources")) else {
         return bad("sources must be an array with at least one URL");
     };
@@ -204,6 +184,32 @@ pub fn validate(v: &Value, observed: &HashSet<String>) -> Result<PaymentData, Re
     if sources.is_empty() {
         return bad("at least one source URL that you found with search or fetch is required");
     }
+    Ok(sources)
+}
+
+/// `observed`: normalized URLs from search results and fetched pages.
+pub fn validate(v: &Value, observed: &HashSet<String>) -> Result<PaymentData, ResearchError> {
+    if !v.is_object() {
+        return bad("result must be an object");
+    }
+    let cash_usage = text(v, "cashUsage", MAX_TEXT)?;
+    let tips = text(v, "tips", MAX_TEXT)?;
+    let empty = Value::Null;
+    let cards = v.get("cardAcceptance").unwrap_or(&empty);
+    if !cards.is_null() && !cards.is_object() {
+        return bad("cardAcceptance must be an object");
+    }
+    let card_acceptance = CardAcceptance {
+        visa: acceptance(cards, "visa")?,
+        mastercard: acceptance(cards, "mastercard")?,
+        amex: acceptance(cards, "amex")?,
+        notes: if cards.is_object() {
+            text(cards, "notes", MAX_TEXT)?
+        } else {
+            None
+        },
+    };
+    let sources = sources(v, observed)?;
     if cash_usage.is_none() && tips.is_none() && card_acceptance.notes.is_none() {
         return bad("no content: fill cashUsage, tips or cardAcceptance.notes");
     }

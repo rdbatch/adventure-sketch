@@ -127,8 +127,22 @@ pub fn trip(name_: &str, start: &Option<String>, end: &Option<String>) -> ApiRes
     order(start, end, "trip dates")
 }
 
-pub fn stop(s: &Stop) -> ApiResult<()> {
+/// Also checks `cityId` against the city table and fills an unset country and timezone from it.
+pub fn stop(s: &mut Stop) -> ApiResult<()> {
     name("name", &s.name, 200)?;
+    if let Some(id) = &s.city_id {
+        let c = crate::cities::by_id(id).ok_or_else(|| ApiError::bad("cityId: unknown city"))?;
+        match s.country.as_deref() {
+            None => s.country = Some(c.country.to_string()),
+            Some(x) if x != c.country => {
+                return Err(ApiError::bad("cityId: city is not in the stop country"))
+            }
+            _ => {}
+        }
+        if s.timezone.is_none() {
+            s.timezone = Some(c.timezone.to_string());
+        }
+    }
     country("country", &s.country)?;
     tz("timezone", &s.timezone)?;
     date("arrivalDate", &s.arrival_date)?;

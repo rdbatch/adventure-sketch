@@ -16,6 +16,7 @@ pub fn id(sub: &str, email: &str, verified: bool) -> Identity {
         email: Some(email.into()),
         email_verified: verified,
         name: Some(sub.to_uppercase()),
+        operator: false,
     }
 }
 
@@ -24,6 +25,7 @@ pub struct Env {
     pub store: Arc<dyn Store>,
     pub clock: Arc<FixedClock>,
     pub research: Arc<StubResearch>,
+    pub pool: Arc<triplan_domain::pool::StubPool>,
 }
 
 pub fn env() -> Env {
@@ -34,7 +36,9 @@ pub fn env() -> Env {
     };
     let clock = Arc::new(FixedClock::at("2026-03-10T12:00:00Z"));
     let research = Arc::new(StubResearch::new());
+    let pool = Arc::new(triplan_domain::pool::StubPool::new());
     let app = App {
+        pool: pool.clone(),
         store: store.clone(),
         fx: Arc::new(StubFx::new()),
         research: research.clone(),
@@ -47,6 +51,7 @@ pub fn env() -> Env {
         store,
         clock,
         research,
+        pool,
     }
 }
 
@@ -1593,7 +1598,7 @@ async fn member_today_and_destinations() {
         .unwrap();
 
     // no home country: the flag, no items, no destination in today
-    let d = e.app.list_destinations("own", &tid).await.unwrap();
+    let d = dests(&e, "own", &tid).await;
     assert!(d.needs_home_country && d.items.is_empty());
     assert!(e
         .app
@@ -1610,7 +1615,7 @@ async fn member_today_and_destinations() {
         )
         .await
         .unwrap();
-    let d = e.app.list_destinations("own", &tid).await.unwrap();
+    let d = dests(&e, "own", &tid).await;
     assert!(!d.needs_home_country);
     assert_eq!(d.home_currency.as_deref(), Some("USD"));
     assert_eq!(d.items.len(), 1, "the home country is not a destination");
@@ -1646,31 +1651,6 @@ async fn member_today_and_destinations() {
         "2026-03-10"
     );
 
-    // refresh: editor+, the country must be on the trip, once a day
-    assert_eq!(
-        e.app
-            .refresh_research("own", &tid, "FR")
-            .await
-            .unwrap_err()
-            .status(),
-        400
-    );
-    assert_eq!(
-        e.app
-            .refresh_research("own", &tid, "JP")
-            .await
-            .unwrap()
-            .status,
-        "pending"
-    );
-    assert_eq!(
-        e.app
-            .refresh_research("own", &tid, "JP")
-            .await
-            .unwrap_err()
-            .status(),
-        429
-    );
     let _ = &e.research;
 }
 
@@ -1742,4 +1722,83 @@ async fn delete_me_removes_owned_trips_and_memberships() {
             || triplan_domain::store::pk(r).starts_with("TRIP#")));
     assert!(e.app.user_id_by_email("own@x.com").await.unwrap().is_none());
     let _ = pal;
+}
+
+// ---------------------------------------------------------------------------------------------
+// briefing: shared research pool
+
+async fn dests(e: &Env, uid: &str, tid: &str) -> DestinationList {
+    let stops = e.app.list_stops(uid, tid).await.unwrap();
+    let (h, c) = e.app.home_of(uid).await.unwrap();
+    e.app
+        .destinations_for(&stops, h.as_deref(), c.as_deref())
+        .await
+}
+
+#[tokio::test]
+async fn two_users_share_one_research_round() {
+    let e = env();
+    login(&e, "ua", "ua@x.com").await;
+    login(&e, "ub", "ub@x.com").await;
+    let tokyo = json!({"stops": [{"name": "Tokyo", "cityId": "JP-1850147", "arrivalDate": "2026-04-01", "departureDate": "2026-04-05"}], "private": true});
+    let ta = trip_with(&e, "ua", tokyo.clone()).await;
+    let first = e.pool.starts.lock().unwrap().len();
+    assert_eq!(
+        first, 9,
+        "one job per pooled key: 5 city + 3 country + 1 holiday year"
+    );
+    let tb = trip_with(&e, "ub", tokyo).await;
+    // user B adds the same city months later: everything is cached, no new job
+    let sb = e.app.list_stops("ub", &tb).await.unwrap().remove(0);
+    let b = e.app.get_briefing("ub", &tb, &sb.id).await.unwrap();
+    assert_eq!(e.pool.starts.lock().unwrap().len(), first);
+    let s = b.sections.unwrap();
+    for (name, sec) in [
+        ("transit", &s.transit),
+        ("weather", &s.weather),
+        ("money", &s.money),
+        ("holidays", &s.holidays),
+        ("plugs", &s.plugs),
+    ] {
+        assert_eq!(sec.status, "complete", "{name}");
+    }
+    // a trip in a year with no holidays file starts only that year
+    let sa = e.app.list_stops("ua", &ta).await.unwrap().remove(0);
+    e.app
+        .update_stop(
+            "ua",
+            &ta,
+            &sa.id,
+            &obj(json!({"version": sa.version, "arrivalDate": "2027-04-01", "departureDate": "2027-04-05"})),
+        )
+        .await
+        .unwrap();
+    let starts = e.pool.starts.lock().unwrap().clone();
+    assert_eq!(starts.len(), first + 1);
+    assert_eq!(
+        starts.last().unwrap().object_key(),
+        "research/country/JP/holidays-2027.json"
+    );
+}
+
+#[tokio::test]
+async fn briefing_needs_membership_and_a_city() {
+    let e = env();
+    login(&e, "ua", "ua@x.com").await;
+    login(&e, "ux", "ux@x.com").await;
+    let t = trip_with(
+        &e,
+        "ua",
+        json!({"stops": [{"name": "Springfield", "country": "US"}]}),
+    )
+    .await;
+    let st = e.app.list_stops("ua", &t).await.unwrap().remove(0);
+    assert!(matches!(
+        e.app.get_briefing("ux", &t, &st.id).await,
+        Err(ApiError::NotFound)
+    ));
+    let b = e.app.get_briefing("ua", &t, &st.id).await.unwrap();
+    assert!(b.needs_city && b.sections.is_none());
+    assert_eq!(b.header.unwrap().country_name, "United States");
+    assert!(e.pool.starts.lock().unwrap().is_empty());
 }

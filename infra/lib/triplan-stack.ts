@@ -7,8 +7,6 @@ import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as budgets from "aws-cdk-lib/aws-budgets";
-import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
-import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as cognito from "aws-cdk-lib/aws-cognito";
@@ -26,6 +24,8 @@ import * as subs from "aws-cdk-lib/aws-sns-subscriptions";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import { Construct } from "constructs";
 import { lambdaCode, LambdaBin } from "./lambda-assets";
+import { logRetentionFor, Observability } from "./observability";
+import { Rum } from "./rum";
 
 export type Stage = "dev" | "prod";
 
@@ -41,6 +41,8 @@ export interface TriplanStackProps extends StackProps {
   bedrockBudgetUsd?: number;
   /** Max research jobs per day (env DAILY_JOB_CAP). */
   dailyJobCap?: number;
+  /** Max AgentCore searches per day for briefing jobs (env DAILY_SEARCH_CAP, about 7 USD per 1000). */
+  dailySearchCap?: number;
   /** WAF web ACL ARN (from WafStack in us-east-1) to attach to the CloudFront distribution. */
   webAclArn?: string;
   /** Version id of the Google OAuth secret (not secret). Pins the dynamic references, so a new secret version changes
@@ -71,6 +73,7 @@ export class TriplanStack extends Stack {
   public readonly userPoolClient: cognito.UserPoolClient;
   public readonly httpApi: apigwv2.HttpApi;
   public readonly distribution: cloudfront.Distribution;
+  public readonly observability: Observability;
   public readonly stubLambdas: LambdaBin[] = [];
 
   constructor(scope: Construct, id: string, props: TriplanStackProps) {
@@ -124,6 +127,21 @@ export class TriplanStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
+    // ---- Research bucket: the shared briefing research pool (DESIGN 8a). Private, SSE, TLS only. Only the
+    // research Lambda writes `research/*`; the API Lambda reads it (IAM grants below); nothing else is granted.
+    // Freshness (1 year) is checked in code from `researchedAt`, so there is no expiry rule; the lifecycle
+    // rule only cleans failed multipart uploads.
+    const researchBucket = new s3.Bucket(this, "ResearchBucket", {
+      bucketName: `triplan-${stage}-research-${this.account}-${this.region}`,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+      lifecycleRules: [{ abortIncompleteMultipartUploadAfter: Duration.days(1) }],
+      // RETAIN on every stage: the files are a cache, but deleting the stack must never drop a filled bucket.
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
     // ---- Lambdas ----
     const code = (bin: LambdaBin) => {
       const c = lambdaCode(bin, requireReal);
@@ -134,8 +152,8 @@ export class TriplanStack extends Stack {
       runtime: lambda.Runtime.PROVIDED_AL2023,
       architecture: lambda.Architecture.ARM_64,
       handler: "bootstrap",
-      logRetention: logs.RetentionDays.ONE_MONTH,
-      tracing: lambda.Tracing.DISABLED,
+      logRetention: logRetentionFor(stage),
+      tracing: lambda.Tracing.ACTIVE,
     };
 
     // ---- Web search: AgentCore Gateway with the managed web-search connector (same region as the stack) ----
@@ -205,11 +223,15 @@ export class TriplanStack extends Stack {
         TABLE_NAME: this.table.tableName,
         QUEUE_URL: queue.queueUrl,
         FX_BASE_URL: "https://open.er-api.com/v6",
+        RESEARCH_BUCKET: researchBucket.bucketName,
+        DAILY_SEARCH_CAP: String(props.dailySearchCap ?? 300),
         STAGE: stage,
       },
     });
     this.table.grantReadWriteData(apiFn);
     queue.grantSendMessages(apiFn);
+    // The API only reads research files.
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["s3:GetObject"], resources: [researchBucket.arnForObjects("research/*")] }));
 
     const researchFn = new lambda.Function(this, "ResearchFn", {
       ...commonFn,
@@ -223,9 +245,22 @@ export class TriplanStack extends Stack {
         AGENTCORE_GATEWAY_URL: searchGateway.attrGatewayUrl,
         AGENTCORE_REGION: this.region,
         DAILY_JOB_CAP: String(props.dailyJobCap ?? 50),
+        DAILY_SEARCH_CAP: String(props.dailySearchCap ?? 300),
+        RESEARCH_BUCKET: researchBucket.bucketName,
+        STAGE: stage, // metrics namespace Triplan/<stage>
       },
     });
     this.table.grantReadWriteData(researchFn);
+    // Only the research Lambda writes research files (a PUT replaces an object atomically; no delete needed).
+    researchFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["s3:PutObject"], resources: [researchBucket.arnForObjects("research/*")] }));
+    researchBucket.addToResourcePolicy(new iam.PolicyStatement({
+      sid: "OnlyResearchLambdaWrites",
+      effect: iam.Effect.DENY,
+      principals: [new iam.AnyPrincipal()],
+      actions: ["s3:PutObject", "s3:DeleteObject"],
+      resources: [researchBucket.arnForObjects("*")],
+      conditions: { ArnNotEquals: { "aws:PrincipalArn": researchFn.role!.roleArn } },
+    }));
     researchFn.addToRolePolicy(
       new iam.PolicyStatement({ actions: ["bedrock-agentcore:InvokeGateway"], resources: [searchGateway.attrGatewayArn] }),
     );
@@ -250,7 +285,7 @@ export class TriplanStack extends Stack {
       code: code("fx-refresh"),
       memorySize: 256,
       timeout: Duration.seconds(60),
-      environment: { TABLE_NAME: this.table.tableName, FX_BASE_URL: "https://open.er-api.com/v6" },
+      environment: { TABLE_NAME: this.table.tableName, FX_BASE_URL: "https://open.er-api.com/v6", STAGE: stage },
     });
     this.table.grantReadWriteData(fxFn);
     new events.Rule(this, "FxDaily", {
@@ -265,7 +300,7 @@ export class TriplanStack extends Stack {
       handler: "index.handler",
       code: lambda.Code.fromAsset(path.join(__dirname, "..", "lambda", "pre-signup")),
       timeout: Duration.seconds(10),
-      logRetention: logs.RetentionDays.ONE_MONTH,
+      logRetention: logRetentionFor(stage),
     });
     // Referencing the pool ARN here would make a cycle (pool -> trigger -> policy -> pool), so scope by the stack's
     // tags instead: only pools tagged app=triplan and stage=<stage> (Tags.of(this) above tags the pool).
@@ -332,7 +367,8 @@ export class TriplanStack extends Stack {
             "script-src 'self'",
             "style-src 'self' 'unsafe-inline'",
             "img-src 'self' data: https:",
-            `connect-src 'self' https://*.auth.${this.region}.amazoncognito.com`,
+            // RUM: events go to the data plane, credentials come from the Cognito identity endpoint.
+            `connect-src 'self' https://*.auth.${this.region}.amazoncognito.com https://dataplane.rum.${this.region}.amazonaws.com https://cognito-identity.${this.region}.amazonaws.com`,
             "frame-ancestors 'none'",
             "base-uri 'self'",
             "form-action 'self'",
@@ -417,6 +453,8 @@ export class TriplanStack extends Stack {
       [apigwv2.HttpMethod.GET, "/health"],
       // Static country list (openapi `security: []`). Deliberately public: no user data, cheap, cacheable. Documented in DESIGN.
       [apigwv2.HttpMethod.GET, "/meta/countries"],
+      // Flag SVGs (openapi `security: []`): static public-domain or free-licence images, loaded by <img>, no token.
+      [apigwv2.HttpMethod.GET, "/meta/flags/{file}"],
       [apigwv2.HttpMethod.GET, "/shared/{proxy+}"],
     ];
     const sharedRoutes: apigwv2.HttpRoute[] = [];
@@ -435,8 +473,24 @@ export class TriplanStack extends Stack {
       authorizer,
     });
 
-    // Throttle the public share route. Stage-wide defaults are modest too. No access log: share tokens are in the path.
+    // Throttle the public share route. Stage-wide defaults are modest too.
     const cfnStage = this.httpApi.defaultStage!.node.defaultChild as apigwv2.CfnStage;
+    // Access log: the route KEY (the template, e.g. `GET /shared/{proxy+}`), never the raw path: share tokens are in
+    // the path. No IP, no headers, no query string, no identity.
+    const accessLogs = new logs.LogGroup(this, "ApiAccessLogs", {
+      logGroupName: `/aws/vendedlogs/triplan-${stage}/api-access`,
+      retention: logRetentionFor(stage),
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    cfnStage.accessLogSettings = {
+      destinationArn: accessLogs.logGroupArn,
+      format: JSON.stringify({
+        requestId: "$context.requestId", routeKey: "$context.routeKey", status: "$context.status",
+        responseLatency: "$context.responseLatency", integrationLatency: "$context.integrationLatency",
+        integrationStatus: "$context.integrationStatus", errorMessage: "$context.error.messageString",
+        authorizerError: "$context.authorizer.error",
+      }),
+    };
     // API Gateway throttles per route, not per client, so these are a global ceiling. The per-IP limit is the WAF
     // rate rule on CloudFront (WafStack): sized so one abusive IP is blocked well before it can use the shared budget.
     cfnStage.defaultRouteSettings = { throttlingBurstLimit: 200, throttlingRateLimit: 100 };
@@ -446,36 +500,15 @@ export class TriplanStack extends Stack {
     // The stage must be created after the route it has settings for, or CloudFormation fails with "Unable to find Route".
     for (const r of sharedRoutes) cfnStage.node.addDependency(r);
 
-    // ---- Alarms and budget ----
+    // ---- Alarms, dashboard and saved queries (observability.ts) ----
     const alarmTopic = new sns.Topic(this, "AlarmTopic", { enforceSSL: true });
     if (props.alarmEmail) alarmTopic.addSubscription(new subs.EmailSubscription(props.alarmEmail));
-    const alarmAction = new cwActions.SnsAction(alarmTopic);
-    const researchRuns = new cloudwatch.Alarm(this, "ResearchRunsAlarm", {
-      alarmDescription: "Research (Bedrock) invocations per day above the job cap: cost guard",
-      metric: researchFn.metricInvocations({ period: Duration.days(1), statistic: "Sum" }),
-      threshold: (props.dailyJobCap ?? 50) * 2,
-      evaluationPeriods: 1,
-      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
-      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    this.observability = new Observability(this, "Observability", {
+      stage, region: this.region, alarmTopic, notify: !!props.alarmEmail,
+      apiFn, researchFn, fxFn, table: this.table, queue, dlq, httpApi: this.httpApi, distribution: this.distribution,
+      userPool: this.userPool, userPoolClientId: this.userPoolClient.userPoolClientId,
+      bedrockModelId: modelId, dailyJobCap: props.dailyJobCap ?? 50, dailySearchCap: props.dailySearchCap ?? 300,
     });
-    researchRuns.addAlarmAction(alarmAction);
-    const dlqAlarm = new cloudwatch.Alarm(this, "ResearchDlqAlarm", {
-      alarmDescription: "Research messages landed in the DLQ",
-      metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5) }),
-      threshold: 1,
-      evaluationPeriods: 1,
-      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-    });
-    dlqAlarm.addAlarmAction(alarmAction);
-    const apiErrors = new cloudwatch.Alarm(this, "ApiErrorsAlarm", {
-      alarmDescription: "API Lambda errors",
-      metric: apiFn.metricErrors({ period: Duration.minutes(5) }),
-      threshold: 5,
-      evaluationPeriods: 1,
-      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-    });
-    apiErrors.addAlarmAction(alarmAction);
 
     // AWS Budgets needs a subscriber, so the budget exists only when an alarm email is given.
     if (props.alarmEmail) {
@@ -499,6 +532,14 @@ export class TriplanStack extends Stack {
       });
     }
 
+    // ---- CloudWatch RUM (real user monitoring). Sample rate: context rumSampleRate, default 1.0 on dev, 0.1 on prod ----
+    new Rum(this, "Rum", {
+      stage,
+      domain: this.distribution.distributionDomainName,
+      sampleRate: Number(this.node.tryGetContext("rumSampleRate") ?? (isProd ? 0.1 : 1)),
+      enableXRay: this.node.tryGetContext("rumXRay") === "true",
+    });
+
     // ---- Outputs (read by deploy.yml, names are a contract) ----
     const out = (name: string, value: string, description: string) =>
       new CfnOutput(this, name, { value, description });
@@ -508,6 +549,7 @@ export class TriplanStack extends Stack {
     out("DistributionId", this.distribution.distributionId, "CloudFront distribution id");
     out("TableName", this.table.tableName, "DynamoDB table");
     out("QueueUrl", queue.queueUrl, "Research queue");
+    out("ResearchBucketName", researchBucket.bucketName, "Private S3 bucket of the briefing research pool");
     out("UserPoolId", this.userPool.userPoolId, "Cognito user pool id");
     out("UserPoolClientId", this.userPoolClient.userPoolClientId, "Cognito app client id (VITE_COGNITO_CLIENT_ID)");
     out("CognitoDomain", domain.baseUrl(), "Hosted UI base URL (VITE_COGNITO_DOMAIN)");
@@ -516,6 +558,7 @@ export class TriplanStack extends Stack {
     out("GoogleSecretArn", googleSecret.secretArn, "Fill with the Google OAuth client (manual step)");
     out("SearchGatewayUrl", searchGateway.attrGatewayUrl, "AgentCore Gateway (web search) MCP endpoint");
     out("GoogleRedirectUri", `${domain.baseUrl()}/oauth2/idpresponse`, "Authorized redirect URI for the Google OAuth client");
+    out("DashboardUrl", this.observability.dashboardUrl, "CloudWatch dashboard Triplan-<stage>: all metrics, alarms and real-user monitoring");
     out("StubLambdas", this.stubLambdas.join(",") || "none", "Lambdas built from the stub asset (must be none when deploying)");
   }
 }
