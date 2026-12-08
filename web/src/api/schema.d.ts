@@ -722,7 +722,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Same as listDestinationInfo, using the owner's home currency; 404 unless the link includes destinations. */
+        /** Per-country info (FX, payments, advisory link) for the trip's foreign countries, using the owner's home country and currency; 404 unless the link includes destinations. Kept for the share view until it moves to /shared/{token}/briefing. */
         get: operations["getSharedDestinations"];
         put?: never;
         post?: never;
@@ -848,49 +848,6 @@ export interface paths {
          * @description Only for members of the Cognito group `operators` (403 for everyone else). The old result is served until the new one is written. A job already running for the key answers 202 without a second job. Logged with the caller id. Not for the web or mobile app.
          */
         post: operations["refreshResearch"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/trips/{tripId}/destinations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tripId: components["parameters"]["TripId"];
-            };
-            cookie?: never;
-        };
-        /**
-         * Per-country info for the trip's foreign countries (FX, payment research, advisory link)
-         * @description One entry per distinct foreign country among the stops, in the caller's home currency. Without a homeCountry, `needsHomeCountry` is true and items is empty. payments.status shows async research progress.
-         */
-        get: operations["listDestinationInfo"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/trips/{tripId}/destinations/{country}/refresh": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tripId: components["parameters"]["TripId"];
-                /** @description ISO 3166-1 alpha-2; must be in the country table and match a stop of this trip */
-                country: components["schemas"]["Country"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Re-run payment research for a country (editor+, 1 per 24h per country) */
-        post: operations["refreshPaymentResearch"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3527,60 +3484,6 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            429: components["responses"]["TooManyRequests"];
-        };
-    };
-    listDestinationInfo: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tripId: components["parameters"]["TripId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DestinationList"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
-        };
-    };
-    refreshPaymentResearch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tripId: components["parameters"]["TripId"];
-                /** @description ISO 3166-1 alpha-2; must be in the country table and match a stop of this trip */
-                country: components["schemas"]["Country"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Queued */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentInfo"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
         };
     };

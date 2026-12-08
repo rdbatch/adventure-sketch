@@ -287,7 +287,7 @@ export class Observability extends Construct {
       graph("Latency p50 / p90 / p99 (ms)", apiLatency),
       graph("Errors 4xx / 5xx", [e4.with({ label: "4xx" }), e5.with({ label: "5xx" })]),
       graph("5xx rate %", [rate(e5, req, "5xx %")], { leftYAxis: { min: 0 } }),
-      graph("Latency p99 by route group (ms)", ["GET /health", "GET /meta/countries", "GET /trips", "POST /trips", "GET /trips/{tid}", "GET /trips/{tid}/today", "GET /trips/{tid}/destinations", "GET /shared/{token}"]
+      graph("Latency p99 by route group (ms)", ["GET /health", "GET /meta/countries", "GET /trips", "POST /trips", "GET /trips/{tid}", "GET /trips/{tid}/today", "GET /trips/{tid}/stops/{sid}/briefing", "GET /shared/{token}"]
         .map((r) => custom("LatencyMs", { Route: r }, "p99", { label: r }))),
       graph("Cold starts, conflicts (409), share-link accesses, Dynamo throttles", [
         custom("ColdStarts", undefined, "Sum", { label: "cold starts" }), custom("ApiConflicts", undefined, "Sum", { label: "409 conflicts" }),

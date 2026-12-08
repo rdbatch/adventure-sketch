@@ -1085,57 +1085,7 @@ async fn every_operation_matches_the_contract() {
     )
     .await;
 
-    // destinations and today
-    let dest = c
-        .call(
-            "GET",
-            "/trips/{tripId}/destinations",
-            &p,
-            Some(alice),
-            None,
-            200,
-        )
-        .await;
-    assert_eq!(dest["items"][0]["payments"]["status"], "ready");
-    assert_eq!(dest["items"][0]["fx"]["base"], "JPY");
-    let nohome = c
-        .call(
-            "GET",
-            "/trips/{tripId}/destinations",
-            &p,
-            Some(bob),
-            None,
-            200,
-        )
-        .await;
-    assert_eq!(nohome["needsHomeCountry"], true);
-    c.call(
-        "POST",
-        "/trips/{tripId}/destinations/{country}/refresh",
-        &[("tripId", tid.as_str()), ("country", "JP")],
-        Some(alice),
-        None,
-        202,
-    )
-    .await;
-    c.call(
-        "POST",
-        "/trips/{tripId}/destinations/{country}/refresh",
-        &[("tripId", tid.as_str()), ("country", "JP")],
-        Some(alice),
-        None,
-        429,
-    )
-    .await;
-    c.call(
-        "POST",
-        "/trips/{tripId}/destinations/{country}/refresh",
-        &[("tripId", tid.as_str()), ("country", "DE")],
-        Some(alice),
-        None,
-        400,
-    )
-    .await;
+    // today
     let today = c
         .call(
             "GET",

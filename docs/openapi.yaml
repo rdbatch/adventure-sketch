@@ -1407,7 +1407,7 @@ paths:
       tags:
       - shared
       operationId: getSharedDestinations
-      summary: Same as listDestinationInfo, using the owner's home currency; 404 unless the link includes destinations.
+      summary: Per-country info (FX, payments, advisory link) for the trip's foreign countries, using the owner's home country and currency; 404 unless the link includes destinations. Kept for the share view until it moves to /shared/{token}/briefing.
       security: []
       responses:
         '200':
@@ -1554,60 +1554,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/TooManyRequests'
-  /trips/{tripId}/destinations:
-    parameters:
-    - $ref: '#/components/parameters/TripId'
-    get:
-      tags:
-      - destination
-      operationId: listDestinationInfo
-      summary: Per-country info for the trip's foreign countries (FX, payment research, advisory link)
-      description: One entry per distinct foreign country among the stops, in the caller's home currency. Without a homeCountry,
-        `needsHomeCountry` is true and items is empty. payments.status shows async research progress.
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DestinationList'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-  /trips/{tripId}/destinations/{country}/refresh:
-    parameters:
-    - $ref: '#/components/parameters/TripId'
-    - name: country
-      in: path
-      required: true
-      description: ISO 3166-1 alpha-2; must be in the country table and match a stop of this trip
-      schema:
-        $ref: '#/components/schemas/Country'
-    post:
-      tags:
-      - destination
-      operationId: refreshPaymentResearch
-      summary: Re-run payment research for a country (editor+, 1 per 24h per country)
-      responses:
-        '202':
-          description: Queued
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PaymentInfo'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
 components:
   securitySchemes:
     bearerAuth:

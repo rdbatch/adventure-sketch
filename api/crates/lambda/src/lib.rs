@@ -181,11 +181,6 @@ pub fn router(app: Arc<App>) -> Router {
             "/trips/:tid/share-links/:lid",
             patch(update_link).delete(revoke_link),
         )
-        .route("/trips/:tid/destinations", get(list_destinations))
-        .route(
-            "/trips/:tid/destinations/:country/refresh",
-            post(refresh_research),
-        )
         .route("/trips/:tid/stops/:sid/briefing", get(get_briefing))
         .route("/trips/:tid/briefing-headers", get(briefing_headers))
         .route(
@@ -597,15 +592,8 @@ async fn shared_destinations(State(a): State<S>, Path(token): Path<String>) -> R
     Ok(Json(json!(a.shared_destinations(&token).await?)))
 }
 
-// ---- destinations
+// ---- briefing
 
-async fn list_destinations(
-    State(a): State<S>,
-    Auth(id): Auth,
-    Path(t): Path<String>,
-) -> R<Json<Value>> {
-    Ok(Json(json!(a.list_destinations(&id.sub, &t).await?)))
-}
 async fn get_briefing(
     State(a): State<S>,
     Auth(id): Auth,
@@ -660,15 +648,4 @@ async fn operator_refresh(
     let r = a.operator_refresh(&id, &sec, &scope, q.year).await;
     audit("refresh", &id, &sec, &scope, q.year, r.is_ok());
     Ok((StatusCode::ACCEPTED, Json(r?)))
-}
-
-async fn refresh_research(
-    State(a): State<S>,
-    Auth(id): Auth,
-    Path((t, c)): Path<(String, String)>,
-) -> R<impl IntoResponse> {
-    Ok((
-        StatusCode::ACCEPTED,
-        Json(a.refresh_research(&id.sub, &t, &c).await?),
-    ))
 }

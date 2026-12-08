@@ -1598,7 +1598,7 @@ async fn member_today_and_destinations() {
         .unwrap();
 
     // no home country: the flag, no items, no destination in today
-    let d = e.app.list_destinations("own", &tid).await.unwrap();
+    let d = dests(&e, "own", &tid).await;
     assert!(d.needs_home_country && d.items.is_empty());
     assert!(e
         .app
@@ -1615,7 +1615,7 @@ async fn member_today_and_destinations() {
         )
         .await
         .unwrap();
-    let d = e.app.list_destinations("own", &tid).await.unwrap();
+    let d = dests(&e, "own", &tid).await;
     assert!(!d.needs_home_country);
     assert_eq!(d.home_currency.as_deref(), Some("USD"));
     assert_eq!(d.items.len(), 1, "the home country is not a destination");
@@ -1651,31 +1651,6 @@ async fn member_today_and_destinations() {
         "2026-03-10"
     );
 
-    // refresh: editor+, the country must be on the trip, once a day
-    assert_eq!(
-        e.app
-            .refresh_research("own", &tid, "FR")
-            .await
-            .unwrap_err()
-            .status(),
-        400
-    );
-    assert_eq!(
-        e.app
-            .refresh_research("own", &tid, "JP")
-            .await
-            .unwrap()
-            .status,
-        "pending"
-    );
-    assert_eq!(
-        e.app
-            .refresh_research("own", &tid, "JP")
-            .await
-            .unwrap_err()
-            .status(),
-        429
-    );
     let _ = &e.research;
 }
 
@@ -1751,6 +1726,14 @@ async fn delete_me_removes_owned_trips_and_memberships() {
 
 // ---------------------------------------------------------------------------------------------
 // briefing: shared research pool
+
+async fn dests(e: &Env, uid: &str, tid: &str) -> DestinationList {
+    let stops = e.app.list_stops(uid, tid).await.unwrap();
+    let (h, c) = e.app.home_of(uid).await.unwrap();
+    e.app
+        .destinations_for(&stops, h.as_deref(), c.as_deref())
+        .await
+}
 
 #[tokio::test]
 async fn two_users_share_one_research_round() {
