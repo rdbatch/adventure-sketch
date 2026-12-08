@@ -14,7 +14,9 @@ use std::cell::RefCell;
 use std::sync::OnceLock;
 
 /// Every dimension name that may be used. Never add an id, token, email or free text here.
-pub const ALLOWED_DIMS: &[&str] = &["Route", "Outcome", "Code", "Country", "Result", "Tool"];
+pub const ALLOWED_DIMS: &[&str] = &[
+    "Route", "Outcome", "Code", "Country", "Result", "Tool", "Job",
+];
 
 #[derive(Clone, Copy)]
 pub enum Unit {

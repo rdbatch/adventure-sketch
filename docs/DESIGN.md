@@ -93,7 +93,9 @@ Table `triplan` (on-demand billing). Keys: `PK`, `SK`. GSI1: `GSI1PK`, `GSI1SK` 
 | Day entry | `TRIP#<tid>` | `DAY#<yyyy-mm-dd>#ENTRY#<eid>` | version, rank |
 | ShareLink | `TRIP#<tid>` | `SHARE#<id>` | tokenHash, hint, sections, label, expiresAt, createdAt; GSI2PK=`SHARE#<token-hash>`, GSI2SK=`SHARE` |
 | FX latest (global) | `FX` | `LATEST` | base, asOf, rates (map, about 5 KB) |
-| Payment info (global) | `PAY#<country>` | `INFO` | status, data, researchedAt, expiresAt, lockUntil, ttl |
+| Payment info (global) | `PAY#<country>` | `INFO` | status, data, researchedAt, expiresAt, lockUntil, ttl (old Money tab; read as a money fallback until removed) |
+| Briefing research status (global) | `RESEARCH#<ISO2 or cityId>` | `<section>` or `holidays#<year>` | status (running/ready/failed), jobId, lockUntil, attempts, failedAt, reason, researchedAt, invalid. No content (content is in S3, 8a) |
+| Briefing search budget | `RESEARCHCAP#<yyyy-mm-dd>` | `SEARCHES` | n (searches used today), ttl |
 
 IDs are ULIDs, so lists sort by creation time. Tokens are stored as SHA-256 hashes only; the raw token is never stored. An invite token is returned once, by `createInvite`. A share link token and URL are returned once, by `createShareLink` (`ShareLinkCreated`); list and update return metadata only (id, label, sections, expiresAt, createdAt, `hint` = last 4 characters). A lost link cannot be recovered: revoke it and create a new one. The web app shows the new link in a one-time box ("copy now, it will not be shown again").
 
@@ -241,6 +243,14 @@ Sections: country level = money, plugs, customs, laws, holidays; city level = tr
 
 Policy (domain crate, `pool.rs`, the same for every backend): a result older than 365 days is stale; it is still served (`stale: true`) while a new job runs. A failed key is not retried for 30 minutes. Reading a briefing and every stop write (create trip, add or change a stop) start jobs for keys that are missing, stale or failed past the cool-down. A key with a fresh result never starts a job, so user B reading Tokyo after user A costs nothing. Operators (Cognito group `operators`, `cognito:groups` claim) can refresh or invalidate one key (`/operator/research/...`); every call writes an audit log line. There is no user refresh.
 
+Storage: content lives only in the private research bucket `triplan-<stage>-research-<account>-<region>` (S3-managed encryption, public access blocked, TLS only, RETAIN). One JSON file per result: `research/country/<ISO2>/<section>.json`, `research/city/<ISO2>-<geonameId>/<section>.json`, `research/country/<ISO2>/holidays-<year>.json`, each with `schemaVersion`, `key`, `data`, `researchedAt`, `model`, `sources`. Only the research Lambda can write (`s3:PutObject` on `research/*` plus a bucket policy that denies writes by anyone else); the API Lambda has `s3:GetObject` only. An S3 PUT replaces an object atomically, so a reader never sees a half-written file; two writers mean the last write wins. Old `PAY#` rows stay until the old Money tab is removed; nothing else of research lives in DynamoDB except the status rows.
+
+Status and locks: one DynamoDB row per (scope, section) (section 4). A job takes its lock with one conditional update on the row of its first section (no row, not running, or `lockUntil` passed), so one key never has two jobs in flight; the SQS message carries the `jobId`, and a duplicate or replaced delivery is skipped. Order of a job: write the files, then flip the rows to `ready` (conditional on `jobId`). A reader that sees `researchedAt` on a row reads the file; with no row or an `invalid` row it treats the result as missing. Failed jobs keep the old `researchedAt`, so old data stays visible while the section shows the last failure.
+
+Jobs (one SQS message each, same queue, `maxConcurrency` 2, no reserved concurrency): `money` (country), `customs_laws` (country, customs and laws share sources), `getting_around` (city, transit and airport), `crime`, `weather`, `dish` (city), and `holidays` per country and year (Nager.Date, no AI, no search). A new city with a new country costs 6 AI jobs; a second city in a known country costs 4. Each AI job has at most 4 search/fetch calls, 80k input and 24k output tokens, one retry on invalid output inside the same budget. The daily budget is counted in searches (`DAILY_SEARCH_CAP`, default 300), not jobs: at the cap new jobs are refused (`Capped`, the section stays pending) until the next UTC day. The `AgentCoreSearches` alarm guards AgentCore spend.
+
+Validation: every section has a strict schema (`api/crates/research/src/sections.rs`, same fields and caps as openapi). Unknown fields are dropped; strings lose control characters, HTML tags and URLs, and are cut at a sentence end; placeholders ("N/A", "TBD", lorem ipsum) count as missing; enums and number ranges must match; weather needs all 12 months once each. Sources must be https URLs the agent saw in a search result or fetched (`ssrf.rs` guards every fetch). Empty output fails with `no_content`. The failure code (`failureReason`) is stored on the status row and logged.
+
 Local and tests: `RESEARCH_MODE=stub` uses `StubPool`, which stores canned data for every section at once (fixed data for Tokyo, Paris, Sao Paulo; generic for others). In the local server a dev user id starting with `operator` acts as an operator.
 
 ## 9. Async flow
@@ -255,7 +265,7 @@ Local and tests: `RESEARCH_MODE=stub` uses `StubPool`, which stores canned data 
 - `docker-compose.yml` runs DynamoDB Local on `:8000`.
 - `cargo run -p triplan-local` serves the same axum router as Lambda on `:3001`, with the dev auth layer injected (see 5). Env: `DYNAMODB_ENDPOINT=http://localhost:8000`.
 - The local server creates the table on start if it is missing.
-- Research locally: an in-process queue replaces SQS. `RESEARCH_MODE=stub` returns canned data; `RESEARCH_MODE=bedrock` uses real AWS credentials. FX needs internet or a stub item.
+- Research locally: an in-process queue replaces SQS. `RESEARCH_MODE=stub` returns canned data; `RESEARCH_MODE=bedrock` uses real AWS credentials. FX needs internet or a stub item. With `bedrock`, briefing files go to `RESEARCH_DIR` (default `.research`, the local stand-in for the bucket; written via temp file and rename) and status rows to DynamoDB Local (or memory).
 - `npm run dev` in `web/` serves `:5173` and proxies `/api/*` to `:3001`, stripping `/api`. The API has no prefix.
 - `make setup`, `make dev`, `make test`, `make build` at the root.
 - Not testable locally: Cognito hosted UI and PKCE callback, Google OAuth client creation (a human puts id and secret in Secrets Manager before the first deploy), AgentCore web search, Bedrock model access. One manual login smoke test on `dev` covers Cognito.
@@ -305,8 +315,8 @@ These are the hand-off points between the backend, web and infra workers.
 ### Lambda artifacts
 | Bin | Purpose | Env vars |
 |---|---|---|
-| `api` | HTTP API (axum via `lambda_http`) | `TABLE_NAME`, `QUEUE_URL`, `FX_BASE_URL` (default `https://open.er-api.com/v6`), `STAGE` |
-| `research` | SQS consumer, Bedrock research | `TABLE_NAME`, `BEDROCK_MODEL_ID`, `AGENTCORE_GATEWAY_URL`, `AGENTCORE_REGION`, `DAILY_JOB_CAP` |
+| `api` | HTTP API (axum via `lambda_http`) | `TABLE_NAME`, `QUEUE_URL`, `RESEARCH_BUCKET`, `DAILY_SEARCH_CAP`, `FX_BASE_URL` (default `https://open.er-api.com/v6`), `STAGE` |
+| `research` | SQS consumer, Bedrock research, briefing jobs | `TABLE_NAME`, `RESEARCH_BUCKET`, `BEDROCK_MODEL_ID`, `AGENTCORE_GATEWAY_URL`, `AGENTCORE_REGION`, `DAILY_JOB_CAP`, `DAILY_SEARCH_CAP` |
 | `fx-refresh` | daily FX refresh | `TABLE_NAME`, `FX_BASE_URL` |
 
 - Build: `cargo lambda build --release --arm64` in `api/`. Output: `api/target/lambda/<bin>/bootstrap` for each bin (`api`, `research`, `fx-refresh`).

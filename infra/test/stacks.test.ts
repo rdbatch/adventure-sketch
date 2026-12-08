@@ -49,6 +49,27 @@ describe("TriplanStack dev", () => {
     t.resourceCountIs("AWS::Cognito::UserPoolDomain", 1);
   });
 
+  test("research bucket: private, SSE, TLS only, retained; API reads, only research writes", () => {
+    t.hasResource("AWS::S3::Bucket", {
+      DeletionPolicy: "Retain",
+      Properties: Match.objectLike({
+        BucketName: Match.stringLikeRegexp("triplan-dev-research-"),
+        PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true },
+        BucketEncryption: { ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } }] },
+      }),
+    });
+    const policies = JSON.stringify(t.findResources("AWS::S3::BucketPolicy"));
+    expect(policies).toContain("aws:SecureTransport");
+    expect(policies).toContain("OnlyResearchLambdaWrites");
+    const iamPolicies = Object.values(t.findResources("AWS::IAM::Policy")).map((p) => JSON.stringify(p));
+    const api = iamPolicies.find((p) => p.includes("ApiFnServiceRole"))!;
+    const research = iamPolicies.find((p) => p.includes("ResearchFnServiceRole"))!;
+    expect(api).toContain("s3:GetObject");
+    expect(api).not.toContain("s3:PutObject");
+    expect(research).toContain("s3:PutObject");
+    expect(research).not.toContain("s3:DeleteObject");
+  });
+
   test("api: only health, countries, flags and shared are public", () => {
     const routes = Object.values(t.findResources("AWS::ApiGatewayV2::Route")).map((r) => r.Properties);
     const open = routes.filter((r) => r.AuthorizationType === "NONE").map((r) => r.RouteKey).sort();
@@ -73,8 +94,8 @@ describe("TriplanStack dev", () => {
     }
     const envOf = (n: string) =>
       Object.keys(Object.values(fn(`triplan-dev-${n}`))[0].Properties.Environment.Variables).sort();
-    expect(envOf("api")).toEqual(["FX_BASE_URL", "QUEUE_URL", "STAGE", "TABLE_NAME", "WEB_BASE_URL"]);
-    expect(envOf("research")).toEqual(["AGENTCORE_GATEWAY_URL", "AGENTCORE_REGION", "BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "STAGE", "TABLE_NAME"]);
+    expect(envOf("api")).toEqual(["DAILY_SEARCH_CAP", "FX_BASE_URL", "QUEUE_URL", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME", "WEB_BASE_URL"]);
+    expect(envOf("research")).toEqual(["AGENTCORE_GATEWAY_URL", "AGENTCORE_REGION", "BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "DAILY_SEARCH_CAP", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME"]);
     expect(envOf("fx-refresh")).toEqual(["FX_BASE_URL", "STAGE", "TABLE_NAME"]);
   });
 

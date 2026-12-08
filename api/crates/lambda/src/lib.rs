@@ -5,6 +5,7 @@
 pub mod auth;
 pub mod dynamo;
 pub mod obs;
+pub mod pool;
 pub mod wiring;
 
 use axum::{

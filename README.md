@@ -288,4 +288,6 @@ All workflows run on arm64 runners (`ubuntu-24.04-arm`).
 Run `Deploy` by hand with the `sha` (or `run-id`) of a previous Build on `main`; artifacts are kept 14 days, after that re-run Build for that commit first. The table, buckets and user pool are retained on stack deletion.
 
 ## Attribution
-City search uses data from [GeoNames](https://www.geonames.org) (cities15000), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The extract is `api/crates/domain/src/cities.tsv`, reduced to name, ascii name, country, IANA time zone and population.
+City search uses data from [GeoNames](https://www.geonames.org) (cities15000), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The extract is `api/crates/domain/src/cities.tsv`, reduced to name, ascii name, country, IANA time zone, population and GeoNames id.
+
+Country flags are vendored from [Wikimedia Commons](https://commons.wikimedia.org); licence, author and source per file are in `api/crates/domain/flags/ATTRIBUTION.md`. Public holidays come from [Nager.Date](https://date.nager.at) (MIT). Plug types and mains voltage follow [IEC World Plugs](https://www.iec.ch/world-plugs).

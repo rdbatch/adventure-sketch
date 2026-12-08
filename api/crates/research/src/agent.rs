@@ -152,6 +152,8 @@ struct Budget {
     throttles: u32,
     search_ms: Vec<f64>,
     fetch_ms: Vec<f64>,
+    /// Top URLs of each search, the source fallback when nothing was fetched.
+    hit_urls: Vec<String>,
 }
 
 impl Budget {
@@ -214,12 +216,27 @@ impl AgentResearcher {
         country: &str,
         used: &mut Budget,
     ) -> Result<PaymentData, ResearchError> {
-        let tools = tools();
+        let user = format!(
+            "Research payment methods for the country with ISO 3166-1 alpha-2 code {country}: cash usage, Visa/Mastercard/Amex acceptance, ATMs, tipping and contactless tips."
+        );
+        self.attempt_with(SYSTEM_PROMPT, user, &tools(), &validate, country, used)
+            .await
+    }
+
+    /// One conversation: the model researches with `search` and `fetch`, then calls `submit_result`,
+    /// whose input goes through `check` (with the URLs the agent saw). `label` is only for logs.
+    async fn attempt_with<T>(
+        &self,
+        system: &str,
+        user: String,
+        tools: &[ToolSpec],
+        check: &Check<T>,
+        country: &str,
+        used: &mut Budget,
+    ) -> Result<T, ResearchError> {
         let mut msgs = vec![Message {
             role: Role::User,
-            content: vec![Block::Text(format!(
-                "Research payment methods for the country with ISO 3166-1 alpha-2 code {country}: cash usage, Visa/Mastercard/Amex acceptance, ATMs, tipping and contactless tips."
-            ))],
+            content: vec![Block::Text(user)],
         }];
         let mut observed: HashSet<String> = HashSet::new();
         // Pages actually read; the last-resort source list when the model cannot produce a valid one.
@@ -231,17 +248,25 @@ impl AgentResearcher {
             {
                 return Err(ResearchError::Budget("token budget used up".into()));
             }
-            let resp = match self
-                .llm
-                .converse(SYSTEM_PROMPT, &msgs, &tools, self.cfg.per_call_tokens)
-                .await
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    if matches!(&e, ResearchError::Model(m) if m.contains("hrottl")) {
+            // Bedrock throttling: wait and retry the same call (2 s, 6 s, 15 s), then give up.
+            let mut waits = [2u64, 6, 15].into_iter();
+            let resp = loop {
+                match self
+                    .llm
+                    .converse(system, &msgs, tools, self.cfg.per_call_tokens)
+                    .await
+                {
+                    Ok(r) => break r,
+                    Err(e) => {
+                        if !matches!(&e, ResearchError::Model(m) if m.contains("hrottl")) {
+                            return Err(e);
+                        }
                         used.throttles += 1;
+                        match waits.next() {
+                            Some(s) => tokio::time::sleep(std::time::Duration::from_secs(s)).await,
+                            _ => return Err(e),
+                        }
                     }
-                    return Err(e);
                 }
             };
             used.out_tokens += resp.output_tokens;
@@ -277,7 +302,7 @@ impl AgentResearcher {
                 return match (text.find('{'), text.rfind('}')) {
                     (Some(a), Some(z)) if a < z => {
                         match serde_json::from_str::<Value>(&text[a..=z]) {
-                            Ok(v) => validate(&v, &observed),
+                            Ok(v) => check(&v, &observed),
                             Err(_) => {
                                 Err(ResearchError::Invalid("model returned no result".into()))
                             }
@@ -295,11 +320,17 @@ impl AgentResearcher {
             let mut results = Vec::new();
             for (id, name, input) in uses {
                 if name == "submit_result" {
-                    let mut r = validate(&input, &observed);
-                    // After one correction, a still-missing source list is filled from the pages the agent read.
+                    let mut r = check(&input, &observed);
+                    // After one correction, a still-missing source list is filled from the pages the agent read
+                    // (or, with no page read, from the top search hits).
                     let src_err = matches!(&r, Err(ResearchError::Invalid(m)) if reason_code(m).starts_with("sources_"));
-                    if src_err && fixes >= 1 && !fetched.is_empty() {
-                        let list: Vec<Value> = fetched
+                    let pool = if fetched.is_empty() {
+                        &used.hit_urls
+                    } else {
+                        &fetched
+                    };
+                    if src_err && fixes >= 1 && !pool.is_empty() {
+                        let list: Vec<Value> = pool
                             .iter()
                             .take(5)
                             .map(|u| json!({"url": u, "title": host_of(u)}))
@@ -307,7 +338,7 @@ impl AgentResearcher {
                         let mut v = input.clone();
                         if let Some(o) = v.as_object_mut() {
                             o.insert("sources".into(), Value::Array(list));
-                            r = validate(&v, &observed);
+                            r = check(&v, &observed);
                             tracing::warn!(country, "research sources taken from fetched pages");
                         }
                     }
@@ -387,6 +418,8 @@ impl AgentResearcher {
                 used.search_ms.push(ms_since(t));
                 match found {
                     Ok(hits) => {
+                        used.hit_urls
+                            .extend(hits.iter().take(2).map(|h| h.url.clone()));
                         let mut body = String::new();
                         for h in &hits {
                             if let Some(n) = norm_url(&h.url) {
@@ -447,6 +480,78 @@ impl AgentResearcher {
             }
             other => (format!("unknown tool {other}"), true),
         }
+    }
+}
+
+/// Validator of a `submit_result` input, given the URLs the agent saw.
+pub type Check<T> = dyn Fn(&Value, &HashSet<String>) -> Result<T, ResearchError> + Send + Sync;
+
+/// What one job used, for the daily search budget and the cost log.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Usage {
+    pub searches: u32,
+    pub fetches: u32,
+    pub input_tokens: u32,
+    pub output_tokens: u32,
+}
+
+/// A research task other than payments (briefing sections): prompts, the `submit_result` schema and
+/// the validator of its input.
+pub struct Task<T> {
+    pub system: String,
+    pub user: String,
+    pub submit_schema: Value,
+    pub check: Box<Check<T>>,
+}
+
+impl AgentResearcher {
+    /// Runs a task with one retry on invalid output (both attempts share one budget).
+    pub async fn run_task<T>(
+        &self,
+        task: &Task<T>,
+        label: &str,
+    ) -> (Result<T, ResearchError>, Usage) {
+        let mut tools = tools();
+        tools.retain(|t| t.name != "submit_result");
+        tools.push(ToolSpec {
+            name: "submit_result",
+            description: "Submit the final answer. Call once, when done.",
+            schema: task.submit_schema.clone(),
+        });
+        let mut used = Budget::default();
+        let first = self
+            .attempt_with(
+                &task.system,
+                task.user.clone(),
+                &tools,
+                &*task.check,
+                label,
+                &mut used,
+            )
+            .await;
+        let out = match first {
+            Err(ResearchError::Invalid(first)) => {
+                tracing::warn!(label, %first, "research output invalid, retrying once");
+                self.attempt_with(
+                    &task.system,
+                    task.user.clone(),
+                    &tools,
+                    &*task.check,
+                    label,
+                    &mut used,
+                )
+                .await
+            }
+            other => other,
+        };
+        used.emit();
+        let usage = Usage {
+            searches: used.searches,
+            fetches: used.fetches,
+            input_tokens: used.in_tokens,
+            output_tokens: used.out_tokens,
+        };
+        (out, usage)
     }
 }
 

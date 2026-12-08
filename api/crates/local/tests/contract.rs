@@ -107,6 +107,15 @@ impl Contract {
             documented.is_some() || general,
             "{method} {tpl} answered {status}, which the contract does not document"
         );
+        if headers
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|c| c.starts_with("image/svg+xml"))
+        {
+            assert!(op["responses"][status.to_string()]["content"]["image/svg+xml"].is_object());
+            assert!(text.contains("<svg"), "{tpl}: not an SVG");
+            return Value::Null;
+        }
         let json_body: Value = if bytes.is_empty() {
             Value::Null
         } else {
@@ -442,6 +451,7 @@ async fn every_operation_matches_the_contract() {
         )
         .await;
     assert_eq!(b["header"]["hoursFromHome"], 6.0);
+    let b2 = b.clone();
     assert!(b["header"]["advisoryUrl"]
         .as_str()
         .unwrap()
@@ -540,6 +550,26 @@ async fn every_operation_matches_the_contract() {
         404,
     )
     .await;
+    c.call(
+        "GET",
+        "/meta/flags/{file}",
+        &[("file", "JP.svg")],
+        None,
+        None,
+        200,
+    )
+    .await;
+    // licence-restricted flags are not served (clients show the emoji)
+    c.call(
+        "GET",
+        "/meta/flags/{file}",
+        &[("file", "CN.svg")],
+        None,
+        None,
+        404,
+    )
+    .await;
+    assert_eq!(b2["header"]["flag"]["path"], "/meta/flags/FR.svg");
     c.call(
         "POST",
         "/trips/{tripId}/stops",

@@ -227,10 +227,12 @@ impl Llm for BedrockLlm {
             _ => Stop::Other,
         };
         let (i, o) = out.usage().map_or((0, 0), |u| {
-            (
-                u.input_tokens().max(0) as u32,
-                u.output_tokens().max(0) as u32,
-            )
+            // Some models report cached prompt tokens apart from `inputTokens` (live Ergo runs showed
+            // `inputTokens` of 16-24 for long conversations). Count the larger reading so budgets hold.
+            let cached = u.cache_read_input_tokens().unwrap_or(0)
+                + u.cache_write_input_tokens().unwrap_or(0);
+            let input = (u.input_tokens() + cached).max(u.total_tokens() - u.output_tokens());
+            (input.max(0) as u32, u.output_tokens().max(0) as u32)
         });
         Ok(LlmResponse {
             content,

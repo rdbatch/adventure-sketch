@@ -36,6 +36,7 @@ export interface ObservabilityProps {
   userPoolClientId: string;
   bedrockModelId: string;
   dailyJobCap: number;
+  dailySearchCap: number;
 }
 
 /**
@@ -134,9 +135,19 @@ export class Observability extends Construct {
       metric: dlqDepth, threshold: 1,
     });
     addAlarm("ResearchRuns", {
-      description: "Research (Bedrock) invocations per day above twice the job cap: cost guard.",
+      description: "Research (Bedrock) invocations per day above twice the payment job cap plus the briefing search cap: cost guard.",
       metric: p.researchFn.metricInvocations({ period: Duration.days(1), statistic: "Sum" }),
-      threshold: p.dailyJobCap * 2, op: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      threshold: p.dailyJobCap * 2 + p.dailySearchCap, op: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+    });
+    addAlarm("AgentCoreSearches", {
+      description: "AgentCore web searches per day above the briefing search cap: AgentCore spend guard (about 7 USD per 1000 searches).",
+      metric: custom("ResearchToolCalls", { Tool: "search" }, "Sum", { period: Duration.days(1) }),
+      threshold: p.dailySearchCap, op: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+    });
+    addAlarm("BriefingFailures", {
+      description: "More than 10 briefing research jobs failed in an hour.",
+      metric: custom("BriefingJobs", { Outcome: "failed" }, "Sum", { period: hour }),
+      threshold: 10, op: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
     });
     addAlarm("ResearchDurationP90", {
       description: "Research job duration p90 above 180 s over an hour (Lambda timeout is 300 s).",
@@ -246,6 +257,15 @@ export class Observability extends Construct {
       graph("DLQ depth", [dlqDepth.with({ label: "DLQ visible" })]),
       graph("Requests from the API and cache reads", ["queued", "already_fresh", "rate_limited", "error"].map((o) => custom("ResearchRequests", { Outcome: o }, "Sum", { label: o }))
         .concat(["hit", "stale", "miss"].map((r) => custom("ResearchCacheReads", { Result: r }, "Sum", { label: `read ${r}` })))),
+    );
+
+    // Briefing research (shared pool in S3; tokens and tool calls are in the Research graphs above)
+    d.addWidgets(
+      text("## Briefing research\nShared research pool of the destination briefing: one job per city or country group of sections. Searches count against `DAILY_SEARCH_CAP`."),
+      graph("Briefing jobs by job", ["money", "customs_laws", "getting_around", "crime", "weather", "dish", "holidays"].map((j) => custom("BriefingJobs", { Job: j }, "Sum", { label: j })), { stacked: true }),
+      graph("Briefing jobs by outcome, requests", [custom("BriefingJobs", { Outcome: "ready" }, "Sum", { label: "ready" }), custom("BriefingJobs", { Outcome: "failed" }, "Sum", { label: "failed" })]
+        .concat(["queued", "capped"].map((o) => custom("BriefingRequests", { Outcome: o }, "Sum", { label: `requested ${o}` })))),
+      graph("Briefing job duration (ms)", [custom("BriefingJobMs", undefined, "p50"), custom("BriefingJobMs", undefined, "p90"), custom("BriefingJobMs", undefined, "Maximum")]),
     );
 
     // FX

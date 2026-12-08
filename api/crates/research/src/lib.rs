@@ -11,10 +11,13 @@
 //! - [`local`]: in-process queue + worker for the local server.
 //! - [`wiring`]: builds the real researcher from env (used by the Lambda and by local `bedrock` mode).
 pub mod agent;
+pub mod briefing;
 pub mod llm;
 pub mod local;
 pub mod search;
+pub mod sections;
 pub mod service;
+pub mod shape;
 pub mod ssrf;
 pub mod store;
 pub mod validate;

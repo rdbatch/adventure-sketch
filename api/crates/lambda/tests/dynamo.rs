@@ -447,3 +447,71 @@ async fn at_before_condition_is_atomic() {
     ));
     t.put(marker(1200), Cond::AtBefore(1001)).await.unwrap();
 }
+
+/// Briefing status rows on DynamoDB Local: one lock per job, expiry, jobId-conditional finish, search budget.
+#[tokio::test]
+async fn briefing_status_rows_lock_and_finish() {
+    use triplan_research::briefing::{DynamoStatus, Finish, StatusStore};
+    let Some(t) = setup() else { return };
+    let client = t.store().await.client().clone();
+    let s = DynamoStatus::new(client, t.table_name());
+    let scope = "JP-1850147";
+    assert!(s.try_lock(scope, "transit", "j1", 100, 200).await.unwrap());
+    assert!(
+        !s.try_lock(scope, "transit", "j2", 150, 250).await.unwrap(),
+        "locked"
+    );
+    assert!(s.owns(scope, "transit", "j1").await.unwrap());
+    // a stale job cannot finish
+    assert!(!s
+        .finish(
+            scope,
+            &["transit".into()],
+            "j2",
+            Finish::Failed { reason: "x", at: 1 }
+        )
+        .await
+        .unwrap());
+    assert!(s
+        .finish(
+            scope,
+            &["transit".into(), "airport".into()],
+            "j1",
+            Finish::Ready { researched_at: 160 }
+        )
+        .await
+        .unwrap());
+    let rows = s.rows(scope).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows
+        .iter()
+        .all(|r| r.status == "ready" && r.researched_at == Some(160) && r.lock_until.is_none()));
+    // not running any more: a new job may lock at once
+    assert!(s.try_lock(scope, "transit", "j3", 170, 270).await.unwrap());
+    // expired lock (crashed job) can be taken
+    assert!(s.try_lock(scope, "transit", "j4", 300, 400).await.unwrap());
+    assert_eq!(
+        s.rows(scope)
+            .await
+            .unwrap()
+            .iter()
+            .find(|r| r.sk == "transit")
+            .unwrap()
+            .attempts,
+        3
+    );
+    s.invalidate(scope, "airport").await.unwrap();
+    assert!(
+        s.rows(scope)
+            .await
+            .unwrap()
+            .iter()
+            .find(|r| r.sk == "airport")
+            .unwrap()
+            .invalid
+    );
+    s.add_searches("2027-01-01", 3, 0).await.unwrap();
+    s.add_searches("2027-01-01", 2, 0).await.unwrap();
+    assert_eq!(s.searches_today("2027-01-01").await.unwrap(), 5);
+    assert_eq!(s.searches_today("2027-01-02").await.unwrap(), 0);
+}

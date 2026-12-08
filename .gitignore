@@ -10,3 +10,5 @@ cdk.out/
 outputs.json
 test-results/
 playwright-report/
+.research/
+*.local.mjs

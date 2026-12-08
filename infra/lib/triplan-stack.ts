@@ -41,6 +41,8 @@ export interface TriplanStackProps extends StackProps {
   bedrockBudgetUsd?: number;
   /** Max research jobs per day (env DAILY_JOB_CAP). */
   dailyJobCap?: number;
+  /** Max AgentCore searches per day for briefing jobs (env DAILY_SEARCH_CAP, about 7 USD per 1000). */
+  dailySearchCap?: number;
   /** WAF web ACL ARN (from WafStack in us-east-1) to attach to the CloudFront distribution. */
   webAclArn?: string;
   /** Version id of the Google OAuth secret (not secret). Pins the dynamic references, so a new secret version changes
@@ -125,6 +127,21 @@ export class TriplanStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
+    // ---- Research bucket: the shared briefing research pool (DESIGN 8a). Private, SSE, TLS only. Only the
+    // research Lambda writes `research/*`; the API Lambda reads it (IAM grants below); nothing else is granted.
+    // Freshness (1 year) is checked in code from `researchedAt`, so there is no expiry rule; the lifecycle
+    // rule only cleans failed multipart uploads.
+    const researchBucket = new s3.Bucket(this, "ResearchBucket", {
+      bucketName: `triplan-${stage}-research-${this.account}-${this.region}`,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+      lifecycleRules: [{ abortIncompleteMultipartUploadAfter: Duration.days(1) }],
+      // RETAIN on every stage: the files are a cache, but deleting the stack must never drop a filled bucket.
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
     // ---- Lambdas ----
     const code = (bin: LambdaBin) => {
       const c = lambdaCode(bin, requireReal);
@@ -206,11 +223,15 @@ export class TriplanStack extends Stack {
         TABLE_NAME: this.table.tableName,
         QUEUE_URL: queue.queueUrl,
         FX_BASE_URL: "https://open.er-api.com/v6",
+        RESEARCH_BUCKET: researchBucket.bucketName,
+        DAILY_SEARCH_CAP: String(props.dailySearchCap ?? 300),
         STAGE: stage,
       },
     });
     this.table.grantReadWriteData(apiFn);
     queue.grantSendMessages(apiFn);
+    // The API only reads research files.
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["s3:GetObject"], resources: [researchBucket.arnForObjects("research/*")] }));
 
     const researchFn = new lambda.Function(this, "ResearchFn", {
       ...commonFn,
@@ -224,10 +245,22 @@ export class TriplanStack extends Stack {
         AGENTCORE_GATEWAY_URL: searchGateway.attrGatewayUrl,
         AGENTCORE_REGION: this.region,
         DAILY_JOB_CAP: String(props.dailyJobCap ?? 50),
+        DAILY_SEARCH_CAP: String(props.dailySearchCap ?? 300),
+        RESEARCH_BUCKET: researchBucket.bucketName,
         STAGE: stage, // metrics namespace Triplan/<stage>
       },
     });
     this.table.grantReadWriteData(researchFn);
+    // Only the research Lambda writes research files (a PUT replaces an object atomically; no delete needed).
+    researchFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["s3:PutObject"], resources: [researchBucket.arnForObjects("research/*")] }));
+    researchBucket.addToResourcePolicy(new iam.PolicyStatement({
+      sid: "OnlyResearchLambdaWrites",
+      effect: iam.Effect.DENY,
+      principals: [new iam.AnyPrincipal()],
+      actions: ["s3:PutObject", "s3:DeleteObject"],
+      resources: [researchBucket.arnForObjects("*")],
+      conditions: { ArnNotEquals: { "aws:PrincipalArn": researchFn.role!.roleArn } },
+    }));
     researchFn.addToRolePolicy(
       new iam.PolicyStatement({ actions: ["bedrock-agentcore:InvokeGateway"], resources: [searchGateway.attrGatewayArn] }),
     );
@@ -474,7 +507,7 @@ export class TriplanStack extends Stack {
       stage, region: this.region, alarmTopic, notify: !!props.alarmEmail,
       apiFn, researchFn, fxFn, table: this.table, queue, dlq, httpApi: this.httpApi, distribution: this.distribution,
       userPool: this.userPool, userPoolClientId: this.userPoolClient.userPoolClientId,
-      bedrockModelId: modelId, dailyJobCap: props.dailyJobCap ?? 50,
+      bedrockModelId: modelId, dailyJobCap: props.dailyJobCap ?? 50, dailySearchCap: props.dailySearchCap ?? 300,
     });
 
     // AWS Budgets needs a subscriber, so the budget exists only when an alarm email is given.
@@ -516,6 +549,7 @@ export class TriplanStack extends Stack {
     out("DistributionId", this.distribution.distributionId, "CloudFront distribution id");
     out("TableName", this.table.tableName, "DynamoDB table");
     out("QueueUrl", queue.queueUrl, "Research queue");
+    out("ResearchBucketName", researchBucket.bucketName, "Private S3 bucket of the briefing research pool");
     out("UserPoolId", this.userPool.userPoolId, "Cognito user pool id");
     out("UserPoolClientId", this.userPoolClient.userPoolClientId, "Cognito app client id (VITE_COGNITO_CLIENT_ID)");
     out("CognitoDomain", domain.baseUrl(), "Hosted UI base URL (VITE_COGNITO_DOMAIN)");

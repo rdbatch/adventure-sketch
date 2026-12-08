@@ -34,6 +34,9 @@ Each metric name times each dimension set is one billed custom metric.
 | BedrockThrottles | none | Count | Throttled Converse calls |
 | ResearchRequests | Outcome (`queued`, `already_fresh`, `rate_limited`, `error`) | Count | API asked for research |
 | ResearchCacheReads | Result (`hit`, `stale`, `miss`, `error`) | Count | API read of the research cache |
+| BriefingJobs | Job (`money`, `customs_laws`, `getting_around`, `crime`, `weather`, `dish`, `holidays`); Outcome (`ready`, `failed`) | Count | Finished briefing jobs. The log line also carries `reason`, `scope`, `searches`, `fetches`, `inputTokens`, `outputTokens` |
+| BriefingJobMs | none | ms | Time of a briefing job |
+| BriefingRequests | Outcome (`queued`, `capped`) | Count | API started a briefing job, or the daily search cap refused it (log field `job`) |
 | FxRefresh | Result (`updated`, `unchanged`, `error`) | Count | Refresh results |
 | FxRefreshDurationMs, FxSourceLatencyMs | none | ms | Refresh and source HTTP time |
 | FxOnDemandFetches | none | Count | Refresh triggered by a read (rates missing or stale) |
@@ -51,7 +54,7 @@ Not created: per-user, per-trip or per-model metrics. Bedrock tokens and latency
 
 ## Dashboard `Triplan-<stage>`
 
-Top to bottom: title and docs link; alarm status of all Triplan alarms; key numbers (API 5xx rate, API p99, research failure rate, FX age, DLQ depth, RUM JS error rate, LCP p75, API Lambda errors); then sections Research, FX, API, Real users (RUM), Infrastructure (Lambda, DynamoDB, SQS, CloudFront, Cognito, Bedrock, AgentCore gateway).
+Top to bottom: title and docs link; alarm status of all Triplan alarms; key numbers (API 5xx rate, API p99, research failure rate, FX age, DLQ depth, RUM JS error rate, LCP p75, API Lambda errors); then sections Research, Briefing research, FX, API, Real users (RUM), Infrastructure (Lambda, DynamoDB, SQS, CloudFront, Cognito, Bedrock, AgentCore gateway).
 
 Notes:
 
@@ -69,7 +72,7 @@ Names are `Triplan-<stage>-<Name>`. They notify the SNS topic when `ALARM_EMAIL`
 |---|---|---|
 | ResearchFailureRate | over 50% of at least 3 research jobs failed in 1 h | Run `ResearchFailuresByCode`. `sources_*` = model output; `model`/`budget` = Bedrock or limits; `store` = DynamoDB |
 | ResearchDlq | DLQ has 1+ message | A job failed 3 times. Read the DLQ message (country), check research logs, redrive after the fix |
-| ResearchRuns | Research Lambda invocations in a day above 2x `DAILY_JOB_CAP` | Cost guard. Look for a retry loop |
+| ResearchRuns | Research Lambda invocations in a day above 2x `DAILY_JOB_CAP` + `DAILY_SEARCH_CAP` | Cost guard. Look for a retry loop |
 | ResearchDurationP90 | job p90 above 180 s for 1 h | Check `SearchLatencyMs`, `FetchLatencyMs`, Bedrock latency. Lambda timeout is 300 s |
 | FxStale | stored rates older than 36 h | Run `FxRefreshes`. Source down or Lambda not running |
 | FxRefreshNotRunning | no fx-refresh invocation for 2 days | Check the EventBridge rule `FxDaily` |
@@ -83,6 +86,8 @@ Names are `Triplan-<stage>-<Name>`. They notify the SNS topic when `ALARM_EMAIL`
 | DynamoThrottles | throttled requests | On-demand table; look for a hot key |
 | DynamoSystemErrors | DynamoDB 5xx | AWS side; check the Health Dashboard |
 | BedrockThrottles | 3+ throttles in 15 min | Lower research `maxConcurrency` or request a quota increase |
+| AgentCoreSearches | AgentCore searches in a day above `DAILY_SEARCH_CAP` (default 300) | AgentCore spend guard (about 7 USD per 1000 searches). The cap stops new briefing jobs; check for a retry loop |
+| BriefingFailures | more than 10 failed briefing jobs in 1 h | Logs Insights on the research log group: `filter ispresent(BriefingJobs) and reason != "ok" | stats count() by reason`. Failed sections retry after 30 min |
 
 ## Logs Insights saved queries
 
