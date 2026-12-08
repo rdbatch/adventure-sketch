@@ -9,10 +9,6 @@ name: Deploy
 # The environment name must match the OIDC trust (repo:rdbatch/triplan:environment:<stage>).
 
 on:
-  workflow_run:
-    workflows: [Build]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       stage:
