@@ -44,13 +44,13 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
 }
 
-/** Only http(s) links are clickable: a stored `javascript:` URL must never become an href. */
-export function SafeLink({ url, children }: { url?: string; children?: ReactNode }) {
+/** Only http(s) links are clickable: a stored `javascript:` URL must never become an href. `https` narrows that to https only (research sources). */
+export function SafeLink({ url, children, https }: { url?: string; children?: ReactNode; https?: boolean }) {
   if (!url) return null;
   let ok = false;
   try {
     const u = new URL(url);
-    ok = u.protocol === "http:" || u.protocol === "https:";
+    ok = u.protocol === "https:" || (!https && u.protocol === "http:");
   } catch {
     ok = false;
   }
@@ -136,8 +136,8 @@ export function EntityForm({
                 id={id}
                 value={values[f.key]}
                 required={f.required}
-                onText={set}
-                onPick={(c) => setValues((p) => ({ ...p, [f.key]: c.name, country: c.country, timezone: c.timezone }))}
+                onText={(v) => setValues((p) => ({ ...p, [f.key]: v, cityId: "" }))}
+                onPick={(c) => setValues((p) => ({ ...p, [f.key]: c.name, country: c.country, timezone: c.timezone, cityId: c.cityId ?? "" }))}
               />
             ) : f.type === "dateRange" && f.key2 ? (
               <DateRange
@@ -192,9 +192,11 @@ export function EntityForm({
 
 /** Turns form values into an API body: empty create fields are dropped, empty update fields clear text. */
 export function toBody(values: Record<string, string>, opts: { update?: boolean; keep?: string[] } = {}) {
-  const out: Record<string, string | number> = {};
+  const out: Record<string, string | number | null> = {};
   for (const [k, v] of Object.entries(values)) {
-    if (v !== "") out[k] = k === "durationMin" ? Number(v) : v;
+    if (k === "cityId" && v === "") {
+      if (opts.update) out[k] = null; // free text after a pick (or an edited name) drops the city link
+    } else if (v !== "") out[k] = k === "durationMin" ? Number(v) : v;
     else if (opts.update && !opts.keep?.includes(k)) out[k] = ""; // empty string clears a text field
   }
   return out;

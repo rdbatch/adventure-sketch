@@ -6,7 +6,6 @@ import type { Detail } from "../api/types";
 import { TripContext, type TripCtx } from "../trip/context";
 import { Legs, Lodging } from "../trip/LodgingLegs";
 import { Lists } from "../trip/Lists";
-import { Money } from "../trip/Money";
 import { Plan } from "../trip/Plan";
 import { Sharing } from "../trip/Sharing";
 import { Summary } from "../trip/Summary";
@@ -19,7 +18,6 @@ const TABS = [
   { id: "lodging", label: "Lodging", el: <Lodging /> },
   { id: "travel", label: "Travel", el: <Legs /> },
   { id: "plan", label: "Day by day", el: <Plan /> },
-  { id: "money", label: "Money", el: <Money /> },
   { id: "sharing", label: "Sharing", el: <Sharing /> },
 ];
 

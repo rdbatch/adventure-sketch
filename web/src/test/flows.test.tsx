@@ -156,18 +156,6 @@ describe("share links", () => {
   });
 });
 
-describe("money", () => {
-  it("asks for a home country, then shows FX and the AI note once research is ready", async () => {
-    const t = seedTrip();
-    const user = userEvent.setup();
-    open(`/trips/${t.meta.id}/money`);
-    await user.selectOptions(await screen.findByLabelText("Home country"), "US");
-    await user.click(screen.getByRole("button", { name: "Save home country" }));
-    expect(await screen.findByText(/1 AUD = 0\.6500 USD/)).toBeInTheDocument();
-    expect(await screen.findByText(/AI-generated, verify/, undefined, { timeout: 8000 })).toBeInTheDocument();
-  }, 15000);
-});
-
 describe("SafeLink", () => {
   it("does not turn a javascript: URL into a link", () => {
     render(<SafeLink url="javascript:alert(1)">bad</SafeLink>);

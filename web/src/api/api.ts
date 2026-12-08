@@ -74,9 +74,8 @@ export const api = {
   revokeShareLink: (id: string, linkId: string) =>
     call(client.DELETE("/trips/{tripId}/share-links/{linkId}", { params: { path: { tripId: id, linkId } } })),
 
-  destinations: (id: string) => call(client.GET("/trips/{tripId}/destinations", { params: t(id) })),
-  refreshResearch: (id: string, country: string) =>
-    call(client.POST("/trips/{tripId}/destinations/{country}/refresh", { params: { path: { tripId: id, country } } })),
+  briefing: (id: string, stopId: string) =>
+    call(client.GET("/trips/{tripId}/stops/{stopId}/briefing", { params: { path: { tripId: id, stopId } } })),
 
   shared: (token: string) => call(client.GET("/shared/{token}", { params: { path: { token } } })),
   sharedToday: (token: string) => call(client.GET("/shared/{token}/today", { params: { path: { token } } })),

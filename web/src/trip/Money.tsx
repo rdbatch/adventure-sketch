@@ -1,41 +1,16 @@
 import { useEffect, useId, useState } from "react";
-import { api } from "../api/api";
-import { errorMessage, type S } from "../api/client";
-import { countryOptions, useCountries } from "../lib/countries";
+import type { S } from "../api/client";
 import { fmtDate } from "../lib/dates";
-import { Banner, Empty, EntityForm, Loading, SafeLink, Text, useLoad } from "../ui";
+import { Empty, SafeLink, Text } from "../ui";
 import { track } from "../rum";
-import { useTrip } from "./context";
 
-export function HomeCountryPrompt({ onSaved }: { onSaved: () => void }) {
-  const countries = useCountries();
-  const [err, setErr] = useState<string>();
-  return (
-    <div className="card">
-      <p>Pick your home country so we can show prices and payment tips in your currency.</p>
-      {err && <Banner>{err}</Banner>}
-      <EntityForm
-        fields={[{ key: "homeCountry", label: "Home country", type: "select", options: countryOptions(countries), required: true }]}
-        submitLabel="Save home country"
-        onSubmit={async (v) => {
-          const c = countries.find((x) => x.code === v.homeCountry);
-          if (!c) return;
-          try {
-            await api.updateMe({ homeCountry: c.code, homeCurrency: c.currencies[0] });
-            onSaved();
-          } catch (e) {
-            setErr(errorMessage(e));
-          }
-        }}
-      />
-    </div>
-  );
-}
+/** The one wording for dated AI research. */
+export const researchedLabel = (at?: string) => `AI-driven research performed on ${at ? fmtDate(at.slice(0, 10)) : "an unknown date"}`;
 
-const ACCEPT: Record<string, string> = { widespread: "Widely accepted", common: "Common", limited: "Limited", rare: "Rare", unknown: "Unknown" };
+export const ACCEPT: Record<string, string> = { widespread: "Widely accepted", common: "Common", limited: "Limited", rare: "Rare", unknown: "Unknown" };
 
 /** Source text with any URL in it turned into a safe link. The text itself is shown verbatim (attribution is a licence term). */
-function Attribution({ text }: { text: string }) {
+export function Attribution({ text }: { text: string }) {
   return (
     <>
       {text.split(/(https?:\/\/[^\s)]+)/).map((part, i) => (i % 2 ? <SafeLink key={i} url={part} /> : part))}
@@ -62,7 +37,7 @@ export function InfoTip({ label, children }: { label: string; children: React.Re
   );
 }
 
-export function Payment({ p, country, onRefresh, canRefresh }: { p?: S["PaymentInfo"]; country?: string; onRefresh?: () => void; canRefresh?: boolean }) {
+export function Payment({ p, country }: { p?: S["PaymentInfo"]; country?: string }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const failed = p?.status === "failed";
@@ -72,7 +47,6 @@ export function Payment({ p, country, onRefresh, canRefresh }: { p?: S["PaymentI
   if (!p) return <p className="muted">No payment research yet.</p>;
   const ready = p.status === "ready";
   const title = country ? `Payment tips: ${country}` : "Payment tips";
-  const refresh = canRefresh && onRefresh && (p.status !== "pending") ? <button className="secondary small" onClick={() => { track("research_refresh_clicked"); onRefresh(); }}>Refresh research</button> : null;
   return (
     <div className={`fold${ready && open ? " is-open" : ""}`}>
       <div className="fold-head">
@@ -82,12 +56,11 @@ export function Payment({ p, country, onRefresh, canRefresh }: { p?: S["PaymentI
           {p.status === "failed" && <span className="fold-failed">Research failed for now</span>}
           {ready && <span className="fold-chevron" aria-hidden="true">{open ? "▾" : "▸"}</span>}
         </button>
-        {refresh}
       </div>
       <div id={bodyId} className="fold-body" hidden={!(ready && open)}>
         {ready && (
           <>
-            <p className="muted ai-note">AI-generated, verify before you rely on it.{p.researchedAt ? ` Researched ${fmtDate(p.researchedAt.slice(0, 10))}.` : ""}</p>
+            <p className="muted ai-note">{researchedLabel(p.researchedAt)}</p>
             {p.cashUsage && <><h5>Cash</h5><Text>{p.cashUsage}</Text></>}
             {p.cardAcceptance && (
               <>
@@ -116,7 +89,7 @@ export function Payment({ p, country, onRefresh, canRefresh }: { p?: S["PaymentI
   );
 }
 
-export function DestinationCards({ list, onRefresh, canRefresh }: { list: S["DestinationList"]; onRefresh?: (country: string) => void; canRefresh?: boolean }) {
+export function DestinationCards({ list }: { list: S["DestinationList"] }) {
   if (!list.items.length) return <Empty>No foreign countries on this trip yet. Add a city with a country that is not your home country.</Empty>;
   return (
     <ul className="cards">
@@ -133,35 +106,9 @@ export function DestinationCards({ list, onRefresh, canRefresh }: { list: S["Des
           ) : (
             <p className="muted">No exchange rate yet.</p>
           )}
-          <Payment p={d.payments} country={d.countryName || d.country} canRefresh={canRefresh} onRefresh={() => onRefresh?.(d.country)} />
+          <Payment p={d.payments} country={d.countryName || d.country} />
         </li>
       ))}
     </ul>
-  );
-}
-
-export function Money() {
-  const { trip, canEdit, mutate } = useTrip();
-  const { data, error, loading, reload } = useLoad(() => api.destinations(trip.id), [trip.id, trip.version, trip.stops?.length]);
-  const pending = data?.items.some((i) => i.payments?.status === "pending");
-  useEffect(() => {
-    if (!pending) return;
-    const t = setTimeout(() => void reload(), 4000);
-    return () => clearTimeout(t);
-  }, [pending, data, reload]);
-
-  if (loading && !data) return <Loading />;
-  if (error) return <Banner>{error}</Banner>;
-  if (!data) return null;
-  if (data.needsHomeCountry) return <HomeCountryPrompt onSaved={() => void reload()} />;
-  return (
-    <div className="stack">
-      {data.homeCurrency && <p className="muted">Amounts are shown in {data.homeCurrency}.</p>}
-      <DestinationCards
-        list={data}
-        canRefresh={canEdit}
-        onRefresh={(c) => void mutate(() => api.refreshResearch(trip.id, c)).then(() => reload())}
-      />
-    </div>
   );
 }

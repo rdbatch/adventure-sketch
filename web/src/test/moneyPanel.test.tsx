@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { S } from "../api/client";
 import { DestinationCards } from "../trip/Money";
 
@@ -15,7 +15,7 @@ describe("payment panel", () => {
   it("is collapsed by default, and the FX lines stay visible", () => {
     render(<DestinationCards list={list(ready)} />);
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByText(/AI-generated, verify/)).not.toBeVisible();
+    expect(screen.getByText(/AI-driven research performed on/)).not.toBeVisible();
     expect(screen.getByText(/Currency: JPY/)).toBeVisible();
     expect(screen.getByText(/1 JPY = 0.0066 USD/)).toBeVisible();
   });
@@ -25,36 +25,34 @@ describe("payment panel", () => {
     toggle().focus();
     await u.keyboard("{Enter}");
     expect(toggle()).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/AI-generated, verify/)).toBeVisible();
-    expect(screen.getByText(/Researched/)).toBeVisible();
+    expect(screen.getByText(/AI-driven research performed on/)).toBeVisible();
+    expect(screen.getByText(/performed on .*2026/)).toBeVisible();
     expect(screen.getByRole("link", { name: "Guide" })).toBeVisible();
     await u.keyboard(" ");
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByText(/AI-generated, verify/)).not.toBeVisible();
+    expect(screen.getByText(/AI-driven research performed on/)).not.toBeVisible();
   });
   it("is disabled with a status spinner while pending", async () => {
     const u = userEvent.setup();
-    render(<DestinationCards list={list({ status: "pending" })} canRefresh onRefresh={() => {}} />);
+    render(<DestinationCards list={list({ status: "pending" })} />);
     expect(toggle()).toBeDisabled();
     expect(screen.getByRole("status")).toHaveTextContent("Researching");
     await u.click(toggle());
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: "Refresh research" })).toBeNull();
   });
-  it("shows a short failure, no spinner, and a working refresh button", async () => {
-    const onRefresh = vi.fn();
-    render(<DestinationCards list={list({ status: "failed" })} canRefresh onRefresh={onRefresh} />);
+  it("shows a short failure, no spinner, and no refresh button", () => {
+    render(<DestinationCards list={list({ status: "failed" })} />);
     expect(screen.getByText("Research failed for now")).toBeVisible();
     expect(screen.queryByRole("status")).toBeNull();
     expect(toggle()).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "Refresh research" }));
-    expect(onRefresh).toHaveBeenCalledWith("JP");
+    expect(screen.queryByRole("button", { name: "Refresh research" })).toBeNull();
   });
-  it("is enabled when ready, with refresh outside the fold", () => {
-    render(<DestinationCards list={list(ready)} canRefresh onRefresh={() => {}} />);
+  it("is enabled when ready, with no refresh button", () => {
+    render(<DestinationCards list={list(ready)} />);
     expect(toggle()).toBeEnabled();
     expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.getByRole("button", { name: "Refresh research" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Refresh research" })).toBeNull();
   });
 });
 
