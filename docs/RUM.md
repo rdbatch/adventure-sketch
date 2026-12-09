@@ -3,8 +3,8 @@
 RUM shows what real users see: JavaScript errors, slow pages, failed API calls. It is on for dev. The web app starts it after first paint, only when the build has real RUM settings.
 
 Where to look:
-- **One dashboard** `Triplan-<stage>` (CloudWatch > Dashboards): RUM metrics sit next to the API and research metrics.
-- **RUM console** for one session at a time: CloudWatch > Application Signals > RUM > `triplan-<stage>`.
+- **One dashboard** `AdventureSketch-<stage>` (CloudWatch > Dashboards): RUM metrics sit next to the API and research metrics.
+- **RUM console** for one session at a time: CloudWatch > Application Signals > RUM > `adventure-sketch-<stage>`.
 
 ## What is collected
 
@@ -35,12 +35,12 @@ Cost is about $1 per 100,000 events. `rumSampleRate` is a CDK context value (`-c
 
 ## Infra
 
-`infra/lib/rum.ts`: app monitor `triplan-<stage>` (domain = the CloudFront domain), Cognito identity pool for guests, a guest role with only `rum:PutRumEvents` on that monitor, and a retention setting on the log copy (30 days). Stack outputs: `RumAppMonitorId`, `RumRegion`, `RumIdentityPoolId`, `RumSampleRate`, `RumAppMonitorName`.
+`infra/lib/rum.ts`: app monitor `adventure-sketch-<stage>` (domain = the CloudFront domain), Cognito identity pool for guests, a guest role with only `rum:PutRumEvents` on that monitor, and a retention setting on the log copy (30 days). Stack outputs: `RumAppMonitorId`, `RumRegion`, `RumIdentityPoolId`, `RumSampleRate`, `RumAppMonitorName`.
 Deploy fills the web build placeholders `@@RUM_APP_MONITOR_ID@@`, `@@RUM_IDENTITY_POOL_ID@@`, `@@RUM_REGION@@`, `@@RUM_SAMPLE_RATE@@`. The CSP allows `connect-src` to `https://dataplane.rum.<region>.amazonaws.com` and `https://cognito-identity.<region>.amazonaws.com`. `aws-rum-web` is bundled, so `script-src` stays `'self'`.
 
 ## Metrics for the dashboard
 
-Published to the namespace `AWS/RUM` by default, with no extra setup. Dimension `application_name` = `triplan-<stage>` (the app monitor name). Use these:
+Published to the namespace `AWS/RUM` by default, with no extra setup. Dimension `application_name` = `adventure-sketch-<stage>` (the app monitor name). Use these:
 
 | Metric | Stat | Notes |
 |---|---|---|
@@ -58,10 +58,10 @@ Published to the namespace `AWS/RUM` by default, with no extra setup. Dimension 
 | `NavigationFrustratedTransaction` | Sum | navigation over 8 s |
 | `RumEventPayloadSize` | SampleCount | event volume, so cost |
 
-Custom events are not metrics. Count them in Logs Insights on the log group `/aws/vendedlogs/RUMService_triplan-<stage><first 8 characters of the monitor id>` (filter on `event_type`).
+Custom events are not metrics. Count them in Logs Insights on the log group `/aws/vendedlogs/RUMService_adventure-sketch-<stage><first 8 characters of the monitor id>` (filter on `event_type`).
 
 ## Turn it off
 
 - Per user: Do Not Track or Global Privacy Control.
 - Per build: leave the four `VITE_RUM_*` values empty (or the placeholders unreplaced). RUM does not start.
-- In AWS: set `rumSampleRate` to `0`, or delete the `Rum` construct in `triplan-stack.ts`.
+- In AWS: set `rumSampleRate` to `0`, or delete the `Rum` construct in `adventure-sketch-stack.ts`.

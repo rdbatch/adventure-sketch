@@ -62,7 +62,7 @@ Tests do not need `cargo lambda`.
 | `STAGE` | lambda | Not read by the API |
 | `WEB_BASE_URL` | lambda, local | Used for share link `url` (`<base>/s/<token>`). Optional. |
 | `DYNAMODB_ENDPOINT` | local | DynamoDB Local URL. Unset: in-memory state. |
-| `TABLE_NAME`, `PORT` | local | Table (`triplan`), port (`3001`) |
+| `TABLE_NAME`, `PORT` | local | Table (`adventure-sketch`), port (`3001`) |
 | `RESEARCH_MODE` | local | `stub` (default, canned data, in-process worker) or `bedrock` (real AWS) |
 | `FX_MODE` | local | `live` fetches rates; anything else uses fixed stub rates |
 

@@ -25,8 +25,8 @@ export interface RumProps {
  * CloudWatch RUM for the web app: app monitor, an identity pool that lets browsers send events as guests, and the
  * stack outputs the web build needs (placeholders RUM_APP_MONITOR_ID, RUM_IDENTITY_POOL_ID, RUM_REGION).
  *
- * The app monitor is named `triplan-<stage>`. Its metrics are published to the AWS/RUM namespace with the dimension
- * application_name=triplan-<stage>, with no extra setup (see docs/RUM.md).
+ * The app monitor is named `adventure-sketch-<stage>`. Its metrics are published to the AWS/RUM namespace with the dimension
+ * application_name=adventure-sketch-<stage>, with no extra setup (see docs/RUM.md).
  */
 export class Rum extends Construct {
   public readonly appMonitor: rum.CfnAppMonitor;
@@ -37,7 +37,7 @@ export class Rum extends Construct {
   constructor(scope: Construct, id: string, props: RumProps) {
     super(scope, id);
     const stack = Stack.of(this);
-    this.appMonitorName = `triplan-${props.stage}`;
+    this.appMonitorName = `adventure-sketch-${props.stage}`;
 
     this.appMonitor = new rum.CfnAppMonitor(this, "Monitor", {
       name: this.appMonitorName,
@@ -54,7 +54,7 @@ export class Rum extends Construct {
     });
 
     this.identityPool = new cognito.CfnIdentityPool(this, "Pool", {
-      identityPoolName: `triplan_${props.stage}_rum`,
+      identityPoolName: `adventure_sketch_${props.stage}_rum`,
       allowUnauthenticatedIdentities: true,
       allowClassicFlow: false,
     });

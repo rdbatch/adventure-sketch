@@ -1,10 +1,10 @@
 //! Service-level tests against the in-memory store (no DynamoDB Local needed).
-use serde_json::{json, Map, Value};
-use std::sync::Arc;
 use adventure_sketch_domain::ports::*;
 use adventure_sketch_domain::store::{MemStore, Store};
 use adventure_sketch_domain::svc::*;
 use adventure_sketch_domain::*;
+use serde_json::{json, Map, Value};
+use std::sync::Arc;
 
 pub fn obj(v: Value) -> Map<String, Value> {
     v.as_object().unwrap().clone()

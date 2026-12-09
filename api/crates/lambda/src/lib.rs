@@ -9,6 +9,7 @@ pub mod origin;
 pub mod pool;
 pub mod wiring;
 
+use adventure_sketch_domain::{countries, ApiError, App, Health, Identity};
 use axum::{
     async_trait,
     body::Bytes,
@@ -22,7 +23,6 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
-use adventure_sketch_domain::{countries, ApiError, App, Health, Identity};
 
 type S = Arc<App>;
 type R<T> = Result<T, E>;
@@ -222,7 +222,8 @@ struct CityQ {
 }
 
 async fn list_cities(Auth(_): Auth, Query(q): Query<CityQ>) -> impl IntoResponse {
-    let found = adventure_sketch_domain::cities::search(q.q.as_deref().unwrap_or(""), q.limit.unwrap_or(8));
+    let found =
+        adventure_sketch_domain::cities::search(q.q.as_deref().unwrap_or(""), q.limit.unwrap_or(8));
     (
         [(header::CACHE_CONTROL, "private, max-age=86400")],
         Json(found),

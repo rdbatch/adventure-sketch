@@ -1,11 +1,11 @@
 //! DynamoStore against a real DynamoDB Local. Opt-in: every test returns early unless `DYNAMODB_ENDPOINT`
 //! is set (e.g. `http://localhost:8000`). Each test uses its own table.
-use serde_json::{json, Map, Value};
-use std::sync::Arc;
 use adventure_sketch_domain::store::{s, sk, Cond, Op, Row, Store, StoreError};
 use adventure_sketch_domain::Identity;
 use adventure_sketch_lambda::dynamo::TempTableStore;
 use adventure_sketch_lambda::wiring::build_app;
+use serde_json::{json, Map, Value};
+use std::sync::Arc;
 
 fn obj(v: Value) -> Map<String, Value> {
     v.as_object().unwrap().clone()

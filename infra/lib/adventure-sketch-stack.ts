@@ -29,7 +29,7 @@ import { Rum } from "./rum";
 
 export type Stage = "dev" | "prod";
 
-export interface TriplanStackProps extends StackProps {
+export interface AdventureSketchStackProps extends StackProps {
   stage: Stage;
   /** Fail synth when a Lambda artifact is missing (deploy pipeline). Default false: stub asset. */
   requireLambdas?: boolean;
@@ -67,7 +67,7 @@ const API_STRIP_FUNCTION = `function handler(event) {
   return request;
 }`;
 
-export class TriplanStack extends Stack {
+export class AdventureSketchStack extends Stack {
   public readonly table: dynamodb.Table;
   public readonly userPool: cognito.UserPool;
   public readonly userPoolClient: cognito.UserPoolClient;
@@ -76,18 +76,18 @@ export class TriplanStack extends Stack {
   public readonly observability: Observability;
   public readonly stubLambdas: LambdaBin[] = [];
 
-  constructor(scope: Construct, id: string, props: TriplanStackProps) {
+  constructor(scope: Construct, id: string, props: AdventureSketchStackProps) {
     super(scope, id, props);
     const { stage } = props;
     const isProd = stage === "prod";
     const requireReal = props.requireLambdas ?? false;
     const modelId = props.bedrockModelId ?? DEFAULT_BEDROCK_MODEL_ID;
-    Tags.of(this).add("app", "triplan");
+    Tags.of(this).add("app", "adventure-sketch");
     Tags.of(this).add("stage", stage);
 
     // ---- DynamoDB: single table (DESIGN 4) ----
     this.table = new dynamodb.Table(this, "Table", {
-      tableName: `triplan-${stage}`,
+      tableName: `adventure-sketch-${stage}`,
       partitionKey: { name: "PK", type: dynamodb.AttributeType.STRING },
       sortKey: { name: "SK", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
@@ -113,7 +113,7 @@ export class TriplanStack extends Stack {
 
     // ---- Secrets (placeholders; a human fills them, see README) ----
     const googleSecret = new secrets.Secret(this, "GoogleOAuthSecret", {
-      secretName: `triplan/${stage}/google-oauth`,
+      secretName: `adventure-sketch/${stage}/google-oauth`,
       description: "Google OAuth web client. JSON: {\"client_id\":\"...\",\"client_secret\":\"...\"}",
       secretStringValue: SecretValue.unsafePlainText('{"client_id":"REPLACE_ME","client_secret":"REPLACE_ME"}'),
     });
@@ -124,14 +124,14 @@ export class TriplanStack extends Stack {
     // reference. CloudFormation resolves it only when a resource changes, so after a rotation the stack needs a template
     // change (as with googleSecretVersionId) to pick up the new value on both the distribution and the Lambda.
     const originSecret = new secrets.Secret(this, "OriginVerifySecret", {
-      secretName: `triplan/${stage}/origin-verify`,
+      secretName: `adventure-sketch/${stage}/origin-verify`,
       description: "Value of the x-origin-verify header that CloudFront sends to the API origin",
       generateSecretString: { excludePunctuation: true, passwordLength: 48 },
     });
 
     // ---- Web hosting bucket (named, so the deploy role can be scoped to it) ----
     const webBucket = new s3.Bucket(this, "WebBucket", {
-      bucketName: `triplan-${stage}-web-${this.account}-${this.region}`,
+      bucketName: `adventure-sketch-${stage}-web-${this.account}-${this.region}`,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
@@ -143,7 +143,7 @@ export class TriplanStack extends Stack {
     // Freshness (1 year) is checked in code from `researchedAt`, so there is no expiry rule; the lifecycle
     // rule only cleans failed multipart uploads.
     const researchBucket = new s3.Bucket(this, "ResearchBucket", {
-      bucketName: `triplan-${stage}-research-${this.account}-${this.region}`,
+      bucketName: `adventure-sketch-${stage}-research-${this.account}-${this.region}`,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
@@ -195,7 +195,7 @@ export class TriplanStack extends Stack {
       },
     });
     const searchGateway = new agentcore.CfnGateway(this, "SearchGateway", {
-      name: `triplan-${stage}-search`,
+      name: `adventure-sketch-${stage}-search`,
       description: "Web search for country research (AgentCore Web Search connector)",
       protocolType: "MCP",
       authorizerType: "AWS_IAM",
@@ -226,7 +226,7 @@ export class TriplanStack extends Stack {
 
     const apiFn = new lambda.Function(this, "ApiFn", {
       ...commonFn,
-      functionName: `triplan-${stage}-api`,
+      functionName: `adventure-sketch-${stage}-api`,
       code: code("api"),
       memorySize: 512,
       timeout: Duration.seconds(29),
@@ -247,7 +247,7 @@ export class TriplanStack extends Stack {
 
     const researchFn = new lambda.Function(this, "ResearchFn", {
       ...commonFn,
-      functionName: `triplan-${stage}-research`,
+      functionName: `adventure-sketch-${stage}-research`,
       code: code("research"),
       memorySize: 1024,
       timeout: researchTimeout,
@@ -259,7 +259,7 @@ export class TriplanStack extends Stack {
         DAILY_JOB_CAP: String(props.dailyJobCap ?? 50),
         DAILY_SEARCH_CAP: String(props.dailySearchCap ?? 300),
         RESEARCH_BUCKET: researchBucket.bucketName,
-        STAGE: stage, // metrics namespace Triplan/<stage>
+        STAGE: stage, // metrics namespace AdventureSketch/<stage>
       },
     });
     this.table.grantReadWriteData(researchFn);
@@ -293,7 +293,7 @@ export class TriplanStack extends Stack {
 
     const fxFn = new lambda.Function(this, "FxRefreshFn", {
       ...commonFn,
-      functionName: `triplan-${stage}-fx-refresh`,
+      functionName: `adventure-sketch-${stage}-fx-refresh`,
       code: code("fx-refresh"),
       memorySize: 256,
       timeout: Duration.seconds(60),
@@ -315,17 +315,17 @@ export class TriplanStack extends Stack {
       logRetention: logRetentionFor(stage),
     });
     // Referencing the pool ARN here would make a cycle (pool -> trigger -> policy -> pool), so scope by the stack's
-    // tags instead: only pools tagged app=triplan and stage=<stage> (Tags.of(this) above tags the pool).
+    // tags instead: only pools tagged app=adventure-sketch and stage=<stage> (Tags.of(this) above tags the pool).
     preSignUp.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["cognito-idp:ListUsers", "cognito-idp:AdminLinkProviderForUser"],
         resources: [`arn:${this.partition}:cognito-idp:${this.region}:${this.account}:userpool/*`],
-        conditions: { StringEquals: { "aws:ResourceTag/app": "triplan", "aws:ResourceTag/stage": stage } },
+        conditions: { StringEquals: { "aws:ResourceTag/app": "adventure-sketch", "aws:ResourceTag/stage": stage } },
       }),
     );
 
     this.userPool = new cognito.UserPool(this, "UserPool", {
-      userPoolName: `triplan-${stage}`,
+      userPoolName: `adventure-sketch-${stage}`,
       selfSignUpEnabled: false, // no password sign-up; users only arrive via a federated IdP
       signInAliases: { email: true },
       autoVerify: { email: true },
@@ -353,12 +353,12 @@ export class TriplanStack extends Stack {
       },
     });
     const domain = this.userPool.addDomain("HostedUi", {
-      cognitoDomain: { domainPrefix: `triplan-${stage}-${this.account}` },
+      cognitoDomain: { domainPrefix: `adventure-sketch-${stage}-${this.account}` },
     });
 
     // ---- API Gateway HTTP API ----
     this.httpApi = new apigwv2.HttpApi(this, "HttpApi", {
-      apiName: `triplan-${stage}`,
+      apiName: `adventure-sketch-${stage}`,
       createDefaultStage: true,
     });
 
@@ -435,7 +435,7 @@ export class TriplanStack extends Stack {
       logoutUrls.push("http://localhost:5173/");
     }
     this.userPoolClient = this.userPool.addClient("WebClient", {
-      userPoolClientName: `triplan-${stage}-web`,
+      userPoolClientName: `adventure-sketch-${stage}-web`,
       generateSecret: false,
       authFlows: {}, // overridden below: an empty set would emit nothing and Cognito would then enable SRP and custom auth
       supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.GOOGLE],
@@ -492,7 +492,7 @@ export class TriplanStack extends Stack {
     // Access log: the route KEY (the template, e.g. `GET /shared/{proxy+}`), never the raw path: share tokens are in
     // the path. No IP, no headers, no query string, no identity.
     const accessLogs = new logs.LogGroup(this, "ApiAccessLogs", {
-      logGroupName: `/aws/vendedlogs/triplan-${stage}/api-access`,
+      logGroupName: `/aws/vendedlogs/adventure-sketch-${stage}/api-access`,
       retention: logRetentionFor(stage),
       removalPolicy: RemovalPolicy.DESTROY,
     });
@@ -528,7 +528,7 @@ export class TriplanStack extends Stack {
     if (props.alarmEmail) {
       new budgets.CfnBudget(this, "BedrockBudget", {
         budget: {
-          budgetName: `triplan-${stage}-bedrock-monthly`,
+          budgetName: `adventure-sketch-${stage}-bedrock-monthly`,
           budgetType: "COST",
           timeUnit: "MONTHLY",
           budgetLimit: { amount: props.bedrockBudgetUsd ?? 20, unit: "USD" },
@@ -572,7 +572,7 @@ export class TriplanStack extends Stack {
     out("GoogleSecretArn", googleSecret.secretArn, "Fill with the Google OAuth client (manual step)");
     out("SearchGatewayUrl", searchGateway.attrGatewayUrl, "AgentCore Gateway (web search) MCP endpoint");
     out("GoogleRedirectUri", `${domain.baseUrl()}/oauth2/idpresponse`, "Authorized redirect URI for the Google OAuth client");
-    out("DashboardUrl", this.observability.dashboardUrl, "CloudWatch dashboard Triplan-<stage>: all metrics, alarms and real-user monitoring");
+    out("DashboardUrl", this.observability.dashboardUrl, "CloudWatch dashboard AdventureSketch-<stage>: all metrics, alarms and real-user monitoring");
     out("StubLambdas", this.stubLambdas.join(",") || "none", "Lambdas built from the stub asset (must be none when deploying)");
   }
 }

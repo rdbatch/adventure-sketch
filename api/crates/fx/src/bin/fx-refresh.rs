@@ -1,11 +1,11 @@
 //! Daily Lambda (EventBridge). Env: TABLE_NAME, FX_BASE_URL (default open.er-api.com/v6).
-use lambda_runtime::{service_fn, Error, LambdaEvent};
-use serde_json::{json, Value};
-use std::sync::Arc;
 use adventure_sketch_fx::{
     ddb::DynamoFxStore, service::now_secs, source::ErApiSource, FxService, RefreshOutcome,
     DEFAULT_BASE_URL,
 };
+use lambda_runtime::{service_fn, Error, LambdaEvent};
+use serde_json::{json, Value};
+use std::sync::Arc;
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {

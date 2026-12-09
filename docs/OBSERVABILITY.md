@@ -1,12 +1,12 @@
 # Observability
 
-One CloudWatch dashboard per stage, `Triplan-<stage>`, shows everything: research, FX, API, real users (RUM) and the AWS services. The link is the `DashboardUrl` stack output and appears in the Deploy job summary.
+One CloudWatch dashboard per stage, `AdventureSketch-<stage>`, shows everything: research, FX, API, real users (RUM) and the AWS services. The link is the `DashboardUrl` stack output and appears in the Deploy job summary.
 
-Code: `api/crates/metrics` (emits), `infra/lib/observability.ts` (dashboard, alarms, saved queries). RUM is created in `infra/lib/rum.ts` as app monitor `triplan-<stage>`; the dashboard refers to it by that name.
+Code: `api/crates/metrics` (emits), `infra/lib/observability.ts` (dashboard, alarms, saved queries). RUM is created in `infra/lib/rum.ts` as app monitor `adventure-sketch-<stage>`; the dashboard refers to it by that name.
 
 ## How metrics are produced
 
-CloudWatch Embedded Metric Format (EMF): the Lambda prints one JSON line, CloudWatch Logs turns it into metrics. No `PutMetricData` call, no extra latency. Namespace `Triplan/<stage>` (`STAGE` env var; with no `STAGE`, such as local runs and unit tests, nothing is printed).
+CloudWatch Embedded Metric Format (EMF): the Lambda prints one JSON line, CloudWatch Logs turns it into metrics. No `PutMetricData` call, no extra latency. Namespace `AdventureSketch/<stage>` (`STAGE` env var; with no `STAGE`, such as local runs and unit tests, nothing is printed).
 
 Rules, enforced in `adventure_sketch_metrics::Emf`:
 
@@ -16,7 +16,7 @@ Rules, enforced in `adventure_sketch_metrics::Emf`:
 - The API line has `requestId`, `method`, `status` as plain fields (not dimensions). No headers, query, body or identity.
 - API Gateway access logs use `$context.routeKey` (template), status, latencies, requestId. No path, IP or headers.
 
-## Metrics catalogue (namespace `Triplan/<stage>`)
+## Metrics catalogue (namespace `AdventureSketch/<stage>`)
 
 Each metric name times each dimension set is one billed custom metric.
 
@@ -53,7 +53,7 @@ Each metric name times each dimension set is one billed custom metric.
 
 Not created: per-user, per-trip or per-model metrics. Bedrock tokens and latency per model come from `AWS/Bedrock`. Lambda init duration is in the Lambda `REPORT` line (query `ApiColdStarts`).
 
-## Dashboard `Triplan-<stage>`
+## Dashboard `AdventureSketch-<stage>`
 
 Top to bottom: title and docs link; alarm status of all Adventure Sketch alarms; key numbers (API 5xx rate, API p99, research failure rate, FX age, DLQ depth, RUM JS error rate, LCP p75, API Lambda errors); then sections Research, Briefing research, FX, API, Real users (RUM), Infrastructure (Lambda, DynamoDB, SQS, CloudFront, Cognito, Bedrock, AgentCore gateway).
 
@@ -61,13 +61,13 @@ Notes:
 
 - CloudFront metrics exist only in `us-east-1`; those widgets read from there. There is no CloudFront alarm (an alarm cannot read another region).
 - API Gateway HTTP APIs publish no throttle metric (429 is inside 4xx). Lambda throttles are on the dashboard.
-- RUM widgets (`AWS/RUM`, `application_name = triplan-<stage>`) are empty until visitors load the web app.
+- RUM widgets (`AWS/RUM`, `application_name = adventure-sketch-<stage>`) are empty until visitors load the web app.
 - AgentCore gateway widgets use a metric search on `AWS/Bedrock-AgentCore` and fill in once the gateway has traffic.
 - Cognito metrics show up after the first sign-in.
 
 ## Alarms
 
-Names are `Triplan-<stage>-<Name>`. They notify the SNS topic when `ALARM_EMAIL` is set; without it they only change state. Missing data does not breach, except `FxRefreshNotRunning`.
+Names are `AdventureSketch-<stage>-<Name>`. They notify the SNS topic when `ALARM_EMAIL` is set; without it they only change state. Missing data does not breach, except `FxRefreshNotRunning`.
 
 | Alarm | Fires when | What to do |
 |---|---|---|
@@ -80,7 +80,7 @@ Names are `Triplan-<stage>-<Name>`. They notify the SNS topic when `ALARM_EMAIL`
 | FxRefreshErrors | an FX refresh failed | Source `open.er-api.com` down or bad payload. Reads serve old rates meanwhile |
 | Api5xxRate | 5xx above 5% (20+ requests per 5 min), 2 of 3 periods | Run `ApiServerErrors`, then the Lambda logs for the requestId |
 | ApiLatencyP99 | p99 above 5 s for 15 min | Run `ApiSlowestRequests`, check DynamoDB and cold starts |
-| ApiLambdaErrors | 5+ API Lambda errors in 5 min | Lambda log group `/aws/lambda/triplan-<stage>-api` |
+| ApiLambdaErrors | 5+ API Lambda errors in 5 min | Lambda log group `/aws/lambda/adventure-sketch-<stage>-api` |
 | ResearchLambdaErrors | 3+ in 15 min | SQS retries, then the DLQ |
 | FxLambdaErrors | 1+ in 1 h | See FxRefreshErrors |
 | LambdaThrottles | any throttle on api, research, fx-refresh | Check account concurrency (dev accounts can be as low as 10) |
@@ -92,11 +92,11 @@ Names are `Triplan-<stage>-<Name>`. They notify the SNS topic when `ALARM_EMAIL`
 
 ## Logs Insights saved queries
 
-Prefix `Triplan-<stage>/`: `ResearchFailuresByCode`, `ResearchJobsByCountry`, `ResearchSlowestJobs`, `ApiSlowestRequests`, `ApiServerErrors`, `ApiColdStarts`, `FxRefreshes`. Open them in CloudWatch, Logs Insights, Saved queries.
+Prefix `AdventureSketch-<stage>/`: `ResearchFailuresByCode`, `ResearchJobsByCountry`, `ResearchSlowestJobs`, `ApiSlowestRequests`, `ApiServerErrors`, `ApiColdStarts`, `FxRefreshes`. Open them in CloudWatch, Logs Insights, Saved queries.
 
 ## Logs and tracing
 
-- Every Lambda log group keeps logs 30 days in dev and 90 in prod (`logRetentionFor` in `observability.ts`). The API access log group is `/aws/vendedlogs/triplan-<stage>/api-access`, same retention.
+- Every Lambda log group keeps logs 30 days in dev and 90 in prod (`logRetentionFor` in `observability.ts`). The API access log group is `/aws/vendedlogs/adventure-sketch-<stage>/api-access`, same retention.
 - X-Ray active tracing is on for the api, research and fx-refresh Lambdas (free tier: 100,000 traces a month).
 - Logs are JSON with `requestId`. Never log secrets, tokens, emails, trip content or request bodies.
 

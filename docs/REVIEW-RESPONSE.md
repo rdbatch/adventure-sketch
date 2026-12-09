@@ -28,4 +28,4 @@ Status per finding of `design-review.md`. "D" = DESIGN.md section, "O" = openapi
 
 Worker collisions: Build contracts (Lambda bins, output path, runtime, env vars, stub asset, `VITE_*`, `npm run gen`, MSW/Prism, dev auth in local crate only, deploy.yml owner, CloudFront strip and SPA fallback, contract tests, shared-file ownership) are in D14 and D11. Not-runnable-locally and cost notes are in D8 and D10.
 
-Added by a later owner decision: all deployments in us-east-2, Bedrock via an inference profile. D15. `infra/bin/triplan.ts` and `deploy.yml` region updated to match.
+Added by a later owner decision: all deployments in us-east-2, Bedrock via an inference profile. D15. `infra/bin/adventure-sketch.ts` and `deploy.yml` region updated to match.

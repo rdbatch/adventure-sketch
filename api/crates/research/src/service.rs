@@ -4,8 +4,8 @@ use crate::{
     valid_country_code, Acceptance, CardAcceptance, JobQueue, PaymentData, ResearchError,
     Researcher, Source, LOCK_SECS,
 };
-use std::sync::Arc;
 use adventure_sketch_metrics::{ms_since, Emf, Unit};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestOutcome {
@@ -516,8 +516,14 @@ pub(crate) mod tests {
             ["failed", "skipped_cached", "failed"]
         );
         assert_eq!(dim(&l, "ResearchFailures", "Code"), ["other", "daily_cap"]);
-        assert_eq!(adventure_sketch_metrics::find(&l, "ResearchDurationMs").len(), 1);
-        assert_eq!(adventure_sketch_metrics::find(&l, "ResearchStarted").len(), 2);
+        assert_eq!(
+            adventure_sketch_metrics::find(&l, "ResearchDurationMs").len(),
+            1
+        );
+        assert_eq!(
+            adventure_sketch_metrics::find(&l, "ResearchStarted").len(),
+            2
+        );
         assert_eq!(adventure_sketch_metrics::find(&l, "DailyCapHit").len(), 1);
     }
 

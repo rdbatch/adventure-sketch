@@ -1,6 +1,8 @@
 //! Dev auth for the local server. This crate is the only place the `Bearer dev:<userId>` bypass exists.
 //! `Authorization: Bearer dev:<userId>` signs in as that user (email `<userId>@dev.local`, verified).
 //! `dev:<userId>:<email>` sets the email. The first request creates the user.
+use adventure_sketch_domain::Identity;
+use adventure_sketch_lambda::router;
 use axum::{
     extract::Request,
     http::header::AUTHORIZATION,
@@ -9,8 +11,6 @@ use axum::{
     Router,
 };
 use std::sync::Arc;
-use adventure_sketch_domain::Identity;
-use adventure_sketch_lambda::router;
 
 /// `Bearer dev:<userId>[:<email>]` to an identity. Anything else: no identity (the router answers 401).
 pub fn dev_identity(header: &str) -> Option<Identity> {

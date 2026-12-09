@@ -1,8 +1,8 @@
 //! Lambda auth: identity from the API Gateway JWT authorizer claims. There is no dev bypass here.
+use adventure_sketch_domain::Identity;
 use axum::{extract::Request, middleware::Next, response::Response};
 use lambda_http::request::RequestContext;
 use std::collections::HashMap;
-use adventure_sketch_domain::Identity;
 
 /// Claims of a Cognito ID token (`sub`, `email`, `email_verified`, `name`). `None` without a `sub`.
 pub fn identity_from_claims(c: &HashMap<String, String>) -> Option<Identity> {

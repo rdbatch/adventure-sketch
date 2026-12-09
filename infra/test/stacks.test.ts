@@ -1,17 +1,17 @@
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { OidcStack } from "../lib/oidc-stack";
-import { TriplanStack } from "../lib/triplan-stack";
+import { AdventureSketchStack } from "../lib/adventure-sketch-stack";
 import { WafStack } from "../lib/waf-stack";
 
 const env = { account: "111111111111", region: "us-east-2" };
 const build = (stage: "dev" | "prod" = "dev", extra = {}) => {
   const app = new App();
-  const stack = new TriplanStack(app, "T", { stage, env, ...extra });
+  const stack = new AdventureSketchStack(app, "T", { stage, env, ...extra });
   return { stack, t: Template.fromStack(stack) };
 };
 
-describe("TriplanStack dev", () => {
+describe("AdventureSketchStack dev", () => {
   const { t } = build();
 
   test("stage waits for the shared route it has route settings for", () => {
@@ -53,7 +53,7 @@ describe("TriplanStack dev", () => {
     t.hasResource("AWS::S3::Bucket", {
       DeletionPolicy: "Retain",
       Properties: Match.objectLike({
-        BucketName: Match.stringLikeRegexp("triplan-dev-research-"),
+        BucketName: Match.stringLikeRegexp("adventure-sketch-dev-research-"),
         PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true },
         BucketEncryption: { ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } }] },
       }),
@@ -88,12 +88,12 @@ describe("TriplanStack dev", () => {
   test("lambdas: arm64 provided.al2023 with the contract env vars", () => {
     const fn = (name: string) => t.findResources("AWS::Lambda::Function", { Properties: { FunctionName: name } });
     for (const n of ["api", "research", "fx-refresh"]) {
-      const f = Object.values(fn(`triplan-dev-${n}`));
+      const f = Object.values(fn(`adventure-sketch-dev-${n}`));
       expect(f).toHaveLength(1);
       expect(f[0].Properties).toMatchObject({ Runtime: "provided.al2023", Architectures: ["arm64"], Handler: "bootstrap" });
     }
     const envOf = (n: string) =>
-      Object.keys(Object.values(fn(`triplan-dev-${n}`))[0].Properties.Environment.Variables).sort();
+      Object.keys(Object.values(fn(`adventure-sketch-dev-${n}`))[0].Properties.Environment.Variables).sort();
     expect(envOf("api")).toEqual(["DAILY_SEARCH_CAP", "FX_BASE_URL", "ORIGIN_VERIFY_SECRET", "QUEUE_URL", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME", "WEB_BASE_URL"]);
     expect(envOf("research")).toEqual(["AGENTCORE_GATEWAY_URL", "AGENTCORE_REGION", "BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "DAILY_SEARCH_CAP", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME"]);
     expect(envOf("fx-refresh")).toEqual(["FX_BASE_URL", "STAGE", "TABLE_NAME"]);
@@ -154,7 +154,7 @@ describe("TriplanStack dev", () => {
 
   test("api lambda gets WEB_BASE_URL from the distribution", () => {
     t.hasResourceProperties("AWS::Lambda::Function", {
-      FunctionName: "triplan-dev-api",
+      FunctionName: "adventure-sketch-dev-api",
       Environment: { Variables: Match.objectLike({ WEB_BASE_URL: Match.anyValue() }) },
     });
   });
@@ -165,7 +165,7 @@ describe("TriplanStack dev", () => {
     const headers = dist.Properties.DistributionConfig.Origins.flatMap((o: any) => o.OriginCustomHeaders ?? []);
     const header = headers.find((h: any) => h.HeaderName === "x-origin-verify");
     const api = Object.values(t.findResources("AWS::Lambda::Function", {
-      Properties: { FunctionName: "triplan-dev-api" },
+      Properties: { FunctionName: "adventure-sketch-dev-api" },
     }))[0] as any;
     const env = api.Properties.Environment.Variables.ORIGIN_VERIFY_SECRET;
     expect(header).toBeDefined();
@@ -192,7 +192,7 @@ describe("TriplanStack dev", () => {
   });
 });
 
-describe("TriplanStack prod", () => {
+describe("AdventureSketchStack prod", () => {
   const { t } = build("prod", { env: { account: "111111111111", region: "us-east-2" } });
   test("PITR on, deletion protection, no localhost callback", () => {
     t.hasResourceProperties("AWS::DynamoDB::Table", {
@@ -216,7 +216,7 @@ describe("hardening", () => {
     t.hasResourceProperties("AWS::IAM::Policy", {
       PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({
         Action: ["cognito-idp:ListUsers", "cognito-idp:AdminLinkProviderForUser"],
-        Condition: { StringEquals: { "aws:ResourceTag/app": "triplan", "aws:ResourceTag/stage": "dev" } },
+        Condition: { StringEquals: { "aws:ResourceTag/app": "adventure-sketch", "aws:ResourceTag/stage": "dev" } },
       })]) },
     });
   });

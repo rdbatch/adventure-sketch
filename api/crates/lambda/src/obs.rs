@@ -3,6 +3,7 @@
 //! The route is the matched template (`GET /trips/{tid}`), never the raw path, so ids and share tokens
 //! never reach a dimension or a log field. The line holds: requestId, method, route, status, latency. Nothing
 //! else from the request (no headers, no query, no body, no identity).
+use adventure_sketch_metrics::{ms_since, Emf, Unit};
 use axum::{
     extract::{MatchedPath, Request},
     middleware::Next,
@@ -11,7 +12,6 @@ use axum::{
 use lambda_http::request::RequestContext;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
-use adventure_sketch_metrics::{ms_since, Emf, Unit};
 
 static COLD: AtomicBool = AtomicBool::new(true);
 

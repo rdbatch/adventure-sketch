@@ -3,14 +3,13 @@
 //! Adapters connect the domain ports (`FxProvider`, `ResearchQueue`, `PaymentInfoStore`) to the `adventure-sketch-fx`
 //! and `adventure-sketch-research` crates. `build_app` is the offline variant (stubs only), used by the contract test.
 use crate::dynamo::DynamoStore;
-use async_trait::async_trait;
-use chrono::{DateTime, Utc};
-use std::sync::Arc;
 use adventure_sketch_domain::models::{FxRate, PaymentInfo};
 use adventure_sketch_domain::ports::*;
 use adventure_sketch_domain::store::{Cond, Row, Store, StoreError};
 use adventure_sketch_domain::App;
-use adventure_sketch_fx::{ddb::DynamoFxStore, memory::MemoryFxStore, source::ErApiSource, FxService};
+use adventure_sketch_fx::{
+    ddb::DynamoFxStore, memory::MemoryFxStore, source::ErApiSource, FxService,
+};
 use adventure_sketch_metrics::{Emf, Unit};
 use adventure_sketch_research::briefing::{
     start_local, BriefingRequester, BriefingWorker, DirObjects, DynamoStatus, HolidayApi,
@@ -19,6 +18,9 @@ use adventure_sketch_research::briefing::{
 use adventure_sketch_research::service::{RefreshGate, RequestOutcome, ResearchRequester};
 use adventure_sketch_research::store::{DynamoPaymentStore, MemoryPaymentStore, PaymentStore};
 use adventure_sketch_research::{now_secs, wiring::SqsQueue, ResearchError};
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use std::sync::Arc;
 
 fn web_base_url() -> Option<String> {
     std::env::var("WEB_BASE_URL").ok().filter(|v| !v.is_empty())
@@ -223,7 +225,8 @@ pub async fn lambda_app(table: &str) -> Result<App, String> {
                         client: aws_sdk_sqs::Client::new(&conf),
                         url,
                     }),
-                    daily_search_cap: adventure_sketch_research::wiring::daily_search_cap_from_env(),
+                    daily_search_cap: adventure_sketch_research::wiring::daily_search_cap_from_env(
+                    ),
                 },
             }) as Arc<dyn adventure_sketch_domain::pool::ResearchPool>
         }
@@ -327,7 +330,8 @@ mod tests {
     #[tokio::test]
     async fn research_adapter_queues_once_and_limits_refresh() {
         let pay = Arc::new(MemoryPaymentStore::default());
-        let requester = adventure_sketch_research::local::start(pay.clone(), Arc::new(StubResearcher), 10);
+        let requester =
+            adventure_sketch_research::local::start(pay.clone(), Arc::new(StubResearcher), 10);
         let a = ResearchAdapter {
             requester,
             store: Arc::new(MemStore::new()),

@@ -40,9 +40,9 @@ export interface ObservabilityProps {
 }
 
 /**
- * One dashboard `Triplan-<stage>`, the alarms, and the Logs Insights queries. Metrics named here are produced by
- * `api/crates/metrics` (namespace `Triplan/<stage>`), by AWS services, or by CloudWatch RUM (`AWS/RUM`, app monitor
- * `triplan-<stage>`, created in rum.ts by name only). Keep docs/OBSERVABILITY.md in sync.
+ * One dashboard `AdventureSketch-<stage>`, the alarms, and the Logs Insights queries. Metrics named here are produced by
+ * `api/crates/metrics` (namespace `AdventureSketch/<stage>`), by AWS services, or by CloudWatch RUM (`AWS/RUM`, app monitor
+ * `adventure-sketch-<stage>`, created in rum.ts by name only). Keep docs/OBSERVABILITY.md in sync.
  */
 export class Observability extends Construct {
   public readonly dashboard: cloudwatch.Dashboard;
@@ -51,8 +51,8 @@ export class Observability extends Construct {
 
   constructor(scope: Construct, id: string, p: ObservabilityProps) {
     super(scope, id);
-    const ns = `Triplan/${p.stage}`;
-    const rumApp = `triplan-${p.stage}`;
+    const ns = `AdventureSketch/${p.stage}`;
+    const rumApp = `adventure-sketch-${p.stage}`;
     const fiveMin = Duration.minutes(5);
     const hour = Duration.hours(1);
     const modelId = p.bedrockModelId.split("/").pop()!;
@@ -105,7 +105,7 @@ export class Observability extends Construct {
       op?: cloudwatch.ComparisonOperator; missing?: cloudwatch.TreatMissingData;
     }) => {
       const a = new cloudwatch.Alarm(this, name, {
-        alarmName: `Triplan-${p.stage}-${name}`,
+        alarmName: `AdventureSketch-${p.stage}-${name}`,
         alarmDescription: `${o.description} Runbook: ${DOCS_URL}#alarms`,
         metric: o.metric,
         threshold: o.threshold,
@@ -220,7 +220,7 @@ export class Observability extends Construct {
     const text = (md: string, h = 1) => new cloudwatch.TextWidget({ markdown: md, width: W, height: h });
 
     this.dashboard = new cloudwatch.Dashboard(this, "Dashboard", {
-      dashboardName: `Triplan-${p.stage}`,
+      dashboardName: `AdventureSketch-${p.stage}`,
       defaultInterval: Duration.hours(6),
       periodOverride: cloudwatch.PeriodOverride.AUTO,
     });
@@ -361,7 +361,7 @@ export class Observability extends Construct {
 
     // ---- Logs Insights saved queries ----
     const q = (name: string, fn: lambda.IFunction, query: string) => new logs.CfnQueryDefinition(this, name, {
-      name: `Triplan-${p.stage}/${name}`,
+      name: `AdventureSketch-${p.stage}/${name}`,
       queryString: query,
       logGroupNames: [`/aws/lambda/${fn.functionName}`],
     });
@@ -373,6 +373,6 @@ export class Observability extends Construct {
     q("ApiColdStarts", p.apiFn, "filter @type = \"REPORT\" and ispresent(@initDuration)\n| fields @timestamp, @requestId, @initDuration, @duration, @maxMemoryUsed\n| sort @initDuration desc\n| limit 50");
     q("FxRefreshes", p.fxFn, "fields @timestamp, Result, FxRefreshDurationMs, FxSourceLatencyMs\n| filter ispresent(FxRefresh) or ispresent(FxSourceLatencyMs)\n| sort @timestamp desc\n| limit 50");
 
-    this.dashboardUrl = `https://${p.region}.console.aws.amazon.com/cloudwatch/home?region=${p.region}#dashboards:name=Triplan-${p.stage}`;
+    this.dashboardUrl = `https://${p.region}.console.aws.amazon.com/cloudwatch/home?region=${p.region}#dashboards:name=AdventureSketch-${p.stage}`;
   }
 }
