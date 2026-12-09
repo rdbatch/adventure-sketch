@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-UA = "TriPlan-flag-vendoring/1.0 (https://github.com/rdbatch/triplan; build-time script, run by hand)"
+UA = "AdventureSketch-flag-vendoring/1.0 (https://github.com/rdbatch/adventure-sketch; build-time script, run by hand)"
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "flags"
 API = "https://commons.wikimedia.org/w/api.php"
@@ -128,7 +128,7 @@ def main():
              "Each file's licence was read from the Commons API (`extmetadata`) by `scripts/fetch_flags.py`.",
              "Only public domain or free-licence files are used. Commons marks national flags as `insignia`:",
              "official symbols whose misuse (for example implying government endorsement) may be limited by",
-             "national law. TriPlan only shows a flag next to the country name. Files with any other",
+             "national law. Adventure Sketch only shows a flag next to the country name. Files with any other",
              "restriction are not used.", "",
              "| Code | Country | Commons file | Licence | Notice | Author / credit |", "|---|---|---|---|---|---|"]
     for code, name, m in used:

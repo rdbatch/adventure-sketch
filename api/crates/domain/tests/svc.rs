@@ -1,10 +1,10 @@
 //! Service-level tests against the in-memory store (no DynamoDB Local needed).
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
-use triplan_domain::ports::*;
-use triplan_domain::store::{MemStore, Store};
-use triplan_domain::svc::*;
-use triplan_domain::*;
+use adventure_sketch_domain::ports::*;
+use adventure_sketch_domain::store::{MemStore, Store};
+use adventure_sketch_domain::svc::*;
+use adventure_sketch_domain::*;
 
 pub fn obj(v: Value) -> Map<String, Value> {
     v.as_object().unwrap().clone()
@@ -25,18 +25,18 @@ pub struct Env {
     pub store: Arc<dyn Store>,
     pub clock: Arc<FixedClock>,
     pub research: Arc<StubResearch>,
-    pub pool: Arc<triplan_domain::pool::StubPool>,
+    pub pool: Arc<adventure_sketch_domain::pool::StubPool>,
 }
 
 pub fn env() -> Env {
     // With DYNAMODB_ENDPOINT set, the same tests run against DynamoDB Local (a fresh table per test).
-    let store: Arc<dyn Store> = match triplan_lambda::dynamo::TempTableStore::from_env() {
+    let store: Arc<dyn Store> = match adventure_sketch_lambda::dynamo::TempTableStore::from_env() {
         Some(t) => Arc::new(t),
         None => Arc::new(MemStore::new()),
     };
     let clock = Arc::new(FixedClock::at("2026-03-10T12:00:00Z"));
     let research = Arc::new(StubResearch::new());
-    let pool = Arc::new(triplan_domain::pool::StubPool::new());
+    let pool = Arc::new(adventure_sketch_domain::pool::StubPool::new());
     let app = App {
         pool: pool.clone(),
         store: store.clone(),
@@ -291,7 +291,7 @@ async fn authz_matrix() {
             .await
             .unwrap()
             .iter()
-            .filter(|r| triplan_domain::store::pk(r) == format!("TRIP#{tid}"))
+            .filter(|r| adventure_sketch_domain::store::pk(r) == format!("TRIP#{tid}"))
             .count(),
         0
     );
@@ -1141,7 +1141,7 @@ async fn shared_stops_are_limited_to_the_referenced_ones_without_summary() {
         )
         .await
         .unwrap();
-    let names = |t: &triplan_domain::SharedTrip| -> Vec<String> {
+    let names = |t: &adventure_sketch_domain::SharedTrip| -> Vec<String> {
         t.stops.iter().flatten().map(|s| s.name.clone()).collect()
     };
     for (sections, want) in [
@@ -1707,7 +1707,7 @@ async fn delete_me_removes_owned_trips_and_memberships() {
         .unwrap()
         .iter()
         .all(|r| !format!("{r:?}").contains("\"own\"")
-            || triplan_domain::store::pk(r).starts_with("TRIP#")));
+            || adventure_sketch_domain::store::pk(r).starts_with("TRIP#")));
     assert!(e.app.user_id_by_email("own@x.com").await.unwrap().is_none());
     let _ = pal;
 }
@@ -1875,7 +1875,7 @@ async fn old_destinations_links_keep_working_and_new_ones_cannot_use_it() {
         .unwrap();
     row.insert("sections".into(), json!(["summary", "destinations"]));
     e.store
-        .put(row, triplan_domain::store::Cond::Exists)
+        .put(row, adventure_sketch_domain::store::Cond::Exists)
         .await
         .unwrap();
     let t = e.app.shared_trip(&link.token).await.unwrap();
@@ -1900,7 +1900,7 @@ async fn legs_store_places_and_old_fields_map_both_ways() {
         {"name": "Kyoto", "country": "JP", "arrivalDate": "2026-04-05", "departureDate": "2026-04-08"}]})).await;
     let stops = e.app.list_stops("own", &tid).await.unwrap();
     // a row saved before `from` / `to` existed: mapped on read, nothing lost
-    let mut row = triplan_domain::store::Row::new();
+    let mut row = adventure_sketch_domain::store::Row::new();
     for (k, v) in [
         ("PK", json!(format!("TRIP#{tid}"))),
         ("SK", json!("LEG#old1")),
@@ -1913,7 +1913,7 @@ async fn legs_store_places_and_old_fields_map_both_ways() {
         row.insert(k.into(), v);
     }
     e.store
-        .put(row, triplan_domain::store::Cond::NotExists)
+        .put(row, adventure_sketch_domain::store::Cond::NotExists)
         .await
         .unwrap();
     let legs = e.app.list_legs("own", &tid).await.unwrap();

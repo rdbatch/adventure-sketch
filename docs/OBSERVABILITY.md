@@ -8,7 +8,7 @@ Code: `api/crates/metrics` (emits), `infra/lib/observability.ts` (dashboard, ala
 
 CloudWatch Embedded Metric Format (EMF): the Lambda prints one JSON line, CloudWatch Logs turns it into metrics. No `PutMetricData` call, no extra latency. Namespace `Triplan/<stage>` (`STAGE` env var; with no `STAGE`, such as local runs and unit tests, nothing is printed).
 
-Rules, enforced in `triplan_metrics::Emf`:
+Rules, enforced in `adventure_sketch_metrics::Emf`:
 
 - Dimension names must be in `ALLOWED_DIMS`: `Route`, `Outcome`, `Code`, `Country`, `Result`, `Tool`. Anything else is refused. Never an id, token, email or free text.
 - Values are cut to 64 characters and limited to `[A-Za-z0-9 _./:{}-]`.
@@ -55,7 +55,7 @@ Not created: per-user, per-trip or per-model metrics. Bedrock tokens and latency
 
 ## Dashboard `Triplan-<stage>`
 
-Top to bottom: title and docs link; alarm status of all Triplan alarms; key numbers (API 5xx rate, API p99, research failure rate, FX age, DLQ depth, RUM JS error rate, LCP p75, API Lambda errors); then sections Research, Briefing research, FX, API, Real users (RUM), Infrastructure (Lambda, DynamoDB, SQS, CloudFront, Cognito, Bedrock, AgentCore gateway).
+Top to bottom: title and docs link; alarm status of all Adventure Sketch alarms; key numbers (API 5xx rate, API p99, research failure rate, FX age, DLQ depth, RUM JS error rate, LCP p75, API Lambda errors); then sections Research, Briefing research, FX, API, Real users (RUM), Infrastructure (Lambda, DynamoDB, SQS, CloudFront, Cognito, Bedrock, AgentCore gateway).
 
 Notes:
 

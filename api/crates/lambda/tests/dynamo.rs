@@ -2,10 +2,10 @@
 //! is set (e.g. `http://localhost:8000`). Each test uses its own table.
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
-use triplan_domain::store::{s, sk, Cond, Op, Row, Store, StoreError};
-use triplan_domain::Identity;
-use triplan_lambda::dynamo::TempTableStore;
-use triplan_lambda::wiring::build_app;
+use adventure_sketch_domain::store::{s, sk, Cond, Op, Row, Store, StoreError};
+use adventure_sketch_domain::Identity;
+use adventure_sketch_lambda::dynamo::TempTableStore;
+use adventure_sketch_lambda::wiring::build_app;
 
 fn obj(v: Value) -> Map<String, Value> {
     v.as_object().unwrap().clone()
@@ -357,7 +357,7 @@ async fn app_flows_on_dynamodb() {
 #[tokio::test]
 async fn fx_latest_item_round_trip() {
     let Some(t) = setup() else { return };
-    use triplan_fx::{ddb::DynamoFxStore, FxStore, Snapshot};
+    use adventure_sketch_fx::{ddb::DynamoFxStore, FxStore, Snapshot};
     let st = DynamoFxStore::new(t.store().await.client().clone(), t.table_name());
     assert!(st.get_latest().await.unwrap().is_none());
     assert!(st.try_lock(100, 200).await.unwrap());
@@ -388,8 +388,8 @@ async fn fx_latest_item_round_trip() {
 #[tokio::test]
 async fn research_job_is_owned_by_its_job_id() {
     let Some(t) = setup() else { return };
-    use triplan_research::store::{DynamoPaymentStore, PaymentStore, Start};
-    use triplan_research::{Acceptance, CardAcceptance, PaymentData, Status};
+    use adventure_sketch_research::store::{DynamoPaymentStore, PaymentStore, Start};
+    use adventure_sketch_research::{Acceptance, CardAcceptance, PaymentData, Status};
     let st = DynamoPaymentStore::new(t.store().await.client().clone(), t.table_name());
     let data = PaymentData {
         cash_usage: None,
@@ -451,7 +451,7 @@ async fn at_before_condition_is_atomic() {
 /// Briefing status rows on DynamoDB Local: one lock per job, expiry, jobId-conditional finish, search budget.
 #[tokio::test]
 async fn briefing_status_rows_lock_and_finish() {
-    use triplan_research::briefing::{DynamoStatus, Finish, StatusStore};
+    use adventure_sketch_research::briefing::{DynamoStatus, Finish, StatusStore};
     let Some(t) = setup() else { return };
     let client = t.store().await.client().clone();
     let s = DynamoStatus::new(client, t.table_name());
@@ -519,7 +519,7 @@ async fn briefing_status_rows_lock_and_finish() {
 /// Failures in a row count up on DynamoDB Local and reset on success (drives the retry back-off).
 #[tokio::test]
 async fn briefing_failures_in_a_row_reset_on_success() {
-    use triplan_research::briefing::{DynamoStatus, Finish, StatusStore};
+    use adventure_sketch_research::briefing::{DynamoStatus, Finish, StatusStore};
     let Some(t) = setup() else { return };
     let s = DynamoStatus::new(t.store().await.client().clone(), t.table_name());
     let fail = |j: &'static str| {

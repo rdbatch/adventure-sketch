@@ -3,15 +3,15 @@
 //! ```text
 //! AWS_PROFILE=<dev profile> AWS_REGION=us-east-2 BEDROCK_MODEL_ID=us.amazon.ergo-1.0 \
 //! AGENTCORE_GATEWAY_URL=<gateway url from the stack> \
-//!   cargo run -p triplan-research --example live -- JP AU
+//!   cargo run -p adventure-sketch-research --example live -- JP AU
 //! ```
 //! Prints every model turn, tool call and search hit count (`TRACE=0` to silence), then the result.
 use std::sync::Arc;
-use triplan_research::agent::{AgentConfig, AgentResearcher};
-use triplan_research::llm::{BedrockLlm, Llm, LlmResponse, Message, ToolSpec};
-use triplan_research::search::{AgentCoreSearcher, Hit, Searcher};
-use triplan_research::ssrf::{FetchError, Fetcher, Page, SafeFetcher};
-use triplan_research::{ResearchError, Researcher};
+use adventure_sketch_research::agent::{AgentConfig, AgentResearcher};
+use adventure_sketch_research::llm::{BedrockLlm, Llm, LlmResponse, Message, ToolSpec};
+use adventure_sketch_research::search::{AgentCoreSearcher, Hit, Searcher};
+use adventure_sketch_research::ssrf::{FetchError, Fetcher, Page, SafeFetcher};
+use adventure_sketch_research::{ResearchError, Researcher};
 
 struct TraceLlm(BedrockLlm);
 #[async_trait::async_trait]

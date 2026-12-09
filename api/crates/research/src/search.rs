@@ -178,7 +178,7 @@ impl AgentCoreSearcher {
                 serde_json::json!({
                     "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {},
-                    "clientInfo": {"name": "triplan-research", "version": "1"}
+                    "clientInfo": {"name": "adventure-sketch-research", "version": "1"}
                 }),
                 None,
             )

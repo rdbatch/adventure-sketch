@@ -24,7 +24,7 @@ const tpl = parse(raw, {
 
 const ACCT = "111111111111";
 const params: Record<string, string> = {
-  Stage: "dev", GitHubRepo: "rdbatch/triplan", GitHubRepoImmutable: "rdbatch@543635/triplan@1485981123", WebRegion: "us-east-2", "AWS::AccountId": ACCT, "AWS::Partition": "aws",
+  Stage: "dev", GitHubRepo: "rdbatch/adventure-sketch", GitHubRepoImmutable: "rdbatch@543635/adventure-sketch@1489895812", WebRegion: "us-east-2", "AWS::AccountId": ACCT, "AWS::Partition": "aws",
 };
 
 /** Resolve the CFN/CDK intrinsics used in policies to plain strings. */
@@ -52,7 +52,7 @@ test("template has no 12-digit account ids", () => {
 
 test("template parameters", () => {
   expect(tpl.Parameters.Stage.AllowedValues).toEqual(["dev", "prod"]);
-  expect(tpl.Parameters.GitHubRepo.Default).toBe("rdbatch/triplan");
+  expect(tpl.Parameters.GitHubRepo.Default).toBe("rdbatch/adventure-sketch");
   expect(tpl.Parameters.OidcProviderArn.Default).toBe("");
   expect(tpl.Parameters.CreateOidcProvider.Default).toBe("false");
   expect(tpl.Outputs.RoleArn).toBeDefined();

@@ -29,7 +29,7 @@ export function HomeCityPicker({ initial, label = "Home city", onSaved }: { init
   );
 }
 
-const DISMISSED = "triplan.homeCityPrompt.skipped";
+const DISMISSED = "adventure-sketch.homeCityPrompt.skipped";
 const skipped = (uid: string) => {
   try {
     return localStorage.getItem(`${DISMISSED}.${uid}`) === "1";

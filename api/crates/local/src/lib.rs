@@ -9,8 +9,8 @@ use axum::{
     Router,
 };
 use std::sync::Arc;
-use triplan_domain::Identity;
-use triplan_lambda::router;
+use adventure_sketch_domain::Identity;
+use adventure_sketch_lambda::router;
 
 /// `Bearer dev:<userId>[:<email>]` to an identity. Anything else: no identity (the router answers 401).
 pub fn dev_identity(header: &str) -> Option<Identity> {
@@ -51,7 +51,7 @@ async fn dev_auth(mut req: Request, next: Next) -> Response {
 }
 
 /// The local app: shared router plus the dev auth layer.
-pub fn dev_router(app: Arc<triplan_domain::App>) -> Router {
+pub fn dev_router(app: Arc<adventure_sketch_domain::App>) -> Router {
     router(app).layer(middleware::from_fn(dev_auth))
 }
 

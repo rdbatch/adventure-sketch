@@ -155,7 +155,7 @@ impl Transport for ReqwestTransport {
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
             .timeout(TIMEOUT)
-            .user_agent("Mozilla/5.0 (compatible; TriPlanResearch/0.1)");
+            .user_agent("Mozilla/5.0 (compatible; Adventure SketchResearch/0.1)");
         if let Some(url::Host::Domain(d)) = url.host() {
             b = b.resolve(d, addr);
         }

@@ -26,7 +26,7 @@ impl ErApiSource {
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent("triplan-fx/0.1")
+            .user_agent("adventure-sketch-fx/0.1")
             .build()
             .map_err(|e| FxError::Source(e.to_string()))?;
         Ok(Self {

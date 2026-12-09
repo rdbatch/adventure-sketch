@@ -2,7 +2,7 @@
 use axum::{extract::Request, middleware::Next, response::Response};
 use lambda_http::request::RequestContext;
 use std::collections::HashMap;
-use triplan_domain::Identity;
+use adventure_sketch_domain::Identity;
 
 /// Claims of a Cognito ID token (`sub`, `email`, `email_verified`, `name`). `None` without a `sub`.
 pub fn identity_from_claims(c: &HashMap<String, String>) -> Option<Identity> {

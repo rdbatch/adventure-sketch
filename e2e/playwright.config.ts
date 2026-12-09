@@ -14,8 +14,8 @@ export default defineConfig({
   use: { actionTimeout: 8000, baseURL: `http://localhost:${WEB}`, viewport: { width: 1100, height: 900 } },
   webServer: [
     {
-      // CI sets TRIPLAN_LOCAL_BIN to the binary built by the rust job; locally cargo builds and runs it.
-      command: process.env.TRIPLAN_LOCAL_BIN || "cargo run -p triplan-local",
+      // CI sets ADVENTURE_SKETCH_LOCAL_BIN to the binary built by the rust job; locally cargo builds and runs it.
+      command: process.env.ADVENTURE_SKETCH_LOCAL_BIN || "cargo run -p adventure-sketch-local",
       cwd: "../api",
       env: { PORT: String(API), RESEARCH_MODE: "stub", FX_MODE: "stub", WEB_BASE_URL: `http://localhost:${WEB}` },
       url: `http://localhost:${API}/health`,

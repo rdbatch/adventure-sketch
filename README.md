@@ -1,4 +1,4 @@
-# TriPlan
+# Adventure Sketch
 
 Collaborative trip-itinerary planner. Contract: [docs/DESIGN.md](docs/DESIGN.md) and [docs/openapi.yaml](docs/openapi.yaml) (API source of truth). Monitoring: [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) (dashboard `Triplan-<stage>`, metrics, alarms).
 
@@ -55,7 +55,7 @@ npx cdk bootstrap aws://$ACCOUNT_ID/us-east-1   # the WAF stack lives in us-east
 ```
 
 ### 2. Create the deploy role (CloudFormation, by hand)
-Create the role once per account from `infra/bootstrap/github-deploy-role.yaml`. The exact commands for dev and prod are in [infra/bootstrap/README.md](infra/bootstrap/README.md). It makes role `triplan-github-deploy-dev` (or `-prod`). Only jobs of `rdbatch/triplan` in the GitHub environment `dev` (or `prod`) can assume it. Do this before the first pipeline run. No role-ARN secret is needed: the workflows build the ARN from the account id and stage.
+Create the role once per account from `infra/bootstrap/github-deploy-role.yaml`. The exact commands for dev and prod are in [infra/bootstrap/README.md](infra/bootstrap/README.md). It makes role `triplan-github-deploy-dev` (or `-prod`). Only jobs of `rdbatch/adventure-sketch` in the GitHub environment `dev` (or `prod`) can assume it. Do this before the first pipeline run. No role-ARN secret is needed: the workflows build the ARN from the account id and stage.
 
 ### 3. GitHub settings
 Create environments `dev` and `prod` and apply this checklist (same as [.github/SETTINGS.md](.github/SETTINGS.md)):
@@ -118,8 +118,8 @@ Trust policy:
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
           "token.actions.githubusercontent.com:sub": [
-            "repo:rdbatch/triplan:environment:dev",
-            "repo:rdbatch@543635/triplan@1485981123:environment:dev"
+            "repo:rdbatch/adventure-sketch:environment:dev",
+            "repo:rdbatch@543635/adventure-sketch@1489895812:environment:dev"
           ]
         }
       },
@@ -204,8 +204,8 @@ Trust policy:
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
           "token.actions.githubusercontent.com:sub": [
-            "repo:rdbatch/triplan:environment:prod",
-            "repo:rdbatch@543635/triplan@1485981123:environment:prod"
+            "repo:rdbatch/adventure-sketch:environment:prod",
+            "repo:rdbatch@543635/adventure-sketch@1489895812:environment:prod"
           ]
         }
       },
@@ -280,7 +280,7 @@ Permissions policy (inline, attached to the role):
 ### What the pipeline does
 All workflows run on arm64 runners (`ubuntu-24.04-arm`).
 
-`build.yml` (**Build**, on PRs and pushes to `main`, or by hand): compiles and tests everything with no AWS credentials. One `rust` job is the only Rust compile: fmt, clippy, one release-profile test pass (including the DynamoStore tests against DynamoDB Local) and the release binaries; the `e2e` job reuses its `triplan-local` binary. Web (generated types up to date, lint, test, build), CDK build/test/synth, Playwright e2e, OpenAPI lint, actionlint. The `rust` job runs natively on arm64 inside an Amazon Linux 2023 container (no cross compile; the job checks the binaries need glibc 2.34 or older) and uploads the artifacts named with the commit sha: `lambdas-<sha>` and `web-dist-<sha>` (web build with placeholders for the Cognito values).
+`build.yml` (**Build**, on PRs and pushes to `main`, or by hand): compiles and tests everything with no AWS credentials. One `rust` job is the only Rust compile: fmt, clippy, one release-profile test pass (including the DynamoStore tests against DynamoDB Local) and the release binaries; the `e2e` job reuses its `adventure-sketch-local` binary. Web (generated types up to date, lint, test, build), CDK build/test/synth, Playwright e2e, OpenAPI lint, actionlint. The `rust` job runs natively on arm64 inside an Amazon Linux 2023 container (no cross compile; the job checks the binaries need glibc 2.34 or older) and uploads the artifacts named with the commit sha: `lambdas-<sha>` and `web-dist-<sha>` (web build with placeholders for the Cognito values).
 
 `deploy.yml` (**Deploy**): compiles nothing. It downloads the artifacts of a successful Build of a push to `main`, runs `cdk deploy` on the downloaded Lambda directories, fills the stack outputs into the web build, uploads it to S3 and invalidates CloudFront. It runs automatically for **dev** after Build succeeds on `main`. **prod** is only deployed by hand: Actions > Deploy > Run workflow, branch `main`, stage `prod` (optional inputs: Build `run-id` or `sha`). The `prod` environment asks for one approval.
 

@@ -14,7 +14,7 @@ Where to look:
 | Page views | `recordPageView` on every route change | route template: `/s/:token`, `/trips/:tripId/summary`, `/invite/:token` |
 | Web vitals, navigation and resource timing | `performance` | LCP, CLS, INP, FID, TTFB, FCP. Resource URLs are off (`recordResourceUrl: false`) |
 | Failed API calls (status 400+ or network error) | our own `com.amazon.rum.http_event` | method, template (`/api/trips/:tripId/stops/:stopId`), status. Successful calls are not sent |
-| Custom events | `triplan.*` | `research_refresh_clicked`, `research_failed_shown`, `city_typeahead_no_results` (query length only), `date_range_picked`, `render_error` (error class, message cut to 80 chars with long id-like words masked, message length) |
+| Custom events | `adventure-sketch.*` | `research_refresh_clicked`, `research_failed_shown`, `city_typeahead_no_results` (query length only), `date_range_picked`, `render_error` (error class, message cut to 80 chars with long id-like words masked, message length) |
 | Session | cookie `cwr_s` | random session id, no user id |
 
 The built-in `http` telemetry is not used: it records the full URL. Templates come from `web/src/rum/templates.ts`, which lists the known routes. Any path not in the list is sent as `/(other)`.
@@ -23,7 +23,7 @@ The built-in `http` telemetry is not used: it records the full URL. Templates co
 
 User ids, emails, names, trip ids, share and invite tokens, query strings, hash, request or response bodies, trip content, free text typed by users, resource URLs. If the browser sends Do Not Track (`1`) or Global Privacy Control, RUM does not start at all.
 
-Note: the browser itself adds the page `title` ("TriPlan"), the user agent family and the country, as RUM always does.
+Note: the browser itself adds the page `title` ("Adventure Sketch"), the user agent family and the country, as RUM always does.
 
 ## Cookie note
 

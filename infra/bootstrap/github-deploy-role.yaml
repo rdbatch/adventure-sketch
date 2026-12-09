@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Triplan GitHub Actions deploy role (plain CloudFormation twin of infra/lib/oidc-stack.ts).
+  Adventure Sketch GitHub Actions deploy role (plain CloudFormation twin of infra/lib/oidc-stack.ts).
   Create once per AWS account by hand. No account ids are hard-coded.
 
 Parameters:
@@ -10,12 +10,12 @@ Parameters:
     Description: Stage of this account. Must match the GitHub environment name.
   GitHubRepo:
     Type: String
-    Default: rdbatch/triplan
+    Default: rdbatch/adventure-sketch
     AllowedPattern: "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
     Description: GitHub owner/repo allowed to assume the role.
   GitHubRepoImmutable:
     Type: String
-    Default: rdbatch@543635/triplan@1485981123
+    Default: rdbatch@543635/adventure-sketch@1489895812
     AllowedPattern: "[A-Za-z0-9_.@-]+/[A-Za-z0-9_.@-]+"
     Description: >-
       The same repo in the immutable-subject form (owner@id/repo@id), the sub_claim_prefix from

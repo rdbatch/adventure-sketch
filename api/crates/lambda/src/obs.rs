@@ -11,7 +11,7 @@ use axum::{
 use lambda_http::request::RequestContext;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
-use triplan_metrics::{ms_since, Emf, Unit};
+use adventure_sketch_metrics::{ms_since, Emf, Unit};
 
 static COLD: AtomicBool = AtomicBool::new(true);
 
@@ -85,7 +85,7 @@ pub fn record(route: &str, method: &str, status: u16, ms: f64, request_id: Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use triplan_metrics::{capture_start, capture_take, find};
+    use adventure_sketch_metrics::{capture_start, capture_take, find};
 
     #[test]
     fn route_template_uses_braces() {

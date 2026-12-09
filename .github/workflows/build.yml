@@ -22,7 +22,7 @@ jobs:
     # against DynamoDB Local, then the binaries; release dependencies are compiled once and shared). Native arm64 build
     # inside Amazon Linux 2023, the OS of the provided.al2023 Lambda runtime (glibc 2.34). No cross compile. A native
     # build on the Ubuntu 24.04 runner (glibc 2.39) would not run on Lambda. Feeds the lambdas-<sha> artifact (Deploy)
-    # and the triplan-local-<sha> artifact (e2e job); no other job runs cargo.
+    # and the adventure-sketch-local-<sha> artifact (e2e job); no other job runs cargo.
     runs-on: ubuntu-24.04-arm
     container: public.ecr.aws/amazonlinux/amazonlinux:2023
     defaults:
@@ -61,7 +61,7 @@ jobs:
       - run: cargo test --release --workspace
         env:
           DYNAMODB_ENDPOINT: http://localhost:8000
-      - run: cargo build --release --bin api --bin research --bin fx-refresh --bin triplan-local
+      - run: cargo build --release --bin api --bin research --bin fx-refresh --bin adventure-sketch-local
       - name: Package as lambda/<bin>/bootstrap and check glibc
         run: |
           uname -m
@@ -82,11 +82,11 @@ jobs:
           path: lambdas.tgz
           if-no-files-found: error
           retention-days: 14
-      - run: tar -C target/release -czf "$GITHUB_WORKSPACE/triplan-local.tgz" triplan-local
+      - run: tar -C target/release -czf "$GITHUB_WORKSPACE/adventure-sketch-local.tgz" adventure-sketch-local
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: triplan-local-${{ github.sha }}
-          path: triplan-local.tgz
+          name: adventure-sketch-local-${{ github.sha }}
+          path: adventure-sketch-local.tgz
           if-no-files-found: error
           retention-days: 1
 
@@ -157,7 +157,7 @@ jobs:
 
   e2e:
     # Playwright against the real local API (in-memory) and the Vite dev server.
-    # Uses the triplan-local binary built by the rust job (glibc 2.34, runs on this runner); no cargo here.
+    # Uses the adventure-sketch-local binary built by the rust job (glibc 2.34, runs on this runner); no cargo here.
     needs: rust
     runs-on: ubuntu-24.04-arm
     steps:
@@ -169,8 +169,8 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: triplan-local-${{ github.sha }}
-      - run: tar -xzf triplan-local.tgz -C "$RUNNER_TEMP"
+          name: adventure-sketch-local-${{ github.sha }}
+      - run: tar -xzf adventure-sketch-local.tgz -C "$RUNNER_TEMP"
       - run: npm ci || npm install
         working-directory: web
       - run: npm ci || npm install
@@ -180,7 +180,7 @@ jobs:
       - run: npm test
         working-directory: e2e
         env:
-          TRIPLAN_LOCAL_BIN: ${{ runner.temp }}/triplan-local
+          ADVENTURE_SKETCH_LOCAL_BIN: ${{ runner.temp }}/adventure-sketch-local
       - uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
         if: failure()
         with:

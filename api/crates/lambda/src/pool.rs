@@ -4,15 +4,15 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 use std::sync::Arc;
-use triplan_domain::models::PaymentSource;
-use triplan_domain::pool::{
+use adventure_sketch_domain::models::PaymentSource;
+use adventure_sketch_domain::pool::{
     CachedResult, JobState, KeyState, ResearchKey, ResearchPool, StartOutcome,
 };
-use triplan_domain::{cities, countries};
-use triplan_research::briefing::{
+use adventure_sketch_domain::{cities, countries};
+use adventure_sketch_research::briefing::{
     self as rb, BriefingRequester, JobKey, ObjectStore, ResultFile, StatusRow, StatusStore,
 };
-use triplan_research::sections::Job;
+use adventure_sketch_research::sections::Job;
 
 pub struct PoolAdapter {
     pub status: Arc<dyn StatusStore>,
@@ -141,9 +141,9 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::sync::Mutex;
-    use triplan_domain::pool::SectionKey;
-    use triplan_research::briefing::{Finish, MemoryObjects, MemoryStatus, MessageQueue};
-    use triplan_research::ResearchError;
+    use adventure_sketch_domain::pool::SectionKey;
+    use adventure_sketch_research::briefing::{Finish, MemoryObjects, MemoryStatus, MessageQueue};
+    use adventure_sketch_research::ResearchError;
 
     struct Q(Mutex<Vec<String>>);
     #[async_trait]

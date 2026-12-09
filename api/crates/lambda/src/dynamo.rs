@@ -12,7 +12,7 @@ use aws_sdk_dynamodb::{
 use base64::Engine;
 use serde_json::{Map, Number, Value};
 use std::collections::HashMap;
-use triplan_domain::store::{Cond, Op, Page, Row, Store, StoreError, MAX_TRANSACT};
+use adventure_sketch_domain::store::{Cond, Op, Page, Row, Store, StoreError, MAX_TRANSACT};
 
 type Item = HashMap<String, AttributeValue>;
 
@@ -32,9 +32,9 @@ fn sdk<E: std::error::Error>(e: E) -> StoreError {
         || m.contains("ProvisionedThroughputExceeded")
         || m.contains("RequestLimitExceeded")
     {
-        triplan_metrics::Emf::new()
+        adventure_sketch_metrics::Emf::new()
             .group(&[&[]])
-            .metric("DynamoThrottles", 1.0, triplan_metrics::Unit::Count)
+            .metric("DynamoThrottles", 1.0, adventure_sketch_metrics::Unit::Count)
             .emit();
     }
     StoreError::Other(m)

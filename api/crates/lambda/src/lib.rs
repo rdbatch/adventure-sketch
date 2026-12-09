@@ -22,7 +22,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
-use triplan_domain::{countries, ApiError, App, Health, Identity};
+use adventure_sketch_domain::{countries, ApiError, App, Health, Identity};
 
 type S = Arc<App>;
 type R<T> = Result<T, E>;
@@ -222,7 +222,7 @@ struct CityQ {
 }
 
 async fn list_cities(Auth(_): Auth, Query(q): Query<CityQ>) -> impl IntoResponse {
-    let found = triplan_domain::cities::search(q.q.as_deref().unwrap_or(""), q.limit.unwrap_or(8));
+    let found = adventure_sketch_domain::cities::search(q.q.as_deref().unwrap_or(""), q.limit.unwrap_or(8));
     (
         [(header::CACHE_CONTROL, "private, max-age=86400")],
         Json(found),
@@ -230,7 +230,7 @@ async fn list_cities(Auth(_): Auth, Query(q): Query<CityQ>) -> impl IntoResponse
 }
 
 async fn get_flag(Path(file): Path<String>) -> R<impl IntoResponse> {
-    let svg = triplan_domain::flags::svg(&file).ok_or(E(ApiError::NotFound))?;
+    let svg = adventure_sketch_domain::flags::svg(&file).ok_or(E(ApiError::NotFound))?;
     Ok((
         [
             (header::CONTENT_TYPE, "image/svg+xml"),

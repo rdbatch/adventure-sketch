@@ -7,9 +7,9 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
-use triplan_domain::store::{MemStore, Store};
-use triplan_lambda::wiring::build_app;
-use triplan_local::dev_router;
+use adventure_sketch_domain::store::{MemStore, Store};
+use adventure_sketch_lambda::wiring::build_app;
+use adventure_sketch_local::dev_router;
 
 struct Contract {
     spec: Value,
@@ -22,7 +22,7 @@ impl Contract {
         std::env::set_var("RESEARCH_MODE", "stub");
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/openapi.yaml");
         let spec: Value = serde_yaml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let store: Arc<dyn Store> = match triplan_lambda::dynamo::TempTableStore::from_env() {
+        let store: Arc<dyn Store> = match adventure_sketch_lambda::dynamo::TempTableStore::from_env() {
             Some(t) => Arc::new(t),
             None => Arc::new(MemStore::new()),
         };

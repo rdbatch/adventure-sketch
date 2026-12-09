@@ -2,9 +2,9 @@
 use axum::{body::Body, http::Request};
 use std::sync::Arc;
 use tower::ServiceExt;
-use triplan_domain::store::MemStore;
-use triplan_lambda::{router, wiring::build_app};
-use triplan_metrics::{capture_start, capture_take, find};
+use adventure_sketch_domain::store::MemStore;
+use adventure_sketch_lambda::{router, wiring::build_app};
+use adventure_sketch_metrics::{capture_start, capture_take, find};
 
 #[tokio::test]
 async fn requests_are_counted_by_route_template_without_tokens() {

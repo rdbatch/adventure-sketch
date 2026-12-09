@@ -12,7 +12,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   }
   render() {
     return this.state.failed ? (
-      <p role="alert" className="empty">Something went wrong. <a href="/">Reload TriPlan</a></p>
+      <p role="alert" className="empty">Something went wrong. <a href="/">Reload Adventure Sketch</a></p>
     ) : (
       this.props.children
     );

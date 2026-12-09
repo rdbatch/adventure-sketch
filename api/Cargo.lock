@@ -3,6 +3,120 @@
 version = 4
 
 [[package]]
+name = "adventure-sketch-domain"
+version = "0.1.0"
+dependencies = [
+ "adventure-sketch-lambda",
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "chrono-tz",
+ "hex",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
+ "tokio",
+ "ulid",
+]
+
+[[package]]
+name = "adventure-sketch-fx"
+version = "0.1.0"
+dependencies = [
+ "adventure-sketch-metrics",
+ "async-trait",
+ "aws-config",
+ "aws-sdk-dynamodb",
+ "chrono",
+ "lambda_runtime",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "wiremock",
+]
+
+[[package]]
+name = "adventure-sketch-lambda"
+version = "0.1.0"
+dependencies = [
+ "adventure-sketch-domain",
+ "adventure-sketch-fx",
+ "adventure-sketch-metrics",
+ "adventure-sketch-research",
+ "async-trait",
+ "aws-config",
+ "aws-sdk-dynamodb",
+ "aws-sdk-sqs",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "lambda_http",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower 0.5.3",
+]
+
+[[package]]
+name = "adventure-sketch-local"
+version = "0.1.0"
+dependencies = [
+ "adventure-sketch-domain",
+ "adventure-sketch-lambda",
+ "axum",
+ "http-body-util",
+ "jsonschema",
+ "serde_json",
+ "serde_yaml",
+ "tokio",
+ "tower 0.5.3",
+]
+
+[[package]]
+name = "adventure-sketch-metrics"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+]
+
+[[package]]
+name = "adventure-sketch-research"
+version = "0.1.0"
+dependencies = [
+ "adventure-sketch-metrics",
+ "async-trait",
+ "aws-config",
+ "aws-credential-types",
+ "aws-sdk-bedrockruntime",
+ "aws-sdk-dynamodb",
+ "aws-sdk-s3",
+ "aws-sdk-sqs",
+ "aws-sigv4",
+ "aws-smithy-types",
+ "aws_lambda_events",
+ "chrono",
+ "hex",
+ "lambda_runtime",
+ "rand 0.8.8",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "wiremock",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3427,120 +3541,6 @@ dependencies = [
  "tracing-core",
  "tracing-log",
  "tracing-serde",
-]
-
-[[package]]
-name = "triplan-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "chrono",
- "chrono-tz",
- "hex",
- "rand 0.8.8",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 1.0.69",
- "tokio",
- "triplan-lambda",
- "ulid",
-]
-
-[[package]]
-name = "triplan-fx"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "aws-config",
- "aws-sdk-dynamodb",
- "chrono",
- "lambda_runtime",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "triplan-metrics",
- "wiremock",
-]
-
-[[package]]
-name = "triplan-lambda"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "aws-config",
- "aws-sdk-dynamodb",
- "aws-sdk-sqs",
- "axum",
- "base64 0.22.1",
- "chrono",
- "lambda_http",
- "serde",
- "serde_json",
- "tokio",
- "tower 0.5.3",
- "triplan-domain",
- "triplan-fx",
- "triplan-metrics",
- "triplan-research",
-]
-
-[[package]]
-name = "triplan-local"
-version = "0.1.0"
-dependencies = [
- "axum",
- "http-body-util",
- "jsonschema",
- "serde_json",
- "serde_yaml",
- "tokio",
- "tower 0.5.3",
- "triplan-domain",
- "triplan-lambda",
-]
-
-[[package]]
-name = "triplan-metrics"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "serde_json",
-]
-
-[[package]]
-name = "triplan-research"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "aws-config",
- "aws-credential-types",
- "aws-sdk-bedrockruntime",
- "aws-sdk-dynamodb",
- "aws-sdk-s3",
- "aws-sdk-sqs",
- "aws-sigv4",
- "aws-smithy-types",
- "aws_lambda_events",
- "chrono",
- "hex",
- "lambda_runtime",
- "rand 0.8.8",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "triplan-metrics",
- "url",
- "wiremock",
 ]
 
 [[package]]

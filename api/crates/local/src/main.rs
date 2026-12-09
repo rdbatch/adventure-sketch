@@ -3,16 +3,16 @@
 //! DYNAMODB_ENDPOINT (DynamoDB Local; unset = in-memory store), TABLE_NAME (triplan),
 //! RESEARCH_MODE (`stub` default, or `bedrock`), FX_MODE (`live` fetches rates; default fixed stub rates), WEB_BASE_URL.
 use std::sync::Arc;
-use triplan_domain::store::MemStore;
-use triplan_lambda::{dynamo::DynamoStore, wiring::local_app};
-use triplan_local::dev_router;
+use adventure_sketch_domain::store::MemStore;
+use adventure_sketch_lambda::{dynamo::DynamoStore, wiring::local_app};
+use adventure_sketch_local::dev_router;
 
 #[tokio::main]
 async fn main() {
     if std::env::var("RESEARCH_MODE").is_err() {
         std::env::set_var("RESEARCH_MODE", "stub");
     }
-    let (store, ddb): (Arc<dyn triplan_domain::store::Store>, _) =
+    let (store, ddb): (Arc<dyn adventure_sketch_domain::store::Store>, _) =
         match std::env::var("DYNAMODB_ENDPOINT")
             .ok()
             .filter(|e| !e.is_empty())
@@ -36,14 +36,14 @@ async fn main() {
                 println!("store: DynamoDB {endpoint} table {table}");
                 let client = s.client().clone();
                 (
-                    Arc::new(s) as Arc<dyn triplan_domain::store::Store>,
+                    Arc::new(s) as Arc<dyn adventure_sketch_domain::store::Store>,
                     Some((client, table)),
                 )
             }
             None => {
                 println!("store: in memory (set DYNAMODB_ENDPOINT to persist)");
                 (
-                    Arc::new(MemStore::new()) as Arc<dyn triplan_domain::store::Store>,
+                    Arc::new(MemStore::new()) as Arc<dyn adventure_sketch_domain::store::Store>,
                     None,
                 )
             }
@@ -57,6 +57,6 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(format!("{host}:{port}"))
         .await
         .unwrap();
-    println!("triplan-local listening on {host}:{port}");
+    println!("adventure-sketch-local listening on {host}:{port}");
     axum::serve(listener, dev_router(app)).await.unwrap();
 }

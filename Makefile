@@ -9,7 +9,7 @@ setup:
 dev:
 	docker compose up -d dynamodb
 	@echo "API :3001, web :5173, DynamoDB Local :8000"
-	(cd api && DYNAMODB_ENDPOINT=http://localhost:8000 AWS_REGION=us-east-2 AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local cargo run -p triplan-local) & \
+	(cd api && DYNAMODB_ENDPOINT=http://localhost:8000 AWS_REGION=us-east-2 AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local cargo run -p adventure-sketch-local) & \
 	(cd web && VITE_AUTH_MODE=dev npm run dev); wait
 
 down:

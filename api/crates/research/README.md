@@ -1,4 +1,4 @@
-# triplan-research
+# adventure-sketch-research
 
 Researches payment methods for one country (cash, Visa/Mastercard/Amex acceptance, tips, sources) and caches the result in `PAY#<country>/INFO`. See `docs/DESIGN.md` sections 7, 8, 9.
 
@@ -9,7 +9,7 @@ Researches payment methods for one country (cash, Visa/Mastercard/Amex acceptanc
 | `stub` | Canned data, no network. Default for the local server. |
 | `bedrock` | Real agent loop: Bedrock Converse + AgentCore Web Search + safe fetch. Default in the Lambda. |
 
-The local server calls `triplan_research::local::start_from_env(store)`. It spawns an in-process worker and returns a `ResearchRequester`. The API calls `requester.request(country, now, force)` where SQS would be used in the cloud.
+The local server calls `adventure_sketch_research::local::start_from_env(store)`. It spawns an in-process worker and returns a `ResearchRequester`. The API calls `requester.request(country, now, force)` where SQS would be used in the cloud.
 
 ## Manual steps (cannot be done by code or CI)
 
@@ -38,7 +38,7 @@ The stack creates an AgentCore Gateway in us-east-2 (inbound auth `AWS_IAM`) wit
 
 ## Tests
 
-`cargo test -p triplan-research` runs offline. Bedrock, AgentCore search, DNS and HTTP are behind traits (`Llm`, `Searcher`, `Resolver`/`Transport`) with scripted fakes. Not covered offline: the DynamoDB store (only item mapping is tested), the Bedrock SDK call, and real DNS.
+`cargo test -p adventure-sketch-research` runs offline. Bedrock, AgentCore search, DNS and HTTP are behind traits (`Llm`, `Searcher`, `Resolver`/`Transport`) with scripted fakes. Not covered offline: the DynamoDB store (only item mapping is tested), the Bedrock SDK call, and real DNS.
 
 ## Live check against real services
 Runs the whole agent loop (real Bedrock + real AgentCore gateway, in-memory store, nothing written to AWS):
@@ -46,6 +46,6 @@ Runs the whole agent loop (real Bedrock + real AgentCore gateway, in-memory stor
 ```
 AWS_PROFILE=<dev profile> AWS_REGION=us-east-2 BEDROCK_MODEL_ID=us.amazon.ergo-1.0 \
 AGENTCORE_GATEWAY_URL=<gateway url from the stack outputs> \
-  cargo run -p triplan-research --example live -- JP AU
+  cargo run -p adventure-sketch-research --example live -- JP AU
 ```
 It prints each model turn and search result count, then the result. Exit code 1 if a country fails.

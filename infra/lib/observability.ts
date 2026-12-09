@@ -16,7 +16,7 @@ export const logRetentionFor = (stage: string): logs.RetentionDays =>
   stage === "prod" ? logs.RetentionDays.THREE_MONTHS : logs.RetentionDays.ONE_MONTH;
 
 /** Where the metric catalogue lives (linked from the dashboard). */
-export const DOCS_URL = "https://github.com/rdbatch/triplan/blob/main/docs/OBSERVABILITY.md";
+export const DOCS_URL = "https://github.com/rdbatch/adventure-sketch/blob/main/docs/OBSERVABILITY.md";
 
 export interface ObservabilityProps {
   stage: "dev" | "prod";
@@ -226,8 +226,8 @@ export class Observability extends Construct {
     });
     const d = this.dashboard;
     d.addWidgets(
-      text(`# Triplan ${p.stage}: health at a glance\nOne dashboard for everything. Metrics catalogue, alarms and how to respond: [docs/OBSERVABILITY.md](${DOCS_URL}). Order: overview, research, FX, API, real users, then infrastructure.`, 2),
-      new cloudwatch.AlarmStatusWidget({ title: "Alarms (all Triplan alarms)", alarms: this.alarms, width: W, height: 4 }),
+      text(`# Adventure Sketch ${p.stage}: health at a glance\nOne dashboard for everything. Metrics catalogue, alarms and how to respond: [docs/OBSERVABILITY.md](${DOCS_URL}). Order: overview, research, FX, API, real users, then infrastructure.`, 2),
+      new cloudwatch.AlarmStatusWidget({ title: "Alarms (all Adventure Sketch alarms)", alarms: this.alarms, width: W, height: 4 }),
     );
     d.addWidgets(
       num("API 5xx rate %", [rate(e5, req, "5xx %", Duration.hours(1))], { setPeriodToTimeRange: false }),

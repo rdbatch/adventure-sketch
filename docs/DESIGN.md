@@ -1,6 +1,6 @@
-# TriPlan Design
+# Adventure Sketch Design
 
-TriPlan replaces the shared Google Doc a group uses to plan a trip: per-city lists (places, activities, food/drink, transit), a summary (cities and dates, lodging, travel legs, day-by-day plan, skipped list), plus foreign-country help (currency, FX, payment tips, travel advisory).
+Adventure Sketch replaces the shared Google Doc a group uses to plan a trip: per-city lists (places, activities, food/drink, transit), a summary (cities and dates, lodging, travel legs, day-by-day plan, skipped list), plus foreign-country help (currency, FX, payment tips, travel advisory).
 
 API contract: [openapi.yaml](openapi.yaml) is the single source of truth. Code follows it, not the other way round. Review decisions are tracked in [REVIEW-RESPONSE.md](REVIEW-RESPONSE.md).
 
@@ -268,7 +268,7 @@ Local and tests: `RESEARCH_MODE=stub` uses `StubPool`, which stores canned data 
 ## 10. Local development
 
 - `docker-compose.yml` runs DynamoDB Local on `:8000`.
-- `cargo run -p triplan-local` serves the same axum router as Lambda on `:3001`, with the dev auth layer injected (see 5). Env: `DYNAMODB_ENDPOINT=http://localhost:8000`.
+- `cargo run -p adventure-sketch-local` serves the same axum router as Lambda on `:3001`, with the dev auth layer injected (see 5). Env: `DYNAMODB_ENDPOINT=http://localhost:8000`.
 - The local server creates the table on start if it is missing.
 - Research locally: an in-process queue replaces SQS. `RESEARCH_MODE=stub` returns canned data; `RESEARCH_MODE=bedrock` uses real AWS credentials. FX needs internet or a stub item. With `bedrock`, briefing files go to `RESEARCH_DIR` (default `.research`, the local stand-in for the bucket; written via temp file and rename) and status rows to DynamoDB Local (or memory).
 - `npm run dev` in `web/` serves `:5173` and proxies `/api/*` to `:3001`, stripping `/api`. The API has no prefix.
@@ -301,7 +301,7 @@ Rules:
 
 - `ci.yml`: on pull request and push to main. Runs `make setup`, builds the Lambdas (see 14), then `make test` and `make build`. It also runs `redocly lint docs/openapi.yaml` and the web `npm run gen` diff check.
 - `deploy.yml` (infra owns it): after CI passes on main, deploy `dev` (account from the `ACCOUNT_ID` secret of the GitHub environment `dev`) automatically. Steps: build Lambdas, `cdk deploy`, read CDK outputs, build web with the `VITE_*` values, sync to S3, invalidate CloudFront. Prod deploys only by manual approval through the GitHub `prod` environment, which has its own `ACCOUNT_ID`.
-- AWS access uses GitHub OIDC: an IAM role per account trusts `token.actions.githubusercontent.com` for `repo:rdbatch/triplan` and the matching environment. No long-lived keys.
+- AWS access uses GitHub OIDC: an IAM role per account trusts `token.actions.githubusercontent.com` for `repo:rdbatch/adventure-sketch` and the matching environment. No long-lived keys.
 - The CDK stack has a `stage` (`dev` or `prod`). The app builds one stage per run: env `STAGE` and `ACCOUNT_ID`. All stages deploy to us-east-2 (see 15).
 
 ## 13. Open items

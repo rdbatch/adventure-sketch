@@ -1,10 +1,10 @@
 [package]
-name = "triplan-metrics"
+name = "adventure-sketch-metrics"
 version.workspace = true
 edition.workspace = true
 
 [lib]
-name = "triplan_metrics"
+name = "adventure_sketch_metrics"
 
 [dependencies]
 serde_json.workspace = true

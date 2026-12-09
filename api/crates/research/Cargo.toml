@@ -1,17 +1,17 @@
 [package]
-name = "triplan-research"
+name = "adventure-sketch-research"
 version.workspace = true
 edition.workspace = true
 
 [lib]
-name = "triplan_research"
+name = "adventure_sketch_research"
 
 [[bin]]
 name = "research"
 path = "src/bin/research.rs"
 
 [dependencies]
-triplan-metrics = { path = "../metrics" }
+adventure-sketch-metrics = { path = "../metrics" }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

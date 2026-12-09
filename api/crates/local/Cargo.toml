@@ -1,18 +1,18 @@
 [package]
-name = "triplan-local"
+name = "adventure-sketch-local"
 version.workspace = true
 edition.workspace = true
 
 [lib]
-name = "triplan_local"
+name = "adventure_sketch_local"
 
 [[bin]]
-name = "triplan-local"
+name = "adventure-sketch-local"
 path = "src/main.rs"
 
 [dependencies]
-triplan-lambda.workspace = true
-triplan-domain.workspace = true
+adventure-sketch-lambda.workspace = true
+adventure-sketch-domain.workspace = true
 axum.workspace = true
 tokio.workspace = true
 

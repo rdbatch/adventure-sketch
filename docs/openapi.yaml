@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: TriPlan API
+  title: Adventure Sketch API
   version: 0.2.0
   description: 'Source of truth for backend and frontend. Clients: web now, mobile later. All bodies are JSON. IDs are ULIDs.
     Dates are ISO 8601 (YYYY-MM-DD), times are local HH:MM, timestamps are RFC 3339 UTC. Only Trip.name is required to create
@@ -9,7 +9,7 @@ info:
 servers:
 - url: http://localhost:3001
   description: Local
-- url: https://api.dev.triplan.example
+- url: https://api.dev.adventure-sketch.example
   description: Dev (placeholder)
 security:
 - bearerAuth: []

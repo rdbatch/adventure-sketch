@@ -60,7 +60,7 @@ export function recordPage(pathname: string) {
 
 /** Custom events carry no free text: only the fixed name and short, fixed-vocabulary fields. */
 export function track(name: RumEvent, data: Record<string, string | number | boolean> = {}) {
-  client?.recordEvent(`triplan.${name}`, data);
+  client?.recordEvent(`adventure-sketch.${name}`, data);
 }
 
 /** Failed API calls (status >= 400) and network errors, as the standard RUM http event with a template URL. */

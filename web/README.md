@@ -1,4 +1,4 @@
-# TriPlan web
+# Adventure Sketch web
 
 Vite + React + TypeScript. Types and the API client come from `../docs/openapi.yaml`.
 

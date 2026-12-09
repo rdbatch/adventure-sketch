@@ -3,14 +3,14 @@
 //! ```text
 //! AWS_PROFILE=<dev profile> AWS_REGION=us-east-2 BEDROCK_MODEL_ID=us.amazon.ergo-1.0 \
 //! AGENTCORE_GATEWAY_URL=<gateway url> \
-//!   cargo run -p triplan-research --example briefing_live -- "JP-1850147|Tokyo, Japan" "JP|Japan (JP)"
+//!   cargo run -p adventure-sketch-research --example briefing_live -- "JP-1850147|Tokyo, Japan" "JP|Japan (JP)"
 //! ```
 //! Each argument is `<scope>|<subject>`: a city id runs the city jobs, an ISO2 code the country jobs
 //! (and holidays for `YEAR`, default 2027). `JOBS=weather,dish` limits the jobs. Prints each result as
 //! JSON plus searches, fetches and tokens per job.
-use triplan_research::briefing::{HolidayApi, JobKey};
-use triplan_research::sections::{self, Job};
-use triplan_research::wiring::{briefing_agent_config, build_agent};
+use adventure_sketch_research::briefing::{HolidayApi, JobKey};
+use adventure_sketch_research::sections::{self, Job};
+use adventure_sketch_research::wiring::{briefing_agent_config, build_agent};
 
 #[tokio::main]
 async fn main() {

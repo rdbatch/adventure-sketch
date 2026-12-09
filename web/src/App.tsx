@@ -16,7 +16,7 @@ function Layout() {
     <>
       <a className="skip" href="#main">Skip to content</a>
       <header className="top">
-        <Link to="/" className="brand">TriPlan</Link>
+        <Link to="/" className="brand">Adventure Sketch</Link>
         {authed && (
           <nav aria-label="Main" className="row">
             <Link to="/">Trips</Link>

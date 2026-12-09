@@ -14,8 +14,8 @@ axum = "0.7"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 lambda_http = "0.13"
 tower = "0.5"
-triplan-domain = { path = "crates/domain" }
-triplan-lambda = { path = "crates/lambda" }
+adventure-sketch-domain = { path = "crates/domain" }
+adventure-sketch-lambda = { path = "crates/lambda" }
 async-trait = "0.1"
 thiserror = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }

@@ -6,7 +6,7 @@ name: Deploy
 # - Manual run (Run workflow, from main): choose stage dev or prod, and optionally a Build run id or a commit sha.
 #   prod is never automatic. The `prod` environment asks for ONE approval per release (see .github/SETTINGS.md).
 # The account id is the secret ACCOUNT_ID of the GitHub environment (dev or prod), read only by the `deploy` job.
-# The environment name must match the OIDC trust (repo:rdbatch/triplan:environment:<stage>).
+# The environment name must match the OIDC trust (repo:rdbatch/adventure-sketch:environment:<stage>).
 
 on:
   workflow_dispatch:

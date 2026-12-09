@@ -2,7 +2,7 @@ import { http, HttpResponse } from "msw";
 import type { S } from "../api/client";
 import type { Day, DayEntry, Item, Lodging, Stop } from "../api/types";
 
-// An in-memory fake of the TriPlan API, shaped by docs/openapi.yaml (the types come from the generated schema).
+// An in-memory fake of the Adventure Sketch API, shaped by docs/openapi.yaml (the types come from the generated schema).
 // Used by `npm run dev:mock` and by the tests. It is not a second source of truth: the contract is the OpenAPI file.
 
 type Trip = {

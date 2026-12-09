@@ -4,7 +4,7 @@ Country flags in this folder are vendored from [Wikimedia Commons](https://commo
 Each file's licence was read from the Commons API (`extmetadata`) by `scripts/fetch_flags.py`.
 Only public domain or free-licence files are used. Commons marks national flags as `insignia`:
 official symbols whose misuse (for example implying government endorsement) may be limited by
-national law. TriPlan only shows a flag next to the country name. Files with any other
+national law. Adventure Sketch only shows a flag next to the country name. Files with any other
 restriction are not used.
 
 | Code | Country | Commons file | Licence | Notice | Author / credit |

@@ -1,17 +1,17 @@
 [package]
-name = "triplan-fx"
+name = "adventure-sketch-fx"
 version.workspace = true
 edition.workspace = true
 
 [lib]
-name = "triplan_fx"
+name = "adventure_sketch_fx"
 
 [[bin]]
 name = "fx-refresh"
 path = "src/bin/fx-refresh.rs"
 
 [dependencies]
-triplan-metrics = { path = "../metrics" }
+adventure-sketch-metrics = { path = "../metrics" }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

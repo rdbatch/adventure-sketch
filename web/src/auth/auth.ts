@@ -3,8 +3,8 @@ import { config, logoutUri, redirectUri } from "../config";
 
 // Auth state lives in a tiny external store so the API client can read the token outside React.
 // shortcut: tokens are kept in localStorage; move to in-memory + refresh cookie if the BFF ever exists.
-const KEY = "triplan.auth";
-const PKCE_KEY = "triplan.pkce";
+const KEY = "adventure-sketch.auth";
+const PKCE_KEY = "adventure-sketch.pkce";
 
 type Stored = { mode: "dev"; userId: string } | { mode: "cognito"; idToken: string; refreshToken?: string; exp: number };
 

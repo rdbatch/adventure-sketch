@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use triplan_metrics::{Emf, Unit};
+use adventure_sketch_metrics::{Emf, Unit};
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const JOB_LOCK_SECS: i64 = 15 * 60;
@@ -307,7 +307,7 @@ impl HolidayApi {
         Self {
             http: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(10))
-                .user_agent("TriPlan/1.0 (https://github.com/rdbatch/triplan)")
+                .user_agent("Adventure Sketch/1.0 (https://github.com/rdbatch/adventure-sketch)")
                 .build()
                 .unwrap_or_default(),
             base: "https://date.nager.at/api/v3".into(),

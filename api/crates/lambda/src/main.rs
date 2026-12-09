@@ -6,7 +6,7 @@ use axum::{
     middleware::{self, Next},
 };
 use std::sync::Arc;
-use triplan_lambda::{auth::claims_layer, origin, router, wiring::lambda_app};
+use adventure_sketch_lambda::{auth::claims_layer, origin, router, wiring::lambda_app};
 
 #[tokio::main]
 async fn main() -> Result<(), lambda_http::Error> {

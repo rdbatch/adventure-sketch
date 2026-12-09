@@ -1,4 +1,4 @@
-# TriPlan API (Rust)
+# Adventure Sketch API (Rust)
 
 Contract: `docs/openapi.yaml` (source of truth). Design: `docs/DESIGN.md`.
 
@@ -16,7 +16,7 @@ Contract: `docs/openapi.yaml` (source of truth). Design: `docs/DESIGN.md`.
 ```sh
 docker compose up -d dynamodb          # optional; without it the local server keeps data in memory
 cd api
-DYNAMODB_ENDPOINT=http://localhost:8000 cargo run -p triplan-local   # :3001
+DYNAMODB_ENDPOINT=http://localhost:8000 cargo run -p adventure-sketch-local   # :3001
 curl -H 'Authorization: Bearer dev:alice' localhost:3001/me
 ```
 
@@ -70,6 +70,6 @@ The Lambda reads no `AUTH_MODE`. Identity comes only from the API Gateway JWT au
 
 ## Ports
 
-`triplan_domain::ports` holds the traits the router uses: `FxProvider`, `ResearchQueue`, `PaymentInfoStore`.
-`triplan_lambda::wiring` adapts the `fx` and `research` crates to them (`lambda_app`, `local_app`).
+`adventure_sketch_domain::ports` holds the traits the router uses: `FxProvider`, `ResearchQueue`, `PaymentInfoStore`.
+`adventure_sketch_lambda::wiring` adapts the `fx` and `research` crates to them (`lambda_app`, `local_app`).
 `wiring::build_app` is the offline variant with stubs only (used by the contract test).

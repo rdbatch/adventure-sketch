@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
-use triplan_metrics::{ms_since, Emf, Unit};
+use adventure_sketch_metrics::{ms_since, Emf, Unit};
 
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
@@ -698,7 +698,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn job_emits_tool_calls_tokens_and_latency() {
-        triplan_metrics::capture_start();
+        adventure_sketch_metrics::capture_start();
         let llm = ScriptedLlm::new(vec![
             tool("1", "search", json!({"query":"AU payments"})),
             tool("2", "fetch", json!({"url":"https://guide.example/au"})),
@@ -706,8 +706,8 @@ pub(crate) mod tests {
         ]);
         let (a, _, _) = agent(llm, "cards are everywhere", AgentConfig::default());
         a.research("AU").await.unwrap();
-        let l = triplan_metrics::capture_take();
-        let calls: Vec<(String, f64)> = triplan_metrics::find(&l, "ResearchToolCalls")
+        let l = adventure_sketch_metrics::capture_take();
+        let calls: Vec<(String, f64)> = adventure_sketch_metrics::find(&l, "ResearchToolCalls")
             .iter()
             .map(|(v, l)| (l["Tool"].as_str().unwrap().to_string(), *v))
             .collect();
@@ -715,10 +715,10 @@ pub(crate) mod tests {
             calls,
             [("search".to_string(), 1.0), ("fetch".to_string(), 1.0)]
         );
-        assert_eq!(triplan_metrics::find(&l, "SearchLatencyMs").len(), 1);
-        assert_eq!(triplan_metrics::find(&l, "FetchLatencyMs").len(), 1);
-        assert_eq!(triplan_metrics::find(&l, "FetchFailures")[0].0, 0.0);
-        assert!(triplan_metrics::find(&l, "ResearchInputTokens").len() == 1);
+        assert_eq!(adventure_sketch_metrics::find(&l, "SearchLatencyMs").len(), 1);
+        assert_eq!(adventure_sketch_metrics::find(&l, "FetchLatencyMs").len(), 1);
+        assert_eq!(adventure_sketch_metrics::find(&l, "FetchFailures")[0].0, 0.0);
+        assert!(adventure_sketch_metrics::find(&l, "ResearchInputTokens").len() == 1);
     }
 
     #[tokio::test]

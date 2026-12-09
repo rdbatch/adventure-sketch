@@ -1,7 +1,7 @@
 //! In-process replacement for SQS + the research Lambda, for the local server.
 //!
 //! ```ignore
-//! let requester = triplan_research::local::start_from_env(store /* Arc<dyn PaymentStore> */).await;
+//! let requester = adventure_sketch_research::local::start_from_env(store /* Arc<dyn PaymentStore> */).await;
 //! requester.request("AU", now_secs(), false).await?;
 //! ```
 use crate::service::{ResearchRequester, Worker};

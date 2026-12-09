@@ -5,7 +5,7 @@ use crate::{
     Researcher, Source, LOCK_SECS,
 };
 use std::sync::Arc;
-use triplan_metrics::{ms_since, Emf, Unit};
+use adventure_sketch_metrics::{ms_since, Emf, Unit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestOutcome {
@@ -495,7 +495,7 @@ pub(crate) mod tests {
     }
 
     fn dim(lines: &[serde_json::Value], metric: &str, d: &str) -> Vec<String> {
-        triplan_metrics::find(lines, metric)
+        adventure_sketch_metrics::find(lines, metric)
             .iter()
             .map(|(_, l)| l[d].as_str().unwrap_or("").to_string())
             .collect()
@@ -504,21 +504,21 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn worker_emits_outcome_failure_code_and_duration() {
         let s = Arc::new(MemoryPaymentStore::default());
-        triplan_metrics::capture_start();
+        adventure_sketch_metrics::capture_start();
         let w = Worker::new(s.clone(), Arc::new(Failing), 1);
         w.process("AU", None, 100).await.unwrap();
         w.process("AU", None, 101).await.unwrap(); // locked/failed row: skipped_cached
         let w2 = Worker::new(s.clone(), Arc::new(StubResearcher), 0);
         w2.process("JP", None, 102).await.unwrap(); // cap 0: daily cap hit
-        let l = triplan_metrics::capture_take();
+        let l = adventure_sketch_metrics::capture_take();
         assert_eq!(
             dim(&l, "ResearchJobs", "Outcome"),
             ["failed", "skipped_cached", "failed"]
         );
         assert_eq!(dim(&l, "ResearchFailures", "Code"), ["other", "daily_cap"]);
-        assert_eq!(triplan_metrics::find(&l, "ResearchDurationMs").len(), 1);
-        assert_eq!(triplan_metrics::find(&l, "ResearchStarted").len(), 2);
-        assert_eq!(triplan_metrics::find(&l, "DailyCapHit").len(), 1);
+        assert_eq!(adventure_sketch_metrics::find(&l, "ResearchDurationMs").len(), 1);
+        assert_eq!(adventure_sketch_metrics::find(&l, "ResearchStarted").len(), 2);
+        assert_eq!(adventure_sketch_metrics::find(&l, "DailyCapHit").len(), 1);
     }
 
     #[tokio::test]

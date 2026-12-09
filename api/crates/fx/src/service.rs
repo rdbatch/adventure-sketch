@@ -1,6 +1,6 @@
 use crate::{FxError, FxRate, FxStore, RatesSource, Snapshot, LOCK_SECS, SOURCE_TEXT, STALE_SECS};
 use std::sync::Arc;
-use triplan_metrics::{ms_since, Emf, Unit};
+use adventure_sketch_metrics::{ms_since, Emf, Unit};
 
 #[derive(Debug, PartialEq)]
 pub enum RefreshOutcome {
@@ -264,7 +264,7 @@ mod tests {
     }
 
     fn results(lines: &[serde_json::Value], name: &str) -> Vec<String> {
-        triplan_metrics::find(lines, name)
+        adventure_sketch_metrics::find(lines, name)
             .iter()
             .map(|(_, l)| l["Result"].as_str().unwrap_or("").to_string())
             .collect()
@@ -272,7 +272,7 @@ mod tests {
 
     #[tokio::test]
     async fn emits_metrics_for_refresh_and_reads() {
-        triplan_metrics::capture_start();
+        adventure_sketch_metrics::capture_start();
         let s = server(
             ResponseTemplate::new(200).set_body_json(body(1_800_000_000)),
             1,
@@ -281,12 +281,12 @@ mod tests {
         let f = svc(&s.uri(), Arc::default());
         f.rate("USD", "EUR", 1_800_000_100).await.unwrap(); // miss: on-demand fetch
         f.rate("USD", "EUR", 1_800_000_100 + 7200).await.unwrap(); // cache hit, 2 h old
-        let lines = triplan_metrics::capture_take();
+        let lines = adventure_sketch_metrics::capture_take();
         assert_eq!(results(&lines, "FxRefresh"), ["updated"]);
-        assert_eq!(triplan_metrics::find(&lines, "FxOnDemandFetches").len(), 1);
-        assert_eq!(triplan_metrics::find(&lines, "FxSourceLatencyMs").len(), 1);
+        assert_eq!(adventure_sketch_metrics::find(&lines, "FxOnDemandFetches").len(), 1);
+        assert_eq!(adventure_sketch_metrics::find(&lines, "FxSourceLatencyMs").len(), 1);
         assert_eq!(results(&lines, "FxReads"), ["refreshed", "cache"]);
-        let ages: Vec<f64> = triplan_metrics::find(&lines, "FxRateAgeHours")
+        let ages: Vec<f64> = adventure_sketch_metrics::find(&lines, "FxRateAgeHours")
             .iter()
             .map(|x| x.0)
             .collect();
@@ -303,12 +303,12 @@ mod tests {
         };
         let s = server(ResponseTemplate::new(503), 1).await;
         let f = svc(&s.uri(), Arc::new(MemoryFxStore::with(old)));
-        triplan_metrics::capture_start();
+        adventure_sketch_metrics::capture_start();
         f.rate("USD", "EUR", 1000 + STALE_SECS + 10).await.unwrap();
-        let lines = triplan_metrics::capture_take();
+        let lines = adventure_sketch_metrics::capture_take();
         assert_eq!(results(&lines, "FxRefresh"), ["error"]);
         assert_eq!(results(&lines, "FxReads"), ["stale_fallback"]);
-        assert!(triplan_metrics::find(&lines, "FxRateAgeHours")[0].0 > 24.0);
+        assert!(adventure_sketch_metrics::find(&lines, "FxRateAgeHours")[0].0 > 24.0);
     }
 
     #[test]

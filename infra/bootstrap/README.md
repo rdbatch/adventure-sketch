@@ -1,16 +1,16 @@
 # Deploy role bootstrap (plain CloudFormation)
 
-`github-deploy-role.yaml` creates the IAM role GitHub Actions assumes to deploy Triplan. It is the hand-run twin of `infra/lib/oidc-stack.ts`. A test (`infra/test/cfn-role.test.ts`) keeps the two in sync. Create it once per account, before the first deploy. The template contains no account ids.
+`github-deploy-role.yaml` creates the IAM role GitHub Actions assumes to deploy Adventure Sketch. It is the hand-run twin of `infra/lib/oidc-stack.ts`. A test (`infra/test/cfn-role.test.ts`) keeps the two in sync. Create it once per account, before the first deploy. The template contains no account ids.
 
-Role: `triplan-github-deploy-<Stage>`. Trust: repo `rdbatch/triplan`, GitHub environment `<Stage>` only.
+Role: `triplan-github-deploy-<Stage>`. Trust: repo `rdbatch/adventure-sketch`, GitHub environment `<Stage>` only.
 
 ## Parameters
 
 | Name | Default | Meaning |
 |---|---|---|
 | `Stage` | none | `dev` or `prod` |
-| `GitHubRepo` | `rdbatch/triplan` | repo allowed to assume the role |
-| `GitHubRepoImmutable` | `rdbatch@543635/triplan@1485981123` | same repo in the immutable-subject form (accounts with immutable OIDC subjects emit this; both forms are trusted) |
+| `GitHubRepo` | `rdbatch/adventure-sketch` | repo allowed to assume the role |
+| `GitHubRepoImmutable` | `rdbatch@543635/adventure-sketch@1489895812` | same repo in the immutable-subject form (accounts with immutable OIDC subjects emit this; both forms are trusted) |
 | `OidcProviderArn` | empty | existing GitHub OIDC provider; empty means `arn:aws:iam::<this account>:oidc-provider/token.actions.githubusercontent.com` |
 | `CreateOidcProvider` | `false` | `true` creates the provider (only one per account) |
 | `WebRegion` | `us-east-2` | region of the Triplan stack |

@@ -102,7 +102,7 @@ describe("rum client", () => {
     expect(all).not.toContain(ID);
     expect(all).not.toContain(TOKEN);
     expect(recorded.pages).toContain("/s/:token");
-    expect(recorded.events.map((e) => e[0])).toEqual(["com.amazon.rum.http_event", "com.amazon.rum.http_event", "triplan.date_range_picked"]);
+    expect(recorded.events.map((e) => e[0])).toEqual(["com.amazon.rum.http_event", "com.amazon.rum.http_event", "adventure-sketch.date_range_picked"]);
   });
 
   test("error boundary records a render error event without long ids", async () => {
@@ -117,7 +117,7 @@ describe("rum client", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     render(<ErrorBoundary><Boom /></ErrorBoundary>);
     expect(screen.getByRole("alert")).toBeInTheDocument();
-    const ev = recorded.events.find((e) => e[0] === "triplan.render_error")![1] as { name: string; message: string };
+    const ev = recorded.events.find((e) => e[0] === "adventure-sketch.render_error")![1] as { name: string; message: string };
     expect(ev.name).toBe("TypeError");
     expect(ev.message.length).toBeLessThanOrEqual(80);
     expect(JSON.stringify(ev)).not.toContain(TOKEN);

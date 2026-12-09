@@ -1,24 +1,24 @@
 //! Builds the `App` from environment variables, shared by the Lambda and local binaries.
 //!
-//! Adapters connect the domain ports (`FxProvider`, `ResearchQueue`, `PaymentInfoStore`) to the `triplan-fx`
-//! and `triplan-research` crates. `build_app` is the offline variant (stubs only), used by the contract test.
+//! Adapters connect the domain ports (`FxProvider`, `ResearchQueue`, `PaymentInfoStore`) to the `adventure-sketch-fx`
+//! and `adventure-sketch-research` crates. `build_app` is the offline variant (stubs only), used by the contract test.
 use crate::dynamo::DynamoStore;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
-use triplan_domain::models::{FxRate, PaymentInfo};
-use triplan_domain::ports::*;
-use triplan_domain::store::{Cond, Row, Store, StoreError};
-use triplan_domain::App;
-use triplan_fx::{ddb::DynamoFxStore, memory::MemoryFxStore, source::ErApiSource, FxService};
-use triplan_metrics::{Emf, Unit};
-use triplan_research::briefing::{
+use adventure_sketch_domain::models::{FxRate, PaymentInfo};
+use adventure_sketch_domain::ports::*;
+use adventure_sketch_domain::store::{Cond, Row, Store, StoreError};
+use adventure_sketch_domain::App;
+use adventure_sketch_fx::{ddb::DynamoFxStore, memory::MemoryFxStore, source::ErApiSource, FxService};
+use adventure_sketch_metrics::{Emf, Unit};
+use adventure_sketch_research::briefing::{
     start_local, BriefingRequester, BriefingWorker, DirObjects, DynamoStatus, HolidayApi,
     MemoryStatus, ObjectStore, S3Objects, SqsMessages, StatusStore,
 };
-use triplan_research::service::{RefreshGate, RequestOutcome, ResearchRequester};
-use triplan_research::store::{DynamoPaymentStore, MemoryPaymentStore, PaymentStore};
-use triplan_research::{now_secs, wiring::SqsQueue, ResearchError};
+use adventure_sketch_research::service::{RefreshGate, RequestOutcome, ResearchRequester};
+use adventure_sketch_research::store::{DynamoPaymentStore, MemoryPaymentStore, PaymentStore};
+use adventure_sketch_research::{now_secs, wiring::SqsQueue, ResearchError};
 
 fn web_base_url() -> Option<String> {
     std::env::var("WEB_BASE_URL").ok().filter(|v| !v.is_empty())
@@ -47,10 +47,10 @@ pub fn build_app(store: Arc<dyn Store>) -> App {
             Arc::new(StorePaymentInfo(store.clone())),
         )
     };
-    let pool: Arc<dyn triplan_domain::pool::ResearchPool> = if stub_research {
-        Arc::new(triplan_domain::pool::StubPool::new())
+    let pool: Arc<dyn adventure_sketch_domain::pool::ResearchPool> = if stub_research {
+        Arc::new(adventure_sketch_domain::pool::StubPool::new())
     } else {
-        Arc::new(triplan_domain::pool::NoopPool)
+        Arc::new(adventure_sketch_domain::pool::NoopPool)
     };
     App {
         store,
@@ -199,8 +199,8 @@ fn fx_service(client: Option<(&aws_sdk_dynamodb::Client, &str)>) -> Result<FxSer
     })
 }
 
-fn noop_pool() -> Arc<dyn triplan_domain::pool::ResearchPool> {
-    Arc::new(triplan_domain::pool::NoopPool)
+fn noop_pool() -> Arc<dyn adventure_sketch_domain::pool::ResearchPool> {
+    Arc::new(adventure_sketch_domain::pool::NoopPool)
 }
 
 /// The Lambda app: DynamoDB, live FX, research through SQS (`QUEUE_URL`; without it research is not started).
@@ -223,9 +223,9 @@ pub async fn lambda_app(table: &str) -> Result<App, String> {
                         client: aws_sdk_sqs::Client::new(&conf),
                         url,
                     }),
-                    daily_search_cap: triplan_research::wiring::daily_search_cap_from_env(),
+                    daily_search_cap: adventure_sketch_research::wiring::daily_search_cap_from_env(),
                 },
-            }) as Arc<dyn triplan_domain::pool::ResearchPool>
+            }) as Arc<dyn adventure_sketch_domain::pool::ResearchPool>
         }
         _ => noop_pool(),
     };
@@ -255,7 +255,7 @@ pub async fn lambda_app(table: &str) -> Result<App, String> {
 /// `RESEARCH_DIR` (default `.research`, the stand-in for the bucket), jobs on an in-process queue.
 async fn local_pool(
     ddb: &Option<(aws_sdk_dynamodb::Client, String)>,
-) -> Arc<dyn triplan_domain::pool::ResearchPool> {
+) -> Arc<dyn adventure_sketch_domain::pool::ResearchPool> {
     let conf = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
     let status: Arc<dyn StatusStore> = match ddb {
         Some((c, t)) => Arc::new(DynamoStatus::new(c.clone(), t)),
@@ -266,7 +266,7 @@ async fn local_pool(
     let worker = Arc::new(BriefingWorker {
         status: status.clone(),
         objects: objects.clone(),
-        ai: triplan_research::wiring::build_sections(&conf),
+        ai: adventure_sketch_research::wiring::build_sections(&conf),
         holidays: Arc::new(HolidayApi::new()),
     });
     Arc::new(crate::pool::PoolAdapter {
@@ -275,7 +275,7 @@ async fn local_pool(
         requester: BriefingRequester {
             status,
             queue: Arc::new(start_local(worker)),
-            daily_search_cap: triplan_research::wiring::daily_search_cap_from_env(),
+            daily_search_cap: adventure_sketch_research::wiring::daily_search_cap_from_env(),
         },
     })
 }
@@ -286,17 +286,17 @@ pub async fn local_app(
     store: Arc<dyn Store>,
     ddb: Option<(aws_sdk_dynamodb::Client, String)>,
 ) -> Result<App, String> {
-    let pool: Arc<dyn triplan_domain::pool::ResearchPool> =
+    let pool: Arc<dyn adventure_sketch_domain::pool::ResearchPool> =
         if std::env::var("RESEARCH_MODE").is_ok_and(|m| m == "bedrock") {
             local_pool(&ddb).await
         } else {
-            Arc::new(triplan_domain::pool::StubPool::new())
+            Arc::new(adventure_sketch_domain::pool::StubPool::new())
         };
     let pay: Arc<dyn PaymentStore> = match &ddb {
         Some((c, t)) => Arc::new(DynamoPaymentStore::new(c.clone(), t)),
         None => Arc::new(MemoryPaymentStore::default()),
     };
-    let requester = triplan_research::local::start_from_env(pay.clone()).await;
+    let requester = adventure_sketch_research::local::start_from_env(pay.clone()).await;
     let fx: Arc<dyn FxProvider> = if std::env::var("FX_MODE").is_ok_and(|m| m == "live") {
         Arc::new(FxAdapter(fx_service(
             ddb.as_ref().map(|(c, t)| (c, t.as_str())),
@@ -321,13 +321,13 @@ pub async fn local_app(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use triplan_domain::store::MemStore;
-    use triplan_research::{service::StubResearcher, store::MemoryPaymentStore};
+    use adventure_sketch_domain::store::MemStore;
+    use adventure_sketch_research::{service::StubResearcher, store::MemoryPaymentStore};
 
     #[tokio::test]
     async fn research_adapter_queues_once_and_limits_refresh() {
         let pay = Arc::new(MemoryPaymentStore::default());
-        let requester = triplan_research::local::start(pay.clone(), Arc::new(StubResearcher), 10);
+        let requester = adventure_sketch_research::local::start(pay.clone(), Arc::new(StubResearcher), 10);
         let a = ResearchAdapter {
             requester,
             store: Arc::new(MemStore::new()),
@@ -392,7 +392,7 @@ mod tests {
 
     struct NullQueue;
     #[async_trait]
-    impl triplan_research::JobQueue for NullQueue {
+    impl adventure_sketch_research::JobQueue for NullQueue {
         async fn send(&self, _: &str, _: &str) -> Result<(), ResearchError> {
             Ok(())
         }
@@ -418,9 +418,9 @@ mod tests {
         assert!(g.allow("JP", 1_000_000 + REFRESH_EVERY_SECS).await.unwrap());
         // denial after the lock: the ready row comes back
         let pay = Arc::new(MemoryPaymentStore::default());
-        let rec = triplan_research::PaymentRecord {
+        let rec = adventure_sketch_research::PaymentRecord {
             country: "JP".into(),
-            status: triplan_research::Status::Ready,
+            status: adventure_sketch_research::Status::Ready,
             data: None,
             researched_at: Some(5),
             expires_at: i64::MAX / 2,

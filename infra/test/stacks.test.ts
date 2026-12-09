@@ -247,7 +247,7 @@ describe("OidcStack", () => {
       AssumeRolePolicyDocument: {
         Statement: [Match.objectLike({
           Condition: { StringEquals: Match.objectLike({
-            "token.actions.githubusercontent.com:sub": ["repo:rdbatch/triplan:environment:dev", "repo:rdbatch@543635/triplan@1485981123:environment:dev"],
+            "token.actions.githubusercontent.com:sub": ["repo:rdbatch/adventure-sketch:environment:dev", "repo:rdbatch@543635/adventure-sketch@1489895812:environment:dev"],
           }) },
         })],
       },

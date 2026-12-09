@@ -3,10 +3,10 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
 import type { Stage } from "./triplan-stack";
 
-export const GITHUB_REPO = "rdbatch/triplan";
+export const GITHUB_REPO = "rdbatch/adventure-sketch";
 /** Same repo in the immutable-subject form (owner@id/repo@id) that accounts with immutable OIDC subject claims emit.
  * Read it from `gh api repos/<repo>/actions/oidc/customization/sub` (sub_claim_prefix). Not a secret. */
-export const GITHUB_REPO_IMMUTABLE = "rdbatch@543635/triplan@1485981123";
+export const GITHUB_REPO_IMMUTABLE = "rdbatch@543635/adventure-sketch@1489895812";
 
 export interface OidcStackProps extends StackProps {
   stage: Stage;

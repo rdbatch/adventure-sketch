@@ -1,10 +1,10 @@
 [package]
-name = "triplan-lambda"
+name = "adventure-sketch-lambda"
 version.workspace = true
 edition.workspace = true
 
 [lib]
-name = "triplan_lambda"
+name = "adventure_sketch_lambda"
 
 # The Lambda entrypoint. cargo-lambda renames the artifact to `bootstrap` in target/lambda/api/.
 [[bin]]
@@ -12,8 +12,8 @@ name = "api"
 path = "src/main.rs"
 
 [dependencies]
-triplan-metrics = { path = "../metrics" }
-triplan-domain.workspace = true
+adventure-sketch-metrics = { path = "../metrics" }
+adventure-sketch-domain.workspace = true
 axum.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 lambda_http.workspace = true
@@ -25,8 +25,8 @@ aws-config.workspace = true
 aws-sdk-dynamodb.workspace = true
 aws-sdk-sqs = { version = "1", default-features = false, features = ["rustls", "rt-tokio", "behavior-version-latest"] }
 chrono.workspace = true
-triplan-fx = { path = "../fx" }
-triplan-research = { path = "../research" }
+adventure-sketch-fx = { path = "../fx" }
+adventure-sketch-research = { path = "../research" }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["time"] }
