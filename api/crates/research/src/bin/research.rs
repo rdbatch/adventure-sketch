@@ -3,16 +3,18 @@
 //! `{"briefingJob":{job,scope,year?},"subject":...,"jobId":...}` (DESIGN 8a).
 //! Env: TABLE_NAME, RESEARCH_BUCKET, BEDROCK_MODEL_ID, AGENTCORE_GATEWAY_URL, DAILY_JOB_CAP (default 20),
 //! DAILY_SEARCH_CAP (default 300), RESEARCH_MODE (default bedrock).
-use aws_lambda_events::event::sqs::SqsEvent;
-use lambda_runtime::{service_fn, Error, LambdaEvent};
-use std::sync::Arc;
-use adventure_sketch_research::briefing::{BriefingWorker, DynamoStatus, HolidayApi, JobMessage, S3Objects};
+use adventure_sketch_research::briefing::{
+    BriefingWorker, DynamoStatus, HolidayApi, JobMessage, S3Objects,
+};
 use adventure_sketch_research::now_secs;
 use adventure_sketch_research::service::{JobOutcome, Worker};
 use adventure_sketch_research::store::DynamoPaymentStore;
 use adventure_sketch_research::wiring::{
     build_researcher, build_sections, daily_cap_from_env, mode_from_env, Mode,
 };
+use aws_lambda_events::event::sqs::SqsEvent;
+use lambda_runtime::{service_fn, Error, LambdaEvent};
+use std::sync::Arc;
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {

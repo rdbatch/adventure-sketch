@@ -8,7 +8,7 @@
 //! - Nothing is written unless `STAGE` is set (so local runs and unit tests stay quiet), except while a test
 //!   capture is active.
 //!
-//! Namespace: `Triplan/<STAGE>`.
+//! Namespace: `AdventureSketch/<STAGE>`.
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -155,7 +155,7 @@ impl Emf {
         let capturing = CAPTURE.with(|c| c.borrow().is_some());
         let ns = match (namespace(), capturing) {
             (Some(n), _) => n,
-            (None, true) => "Triplan/test".to_string(),
+            (None, true) => "AdventureSketch/test".to_string(),
             (None, false) => return,
         };
         let Some(v) = self.to_value(&ns, chrono::Utc::now().timestamp_millis()) else {
@@ -182,7 +182,7 @@ fn namespace() -> Option<String> {
         std::env::var("STAGE")
             .ok()
             .filter(|s| !s.is_empty())
-            .map(|s| format!("Triplan/{}", clean(&s)))
+            .map(|s| format!("AdventureSketch/{}", clean(&s)))
     })
     .clone()
 }
@@ -230,10 +230,10 @@ mod tests {
             .group(&[&["Route"], &[]])
             .metric("Requests", 1.0, Unit::Count)
             .metrics("LatencyMs", &[3.0, 5.0], Unit::Milliseconds)
-            .to_value("Triplan/dev", 1700000000000)
+            .to_value("AdventureSketch/dev", 1700000000000)
             .unwrap();
         let d = &v["_aws"]["CloudWatchMetrics"][0];
-        assert_eq!(d["Namespace"], "Triplan/dev");
+        assert_eq!(d["Namespace"], "AdventureSketch/dev");
         assert_eq!(d["Dimensions"], json!([["Route"], []]));
         assert_eq!(d["Metrics"][0], json!({"Name":"Requests","Unit":"Count"}));
         assert_eq!(d["Metrics"][1]["Unit"], "Milliseconds");
@@ -251,7 +251,7 @@ mod tests {
             .dim("Country", "AU")
             .group(&[&["Outcome"], &["Outcome", "Country"]])
             .metric("ResearchJobs", 1.0, Unit::Count)
-            .to_value("Triplan/dev", 1)
+            .to_value("AdventureSketch/dev", 1)
             .unwrap();
         for set in v["_aws"]["CloudWatchMetrics"][0]["Dimensions"]
             .as_array()
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(find(&lines, "X")[0].0, 2.0);
         assert_eq!(
             lines[0]["_aws"]["CloudWatchMetrics"][0]["Namespace"],
-            "Triplan/test"
+            "AdventureSketch/test"
         );
     }
 }

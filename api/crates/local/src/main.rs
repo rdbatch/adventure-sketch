@@ -1,11 +1,11 @@
 //! Local server: the same router as the Lambda, with the dev auth layer injected.
 //! Env: PORT (3001), BIND_HOST (IPv4 address, default 127.0.0.1; 0.0.0.0 lets other machines reach the dev login bypass),
-//! DYNAMODB_ENDPOINT (DynamoDB Local; unset = in-memory store), TABLE_NAME (triplan),
+//! DYNAMODB_ENDPOINT (DynamoDB Local; unset = in-memory store), TABLE_NAME (adventure-sketch),
 //! RESEARCH_MODE (`stub` default, or `bedrock`), FX_MODE (`live` fetches rates; default fixed stub rates), WEB_BASE_URL.
-use std::sync::Arc;
 use adventure_sketch_domain::store::MemStore;
 use adventure_sketch_lambda::{dynamo::DynamoStore, wiring::local_app};
 use adventure_sketch_local::dev_router;
+use std::sync::Arc;
 
 #[tokio::main]
 async fn main() {
@@ -28,7 +28,8 @@ async fn main() {
                         std::env::set_var(k, v);
                     }
                 }
-                let table = std::env::var("TABLE_NAME").unwrap_or_else(|_| "triplan".into());
+                let table =
+                    std::env::var("TABLE_NAME").unwrap_or_else(|_| "adventure-sketch".into());
                 let s = DynamoStore::connect(&table, Some(&endpoint)).await;
                 s.ensure_table()
                     .await

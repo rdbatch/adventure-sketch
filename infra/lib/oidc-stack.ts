@@ -1,7 +1,7 @@
 import { CfnOutput, Duration, Stack, StackProps } from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
-import type { Stage } from "./triplan-stack";
+import type { Stage } from "./adventure-sketch-stack";
 
 export const GITHUB_REPO = "rdbatch/adventure-sketch";
 /** Same repo in the immutable-subject form (owner@id/repo@id) that accounts with immutable OIDC subject claims emit.
@@ -64,23 +64,27 @@ export class OidcStack extends Stack {
       new iam.PolicyStatement({
         actions: ["cloudformation:DescribeStacks"],
         resources: [
+          `arn:${partition}:cloudformation:${this.region}:${acct}:stack/AdventureSketch*/*`,
+          `arn:${partition}:cloudformation:us-east-1:${acct}:stack/AdventureSketch*/*`,
+          // Legacy Triplan* names: keep until the old dev stacks are deleted.
           `arn:${partition}:cloudformation:${this.region}:${acct}:stack/Triplan*/*`,
           `arn:${partition}:cloudformation:us-east-1:${acct}:stack/Triplan*/*`,
         ],
       }),
     );
     // deploy.yml: sync the web build and invalidate the cache.
-    const webBucketArn = `arn:${partition}:s3:::triplan-${stage}-web-${acct}-${this.region}`;
+    const webBucketArn = `arn:${partition}:s3:::adventure-sketch-${stage}-web-${acct}-${this.region}`;
+    const legacyWebBucketArn = `arn:${partition}:s3:::triplan-${stage}-web-${acct}-${this.region}`; // until old dev is deleted
     this.role.addToPolicy(
       new iam.PolicyStatement({
         actions: ["s3:ListBucket", "s3:GetBucketLocation"],
-        resources: [webBucketArn],
+        resources: [webBucketArn, legacyWebBucketArn],
       }),
     );
     this.role.addToPolicy(
       new iam.PolicyStatement({
         actions: ["s3:PutObject", "s3:DeleteObject", "s3:GetObject"],
-        resources: [`${webBucketArn}/*`],
+        resources: [`${webBucketArn}/*`, `${legacyWebBucketArn}/*`],
       }),
     );
     this.role.addToPolicy(
@@ -94,7 +98,7 @@ export class OidcStack extends Stack {
     this.role.addToPolicy(
       new iam.PolicyStatement({
         actions: ["secretsmanager:ListSecretVersionIds"],
-        resources: [`arn:${partition}:secretsmanager:${this.region}:${acct}:secret:triplan/${stage}/*`],
+        resources: [`arn:${partition}:secretsmanager:${this.region}:${acct}:secret:adventure-sketch/${stage}/*`, `arn:${partition}:secretsmanager:${this.region}:${acct}:secret:triplan/${stage}/*`],
       }),
     );
 

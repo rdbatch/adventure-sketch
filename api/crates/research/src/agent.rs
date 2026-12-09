@@ -6,11 +6,11 @@ use crate::search::Searcher;
 use crate::ssrf::Fetcher;
 use crate::validate::{norm_url, reason_code, validate};
 use crate::{PaymentData, ResearchError, Researcher};
+use adventure_sketch_metrics::{ms_since, Emf, Unit};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
-use adventure_sketch_metrics::{ms_since, Emf, Unit};
 
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
@@ -715,9 +715,18 @@ pub(crate) mod tests {
             calls,
             [("search".to_string(), 1.0), ("fetch".to_string(), 1.0)]
         );
-        assert_eq!(adventure_sketch_metrics::find(&l, "SearchLatencyMs").len(), 1);
-        assert_eq!(adventure_sketch_metrics::find(&l, "FetchLatencyMs").len(), 1);
-        assert_eq!(adventure_sketch_metrics::find(&l, "FetchFailures")[0].0, 0.0);
+        assert_eq!(
+            adventure_sketch_metrics::find(&l, "SearchLatencyMs").len(),
+            1
+        );
+        assert_eq!(
+            adventure_sketch_metrics::find(&l, "FetchLatencyMs").len(),
+            1
+        );
+        assert_eq!(
+            adventure_sketch_metrics::find(&l, "FetchFailures")[0].0,
+            0.0
+        );
         assert!(adventure_sketch_metrics::find(&l, "ResearchInputTokens").len() == 1);
     }
 

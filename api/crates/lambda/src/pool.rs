@@ -1,9 +1,5 @@
 //! The domain `ResearchPool` over the research crate's status rows (DynamoDB), result files
 //! (S3, or a directory locally) and the job queue. The API only reads files; jobs write them.
-use async_trait::async_trait;
-use chrono::{DateTime, Utc};
-use std::collections::HashMap;
-use std::sync::Arc;
 use adventure_sketch_domain::models::PaymentSource;
 use adventure_sketch_domain::pool::{
     CachedResult, JobState, KeyState, ResearchKey, ResearchPool, StartOutcome,
@@ -13,6 +9,10 @@ use adventure_sketch_research::briefing::{
     self as rb, BriefingRequester, JobKey, ObjectStore, ResultFile, StatusRow, StatusStore,
 };
 use adventure_sketch_research::sections::Job;
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 pub struct PoolAdapter {
     pub status: Arc<dyn StatusStore>,
@@ -139,11 +139,11 @@ impl ResearchPool for PoolAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-    use std::sync::Mutex;
     use adventure_sketch_domain::pool::SectionKey;
     use adventure_sketch_research::briefing::{Finish, MemoryObjects, MemoryStatus, MessageQueue};
     use adventure_sketch_research::ResearchError;
+    use serde_json::json;
+    use std::sync::Mutex;
 
     struct Q(Mutex<Vec<String>>);
     #[async_trait]

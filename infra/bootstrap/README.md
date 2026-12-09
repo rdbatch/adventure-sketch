@@ -13,7 +13,7 @@ Role: `triplan-github-deploy-<Stage>`. Trust: repo `rdbatch/adventure-sketch`, G
 | `GitHubRepoImmutable` | `rdbatch@543635/adventure-sketch@1489895812` | same repo in the immutable-subject form (accounts with immutable OIDC subjects emit this; both forms are trusted) |
 | `OidcProviderArn` | empty | existing GitHub OIDC provider; empty means `arn:aws:iam::<this account>:oidc-provider/token.actions.githubusercontent.com` |
 | `CreateOidcProvider` | `false` | `true` creates the provider (only one per account) |
-| `WebRegion` | `us-east-2` | region of the Triplan stack |
+| `WebRegion` | `us-east-2` | region of the Adventure Sketch stack |
 
 ## Prerequisite
 
@@ -64,7 +64,7 @@ aws cloudformation describe-stacks --region us-east-2 --stack-name triplan-githu
 
 ## GitHub settings
 
-The workflows do not read a role-ARN secret. `deploy.yml` builds the ARN itself as `arn:aws:iam::<account_id>:role/triplan-github-deploy-<stage>`. So `AWS_DEPLOY_ROLE_ARN` is not needed; the stack name and role name must stay as above.
+The workflows do not read a role-ARN secret. `deploy.yml` builds the ARN itself as `arn:aws:iam::<account_id>:role/triplan-github-deploy-<stage>`. So `AWS_DEPLOY_ROLE_ARN` is not needed; the stack name and role name must stay as above (they keep the old `triplan-` prefix on purpose: the stack owns the account's GitHub OIDC provider, and renaming the role would replace it). The role policy lists both `triplan*` (old dev) and `adventure-sketch*` names.
 
 - Dev: set the secret `ACCOUNT_ID` of the GitHub environment `dev` to the dev account id (Settings > Environments > dev > Environment secrets).
 - Prod: set `ACCOUNT_ID` of the environment `prod` the same way. Prod runs only after the environment's approval.

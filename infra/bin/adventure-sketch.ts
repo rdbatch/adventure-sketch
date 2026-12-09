@@ -1,6 +1,6 @@
 import { App } from "aws-cdk-lib";
 import { OidcStack } from "../lib/oidc-stack";
-import { TriplanStack } from "../lib/triplan-stack";
+import { AdventureSketchStack } from "../lib/adventure-sketch-stack";
 import { WafStack } from "../lib/waf-stack";
 
 const app = new App();
@@ -20,15 +20,15 @@ const existingProviderArn = process.env.GITHUB_OIDC_PROVIDER_ARN || undefined;
 
 // WAF for CloudFront must be in us-east-1 (own stack). Disable with `-c waf=false` (no per-IP rate limit then).
 const wafEnabled = app.node.tryGetContext("waf") !== "false";
-function triplan(id: string, stage: "dev" | "prod", account: string) {
+function adventureSketch(id: string, stage: "dev" | "prod", account: string) {
   const waf = wafEnabled
     ? new WafStack(app, `${id}Waf`, { stage, env: { account, region: "us-east-1" }, crossRegionReferences: true })
     : undefined;
-  return new TriplanStack(app, id, {
+  return new AdventureSketchStack(app, id, {
     stage, env: { account, region }, requireLambdas, alarmEmail, bedrockModelId, googleSecretVersionId,
     webAclArn: waf?.webAclArn, crossRegionReferences: wafEnabled,
   });
 }
 
-triplan(`Triplan${Stage}`, stage, account);
-new OidcStack(app, `TriplanOidc${Stage}`, { stage, env: { account, region }, existingProviderArn });
+adventureSketch(`AdventureSketch${Stage}`, stage, account);
+new OidcStack(app, `AdventureSketchOidc${Stage}`, { stage, env: { account, region }, existingProviderArn });

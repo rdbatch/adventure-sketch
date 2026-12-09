@@ -1,6 +1,6 @@
 use crate::{FxError, FxRate, FxStore, RatesSource, Snapshot, LOCK_SECS, SOURCE_TEXT, STALE_SECS};
-use std::sync::Arc;
 use adventure_sketch_metrics::{ms_since, Emf, Unit};
+use std::sync::Arc;
 
 #[derive(Debug, PartialEq)]
 pub enum RefreshOutcome {
@@ -283,8 +283,14 @@ mod tests {
         f.rate("USD", "EUR", 1_800_000_100 + 7200).await.unwrap(); // cache hit, 2 h old
         let lines = adventure_sketch_metrics::capture_take();
         assert_eq!(results(&lines, "FxRefresh"), ["updated"]);
-        assert_eq!(adventure_sketch_metrics::find(&lines, "FxOnDemandFetches").len(), 1);
-        assert_eq!(adventure_sketch_metrics::find(&lines, "FxSourceLatencyMs").len(), 1);
+        assert_eq!(
+            adventure_sketch_metrics::find(&lines, "FxOnDemandFetches").len(),
+            1
+        );
+        assert_eq!(
+            adventure_sketch_metrics::find(&lines, "FxSourceLatencyMs").len(),
+            1
+        );
         assert_eq!(results(&lines, "FxReads"), ["refreshed", "cache"]);
         let ages: Vec<f64> = adventure_sketch_metrics::find(&lines, "FxRateAgeHours")
             .iter()

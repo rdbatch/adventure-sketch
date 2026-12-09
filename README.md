@@ -1,6 +1,6 @@
 # Adventure Sketch
 
-Collaborative trip-itinerary planner. Contract: [docs/DESIGN.md](docs/DESIGN.md) and [docs/openapi.yaml](docs/openapi.yaml) (API source of truth). Monitoring: [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) (dashboard `Triplan-<stage>`, metrics, alarms).
+Collaborative trip-itinerary planner. Contract: [docs/DESIGN.md](docs/DESIGN.md) and [docs/openapi.yaml](docs/openapi.yaml) (API source of truth). Monitoring: [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) (dashboard `AdventureSketch-<stage>`, metrics, alarms).
 
 Real user monitoring (CloudWatch RUM): what is collected, privacy, cost, metrics: [docs/RUM.md](docs/RUM.md).
 
@@ -35,9 +35,9 @@ Cognito login, Google OAuth, Bedrock and AgentCore web search cannot run locally
 
 | Stack | Account | What |
 |---|---|---|
-| `TriplanDevWaf` | <DEV_ACCOUNT_ID> (us-east-1) | WAF web ACL for CloudFront, per-IP rate limits. Skip with `-c waf=false`. |
-| `TriplanDev` | <DEV_ACCOUNT_ID> | table, Cognito, API, Lambdas, queue, web hosting, alarms |
-| `TriplanProd` | `ACCOUNT_ID` of the `prod` environment | same for prod. One stage per synth/deploy (`STAGE=prod`). |
+| `AdventureSketchDevWaf` | <DEV_ACCOUNT_ID> (us-east-1) | WAF web ACL for CloudFront, per-IP rate limits. Skip with `-c waf=false`. |
+| `AdventureSketchDev` | <DEV_ACCOUNT_ID> | table, Cognito, API, Lambdas, queue, web hosting, alarms |
+| `AdventureSketchProd` | `ACCOUNT_ID` of the `prod` environment | same for prod. One stage per synth/deploy (`STAGE=prod`). |
 
 Useful commands (in `infra/`): `npm test`, `npx cdk synth`. Synth works without Lambda builds (a stub asset is used). Deploys use `-c requireLambdas=true`, which fails if any Lambda zip is missing.
 
@@ -68,8 +68,8 @@ Create environments `dev` and `prod` and apply this checklist (same as [.github/
 
 ### 4. Google OAuth client
 Google Cloud Console > APIs & Services > Credentials > Create OAuth client ID > Web application.
-- Authorized JavaScript origin: `https://triplan-dev-<DEV_ACCOUNT_ID>.auth.us-east-2.amazoncognito.com`
-- Authorized redirect URI: `https://triplan-dev-<DEV_ACCOUNT_ID>.auth.us-east-2.amazoncognito.com/oauth2/idpresponse` (the stack output `GoogleRedirectUri`)
+- Authorized JavaScript origin: `https://adventure-sketch-dev-<DEV_ACCOUNT_ID>.auth.us-east-2.amazoncognito.com`
+- Authorized redirect URI: `https://adventure-sketch-dev-<DEV_ACCOUNT_ID>.auth.us-east-2.amazoncognito.com/oauth2/idpresponse` (the stack output `GoogleRedirectUri`)
 
 Keep the client id and secret for step 6. If the consent screen is in "Testing", add your Google accounts as test users.
 
@@ -78,27 +78,27 @@ In the Bedrock console (us-east-2) > Model access, enable Amazon Ergo-1.0 (if ac
 
 ### 6. First deploy and secrets
 The stack creates one secret with `REPLACE_ME` values, so the first deploy works but Google login does not yet.
-1. Run the deploy: GitHub > Actions > Deploy > Run workflow on `main` (or merge to `main`). It deploys `TriplanDevWaf` (us-east-1), then `TriplanDev`, builds the web app and publishes it.
+1. Run the deploy: GitHub > Actions > Deploy > Run workflow on `main` (or merge to `main`). It deploys `AdventureSketchDevWaf` (us-east-1), then `AdventureSketchDev`, builds the web app and publishes it.
 2. Put the real values in the secrets:
    ```
-   aws secretsmanager put-secret-value --region us-east-2 --secret-id triplan/dev/google-oauth \
+   aws secretsmanager put-secret-value --region us-east-2 --secret-id adventure-sketch/dev/google-oauth \
      --secret-string '{"client_id":"<id>","client_secret":"<secret>"}'
    ```
    Web search needs no key. The stack creates an AgentCore Gateway with the managed Web Search connector, and the research Lambda calls it with its IAM role (SigV4). Queries cost $7 per 1,000 after the monthly free queries (see `api/crates/research/README.md`).
 3. Run the Deploy workflow again (same steps to rotate the Google secret later). CloudFormation reads a secret only when the resource using it is updated, so the Deploy job looks up the current secret version id (`secretsmanager:ListSecretVersionIds`, never the value) and passes it as `GOOGLE_SECRET_VERSION_ID`. The Cognito Google provider pins a `resolve:secretsmanager` reference ending in the version id, so a new secret version changes the template and updates the provider. The id is not secret. If the job warns that it could not read the version id, update the deploy role stack (see `infra/bootstrap/README.md`); without the id the deploy runs unpinned and a rotated secret does not reach Cognito.
 
 ### 7. Smoke test
-Take the URLs from the `TriplanDev` stack outputs (CloudFormation console, or `aws cloudformation describe-stacks --region us-east-2 --stack-name TriplanDev`).
+Take the URLs from the `AdventureSketchDev` stack outputs (CloudFormation console, or `aws cloudformation describe-stacks --region us-east-2 --stack-name AdventureSketchDev`).
 1. `curl -i <WebUrl>/api/health` returns 200. `curl -I <WebUrl>/` shows `referrer-policy: no-referrer` and the CSP.
 2. Open `<WebUrl>`, sign in with Google. A new user lands on the trips list.
 3. Create a trip, add a city and an item, reload: the data stays.
 4. Create a share link, open `<WebUrl>/s/<token>` in a private window: it shows only the shared sections. Check the link starts with the `WebUrl` host (`WEB_BASE_URL` is set from the CloudFront domain).
-5. Money tab: request research for an item. It should finish within a minute. If not, read the `triplan-dev-research` log group and the DLQ alarm.
+5. Money tab: request research for an item. It should finish within a minute. If not, read the `adventure-sketch-dev-research` log group and the DLQ alarm.
 6. Check the Lambda log groups for errors and that the alarm emails (if `ALARM_EMAIL` is set) are confirmed.
 
 ### Prod and the prod account id
-1. Set the secret `ACCOUNT_ID` of the GitHub environment `prod` to the prod account id (Settings > Environments > prod > Environment secrets). The deploy job reads it (role ARN, `cdk deploy`) after the approval. Locally: `export STAGE=prod ACCOUNT_ID=<PROD_ACCOUNT_ID>`; `infra/bin/triplan.ts` then builds `TriplanProd`, `TriplanProdWaf`, `TriplanOidcProd`.
-2. In the prod account, repeat steps 1, 2, 4 (redirect URI uses the prod Cognito domain `triplan-prod-<account>`), 5 and 6. Secrets are named `triplan/prod/...`.
+1. Set the secret `ACCOUNT_ID` of the GitHub environment `prod` to the prod account id (Settings > Environments > prod > Environment secrets). The deploy job reads it (role ARN, `cdk deploy`) after the approval. Locally: `export STAGE=prod ACCOUNT_ID=<PROD_ACCOUNT_ID>`; `infra/bin/adventure-sketch.ts` then builds `AdventureSketchProd`, `AdventureSketchProdWaf`, `AdventureSketchOidcProd`.
+2. In the prod account, repeat steps 1, 2, 4 (redirect URI uses the prod Cognito domain `adventure-sketch-prod-<account>`), 5 and 6. Secrets are named `adventure-sketch/prod/...`.
 3. The `prod` job waits for approval on the `prod` environment. It fails early if `ACCOUNT_ID` of that environment is unset. One approval per release (only the `deploy` job is bound to the environment).
 
 ### Deploy role policies (reference)
@@ -151,6 +151,8 @@ Permissions policy (inline, attached to the role):
       "Action": "cloudformation:DescribeStacks",
       "Effect": "Allow",
       "Resource": [
+        "arn:aws:cloudformation:us-east-2:<DEV_ACCOUNT_ID>:stack/AdventureSketch*/*",
+        "arn:aws:cloudformation:us-east-1:<DEV_ACCOUNT_ID>:stack/AdventureSketch*/*",
         "arn:aws:cloudformation:us-east-2:<DEV_ACCOUNT_ID>:stack/Triplan*/*",
         "arn:aws:cloudformation:us-east-1:<DEV_ACCOUNT_ID>:stack/Triplan*/*"
       ]
@@ -161,7 +163,10 @@ Permissions policy (inline, attached to the role):
         "s3:GetBucketLocation"
       ],
       "Effect": "Allow",
-      "Resource": "arn:aws:s3:::triplan-dev-web-<DEV_ACCOUNT_ID>-us-east-2"
+      "Resource": [
+        "arn:aws:s3:::adventure-sketch-dev-web-<DEV_ACCOUNT_ID>-us-east-2",
+        "arn:aws:s3:::triplan-dev-web-<DEV_ACCOUNT_ID>-us-east-2"
+      ]
     },
     {
       "Action": [
@@ -170,7 +175,10 @@ Permissions policy (inline, attached to the role):
         "s3:GetObject"
       ],
       "Effect": "Allow",
-      "Resource": "arn:aws:s3:::triplan-dev-web-<DEV_ACCOUNT_ID>-us-east-2/*"
+      "Resource": [
+        "arn:aws:s3:::adventure-sketch-dev-web-<DEV_ACCOUNT_ID>-us-east-2/*",
+        "arn:aws:s3:::triplan-dev-web-<DEV_ACCOUNT_ID>-us-east-2/*"
+      ]
     },
     {
       "Action": [
@@ -183,7 +191,10 @@ Permissions policy (inline, attached to the role):
     {
       "Action": "secretsmanager:ListSecretVersionIds",
       "Effect": "Allow",
-      "Resource": "arn:aws:secretsmanager:us-east-2:<DEV_ACCOUNT_ID>:secret:triplan/dev/*"
+      "Resource": [
+        "arn:aws:secretsmanager:us-east-2:<DEV_ACCOUNT_ID>:secret:adventure-sketch/dev/*",
+        "arn:aws:secretsmanager:us-east-2:<DEV_ACCOUNT_ID>:secret:triplan/dev/*"
+      ]
     }
   ],
   "Version": "2012-10-17"
@@ -237,6 +248,8 @@ Permissions policy (inline, attached to the role):
       "Action": "cloudformation:DescribeStacks",
       "Effect": "Allow",
       "Resource": [
+        "arn:aws:cloudformation:us-east-2:<PROD_ACCOUNT_ID>:stack/AdventureSketch*/*",
+        "arn:aws:cloudformation:us-east-1:<PROD_ACCOUNT_ID>:stack/AdventureSketch*/*",
         "arn:aws:cloudformation:us-east-2:<PROD_ACCOUNT_ID>:stack/Triplan*/*",
         "arn:aws:cloudformation:us-east-1:<PROD_ACCOUNT_ID>:stack/Triplan*/*"
       ]
@@ -247,7 +260,10 @@ Permissions policy (inline, attached to the role):
         "s3:GetBucketLocation"
       ],
       "Effect": "Allow",
-      "Resource": "arn:aws:s3:::triplan-prod-web-<PROD_ACCOUNT_ID>-us-east-2"
+      "Resource": [
+        "arn:aws:s3:::adventure-sketch-prod-web-<PROD_ACCOUNT_ID>-us-east-2",
+        "arn:aws:s3:::triplan-prod-web-<PROD_ACCOUNT_ID>-us-east-2"
+      ]
     },
     {
       "Action": [
@@ -256,7 +272,10 @@ Permissions policy (inline, attached to the role):
         "s3:GetObject"
       ],
       "Effect": "Allow",
-      "Resource": "arn:aws:s3:::triplan-prod-web-<PROD_ACCOUNT_ID>-us-east-2/*"
+      "Resource": [
+        "arn:aws:s3:::adventure-sketch-prod-web-<PROD_ACCOUNT_ID>-us-east-2/*",
+        "arn:aws:s3:::triplan-prod-web-<PROD_ACCOUNT_ID>-us-east-2/*"
+      ]
     },
     {
       "Action": [
@@ -269,7 +288,10 @@ Permissions policy (inline, attached to the role):
     {
       "Action": "secretsmanager:ListSecretVersionIds",
       "Effect": "Allow",
-      "Resource": "arn:aws:secretsmanager:us-east-2:<PROD_ACCOUNT_ID>:secret:triplan/prod/*"
+      "Resource": [
+        "arn:aws:secretsmanager:us-east-2:<PROD_ACCOUNT_ID>:secret:adventure-sketch/prod/*",
+        "arn:aws:secretsmanager:us-east-2:<PROD_ACCOUNT_ID>:secret:triplan/prod/*"
+      ]
     }
   ],
   "Version": "2012-10-17"

@@ -1,4 +1,5 @@
 //! DynamoDB implementation of the `Store` port (single table `PK`/`SK`, GSI1, GSI2).
+use adventure_sketch_domain::store::{Cond, Op, Page, Row, Store, StoreError, MAX_TRANSACT};
 use async_trait::async_trait;
 use aws_sdk_dynamodb::{
     error::SdkError,
@@ -12,7 +13,6 @@ use aws_sdk_dynamodb::{
 use base64::Engine;
 use serde_json::{Map, Number, Value};
 use std::collections::HashMap;
-use adventure_sketch_domain::store::{Cond, Op, Page, Row, Store, StoreError, MAX_TRANSACT};
 
 type Item = HashMap<String, AttributeValue>;
 
@@ -34,7 +34,11 @@ fn sdk<E: std::error::Error>(e: E) -> StoreError {
     {
         adventure_sketch_metrics::Emf::new()
             .group(&[&[]])
-            .metric("DynamoThrottles", 1.0, adventure_sketch_metrics::Unit::Count)
+            .metric(
+                "DynamoThrottles",
+                1.0,
+                adventure_sketch_metrics::Unit::Count,
+            )
             .emit();
     }
     StoreError::Other(m)
@@ -154,7 +158,7 @@ impl DynamoStore {
                 .build()
                 .map_err(sdk)
         };
-        // Same projections as infra/lib/triplan-stack.ts (keep in sync).
+        // Same projections as infra/lib/adventure-sketch-stack.ts (keep in sync).
         let gsi = |name: &str, attrs: &[&str]| -> Result<GlobalSecondaryIndex, StoreError> {
             GlobalSecondaryIndex::builder()
                 .index_name(name)

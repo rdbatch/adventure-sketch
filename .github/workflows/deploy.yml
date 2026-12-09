@@ -101,7 +101,7 @@ jobs:
     env:
       STAGE: ${{ needs.resolve.outputs.stage }}
       SHA: ${{ needs.resolve.outputs.sha }}
-      STACK: ${{ needs.resolve.outputs.stage == 'prod' && 'TriplanProd' || 'TriplanDev' }}
+      STACK: ${{ needs.resolve.outputs.stage == 'prod' && 'AdventureSketchProd' || 'AdventureSketchDev' }}
       ACCOUNT_ID: ${{ secrets.ACCOUNT_ID }}
     steps:
       - name: Require ACCOUNT_ID
@@ -151,7 +151,7 @@ jobs:
         # deploy updates the IdP. Only the version id is read (ListSecretVersionIds), never the secret value. No secret yet
         # (first deploy) or no permission yet (deploy role not updated): deploy unpinned and warn.
         run: |
-          id=$(aws secretsmanager list-secret-version-ids --region us-east-2 --secret-id "triplan/$STAGE/google-oauth" \
+          id=$(aws secretsmanager list-secret-version-ids --region us-east-2 --secret-id "adventure-sketch/$STAGE/google-oauth" \
             --query "Versions[?contains(VersionStages,'AWSCURRENT')].VersionId | [0]" --output text 2>/dev/null) || id=""
           if [[ "$id" =~ ^[0-9a-f-]{36}$ ]]; then
             echo "GOOGLE_SECRET_VERSION_ID=$id" >> "$GITHUB_ENV"

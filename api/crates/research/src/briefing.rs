@@ -15,12 +15,12 @@
 use crate::agent::{AgentResearcher, Usage};
 use crate::sections::{self, failure_code, Job, JobResult};
 use crate::{ResearchError, Source};
+use adventure_sketch_metrics::{Emf, Unit};
 use aws_sdk_dynamodb::types::AttributeValue as A;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use adventure_sketch_metrics::{Emf, Unit};
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const JOB_LOCK_SECS: i64 = 15 * 60;
@@ -1227,8 +1227,10 @@ mod tests {
 
     #[tokio::test]
     async fn dir_objects_write_atomically_and_refuse_bad_keys() {
-        let dir =
-            std::env::temp_dir().join(format!("triplan-objects-{}", crate::service::new_job_id()));
+        let dir = std::env::temp_dir().join(format!(
+            "adventure-sketch-objects-{}",
+            crate::service::new_job_id()
+        ));
         let o = DirObjects(dir.clone());
         o.put("research/country/JP/money.json", b"{}".to_vec())
             .await

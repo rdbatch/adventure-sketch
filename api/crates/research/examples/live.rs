@@ -6,12 +6,12 @@
 //!   cargo run -p adventure-sketch-research --example live -- JP AU
 //! ```
 //! Prints every model turn, tool call and search hit count (`TRACE=0` to silence), then the result.
-use std::sync::Arc;
 use adventure_sketch_research::agent::{AgentConfig, AgentResearcher};
 use adventure_sketch_research::llm::{BedrockLlm, Llm, LlmResponse, Message, ToolSpec};
 use adventure_sketch_research::search::{AgentCoreSearcher, Hit, Searcher};
 use adventure_sketch_research::ssrf::{FetchError, Fetcher, Page, SafeFetcher};
 use adventure_sketch_research::{ResearchError, Researcher};
+use std::sync::Arc;
 
 struct TraceLlm(BedrockLlm);
 #[async_trait::async_trait]

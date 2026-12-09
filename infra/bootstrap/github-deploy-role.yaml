@@ -34,7 +34,7 @@ Parameters:
   WebRegion:
     Type: String
     Default: us-east-2
-    Description: Region of the Triplan stack and its web bucket.
+    Description: Region of the Adventure Sketch stack and its web bucket.
 
 Conditions:
   CreateProvider: !Equals [!Ref CreateOidcProvider, "true"]
@@ -90,18 +90,25 @@ Resources:
                 Resource:
                   - !Sub arn:${AWS::Partition}:cloudformation:${WebRegion}:${AWS::AccountId}:stack/Triplan*/*
                   - !Sub arn:${AWS::Partition}:cloudformation:us-east-1:${AWS::AccountId}:stack/Triplan*/*
+                  # Adventure Sketch stacks. The Triplan* patterns stay until the old dev stacks are deleted.
+                  - !Sub arn:${AWS::Partition}:cloudformation:${WebRegion}:${AWS::AccountId}:stack/AdventureSketch*/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:us-east-1:${AWS::AccountId}:stack/AdventureSketch*/*
               # deploy workflow: sync the web build.
               - Effect: Allow
                 Action:
                   - s3:ListBucket
                   - s3:GetBucketLocation
-                Resource: !Sub arn:${AWS::Partition}:s3:::triplan-${Stage}-web-${AWS::AccountId}-${WebRegion}
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::triplan-${Stage}-web-${AWS::AccountId}-${WebRegion}
+                  - !Sub arn:${AWS::Partition}:s3:::adventure-sketch-${Stage}-web-${AWS::AccountId}-${WebRegion}
               - Effect: Allow
                 Action:
                   - s3:PutObject
                   - s3:DeleteObject
                   - s3:GetObject
-                Resource: !Sub arn:${AWS::Partition}:s3:::triplan-${Stage}-web-${AWS::AccountId}-${WebRegion}/*
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::triplan-${Stage}-web-${AWS::AccountId}-${WebRegion}/*
+                  - !Sub arn:${AWS::Partition}:s3:::adventure-sketch-${Stage}-web-${AWS::AccountId}-${WebRegion}/*
               # deploy workflow: invalidate the CloudFront cache.
               - Effect: Allow
                 Action:
@@ -111,7 +118,9 @@ Resources:
               # deploy workflow: find the AWSCURRENT version id of the Google secret (an id, never the value).
               - Effect: Allow
                 Action: secretsmanager:ListSecretVersionIds
-                Resource: !Sub arn:${AWS::Partition}:secretsmanager:${WebRegion}:${AWS::AccountId}:secret:triplan/${Stage}/*
+                Resource:
+                  - !Sub arn:${AWS::Partition}:secretsmanager:${WebRegion}:${AWS::AccountId}:secret:triplan/${Stage}/*
+                  - !Sub arn:${AWS::Partition}:secretsmanager:${WebRegion}:${AWS::AccountId}:secret:adventure-sketch/${Stage}/*
 
 Outputs:
   RoleArn:

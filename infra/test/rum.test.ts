@@ -1,11 +1,11 @@
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
-import { TriplanStack } from "../lib/triplan-stack";
+import { AdventureSketchStack } from "../lib/adventure-sketch-stack";
 
 const env = { account: "111111111111", region: "us-east-2" };
 const build = (stage: "dev" | "prod", context: Record<string, string> = {}) => {
   const app = new App({ context });
-  return Template.fromStack(new TriplanStack(app, "T", { stage, env }));
+  return Template.fromStack(new AdventureSketchStack(app, "T", { stage, env }));
 };
 
 describe("RUM", () => {
@@ -13,7 +13,7 @@ describe("RUM", () => {
 
   test("app monitor: named per stage, CloudFront domain, telemetries, sampling, cookies, no X-Ray", () => {
     t.hasResourceProperties("AWS::RUM::AppMonitor", {
-      Name: "triplan-dev",
+      Name: "adventure-sketch-dev",
       Domain: { "Fn::GetAtt": [Match.stringLikeRegexp("Cdn"), "DomainName"] },
       CwLogEnabled: true,
       CustomEvents: { Status: "ENABLED" },
@@ -48,7 +48,7 @@ describe("RUM", () => {
     const stmts = policies[0].Properties.PolicyDocument.Statement;
     expect(stmts).toHaveLength(1);
     expect(stmts[0].Action).toBe("rum:PutRumEvents");
-    expect(JSON.stringify(stmts[0].Resource)).toContain("appmonitor/triplan-dev");
+    expect(JSON.stringify(stmts[0].Resource)).toContain("appmonitor/adventure-sketch-dev");
     expect(stmts[0].Resource).not.toBe("*");
   });
 

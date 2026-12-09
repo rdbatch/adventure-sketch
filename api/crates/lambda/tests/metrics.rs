@@ -1,10 +1,10 @@
 //! The router emits one EMF line per request, keyed by the route template and never by the raw path.
-use axum::{body::Body, http::Request};
-use std::sync::Arc;
-use tower::ServiceExt;
 use adventure_sketch_domain::store::MemStore;
 use adventure_sketch_lambda::{router, wiring::build_app};
 use adventure_sketch_metrics::{capture_start, capture_take, find};
+use axum::{body::Body, http::Request};
+use std::sync::Arc;
+use tower::ServiceExt;
 
 #[tokio::test]
 async fn requests_are_counted_by_route_template_without_tokens() {

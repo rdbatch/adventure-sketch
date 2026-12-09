@@ -1,12 +1,12 @@
 //! Lambda entrypoint (`api`). Auth comes only from API Gateway JWT claims. Every request must also carry the origin
 //! secret that CloudFront adds (see `origin`).
 //! Env: TABLE_NAME (required), ORIGIN_VERIFY_SECRET (required, the value CloudFront sends), QUEUE_URL (research queue; unset = research is not started), FX_BASE_URL, STAGE, WEB_BASE_URL.
+use adventure_sketch_lambda::{auth::claims_layer, origin, router, wiring::lambda_app};
 use axum::{
     extract::Request,
     middleware::{self, Next},
 };
 use std::sync::Arc;
-use adventure_sketch_lambda::{auth::claims_layer, origin, router, wiring::lambda_app};
 
 #[tokio::main]
 async fn main() -> Result<(), lambda_http::Error> {
