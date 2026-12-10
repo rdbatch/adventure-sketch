@@ -194,6 +194,7 @@ impl DynamoStore {
                     "startDate",
                     "endDate",
                     "cities",
+                    "coverColors",
                     "private",
                 ],
             )?)

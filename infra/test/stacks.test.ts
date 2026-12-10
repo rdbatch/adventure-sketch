@@ -26,7 +26,7 @@ describe("AdventureSketchStack dev", () => {
       BillingMode: "PAY_PER_REQUEST",
       TimeToLiveSpecification: { AttributeName: "ttl", Enabled: true },
       GlobalSecondaryIndexes: Match.arrayWith([
-        Match.objectLike({ IndexName: "GSI1" }),
+        Match.objectLike({ IndexName: "GSI1", Projection: { NonKeyAttributes: Match.arrayWith(["coverColors"]) } }),
         Match.objectLike({ IndexName: "GSI2" }),
       ]),
     });
