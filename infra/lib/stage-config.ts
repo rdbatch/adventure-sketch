@@ -9,6 +9,6 @@ export interface StageConfig {
 }
 
 export const STAGE_CONFIG: Record<Stage, StageConfig> = {
-  dev: { domainName: "dev.adventuresketch.app", attachDomain: false },
+  dev: { domainName: "dev.adventuresketch.app", attachDomain: true },
   prod: {},
 };

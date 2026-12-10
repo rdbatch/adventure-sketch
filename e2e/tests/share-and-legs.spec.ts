@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { call, loginAs, RUN, shot } from "./helpers";
+import { call, loginAs, pickRange, RUN, shot } from "./helpers";
 
 // The share page (cities in date order, panes, legs between cities) and the leg From/To typeahead,
 // against the local API in RESEARCH_MODE=stub.
@@ -143,7 +143,8 @@ test("leg form: one From and one To typeahead, a picked city keeps its id, free 
   await owner.getByLabel("From", { exact: true }).fill("Osaka");
   await owner.getByRole("option", { name: /^Osaka/ }).first().click();
   await owner.getByLabel("To", { exact: true }).fill("Home sweet home");
-  await owner.getByLabel("Departs (local time)").fill("2027-04-21T09:00");
+  await pickRange(owner, "Travel dates", "2027-04-20", "2027-04-20");
+  await owner.getByLabel("Departs (local time)").fill("09:00");
   await shot(owner, "24-leg-form");
   await owner.getByRole("button", { name: "Add leg" }).click();
   await expect(owner.getByText(/Home sweet home/)).toBeVisible();

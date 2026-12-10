@@ -140,6 +140,7 @@ export function DayList({
                 {fmtDate(date)}
                 {isToday && <span className="badge today-badge">Today</span>}
                 {on.length > 0 && <span className="muted"> · {cityHeading(on)}</span>}
+                {on.length === 0 && dayLegs.length > 0 && <span className="muted"> · Travel day</span>}
               </h4>
               <CityRoles on={on} />
               <Logistics lodgings={stays} legs={dayLegs} stops={stops} date={date} split={on.length > 1 || stays.length > 1} />

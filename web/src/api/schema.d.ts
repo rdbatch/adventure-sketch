@@ -1081,7 +1081,7 @@ export interface components {
             /** @description The trip stop that `to` matches. Set by the server; old clients may still send it. */
             toStopId?: string;
             /**
-             * @description Local date-time, no offset
+             * @description Local date-time, no offset, or a bare date (YYYY-MM-DD) when the time is not known
              * @example 2026-03-16T13:55
              */
             departAt?: string;
@@ -1113,7 +1113,7 @@ export interface components {
             /** @description The trip stop that `to` matches. Set by the server; old clients may still send it. */
             toStopId?: string;
             /**
-             * @description Local date-time, no offset
+             * @description Local date-time, no offset, or a bare date (YYYY-MM-DD) when the time is not known
              * @example 2026-03-16T13:55
              */
             departAt?: string;
