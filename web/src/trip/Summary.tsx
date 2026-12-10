@@ -5,11 +5,11 @@ import { countryOptions, useCountries } from "../lib/countries";
 import { fmtRange, isDate } from "../lib/dates";
 import { suggestedMonthDate } from "../DateRange";
 import { EntityForm, IconButton, SectionHead, toBody, Text, useLoad, type FieldSpec } from "../ui";
-import { BedDouble, MapPin, Pencil, Plus, Route, Trash2 } from "lucide-react";
+import { BedDouble, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { useTrip } from "./context";
 import { CityFacts } from "./CityFacts";
 import { CoverPicker, sameColors } from "./cover";
-import { CityList, LegList, LodgingList, StayByDay } from "./views";
+import { CityList, LodgingList, StayByDay } from "./views";
 import type { S } from "../api/client";
 
 const allZones = (): string[] => (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
@@ -165,11 +165,6 @@ export function Summary() {
         <LodgingList lodgings={trip.lodgings ?? []} stops={stops} emptyAction={goAdd("lodging", "Add lodging")} />
         <h4 className="title-icon" style={{ margin: "1.25rem 0 .6rem" }}>Day by day</h4>
         <StayByDay stops={stops} lodgings={trip.lodgings ?? []} legs={trip.legs ?? []} from={trip.startDate} to={trip.endDate} emptyAction={canEdit && <button className="small" onClick={() => { setEditingTrip(true); window.scrollTo({ top: 0 }); }}>Add trip dates</button>} />
-      </section>
-
-      <section>
-        <SectionHead icon={Route} title="Getting around" count={(trip.legs ?? []).length} />
-        <LegList legs={trip.legs ?? []} emptyAction={goAdd("travel", "Add travel")} />
       </section>
     </div>
   );

@@ -249,7 +249,7 @@ test("empty Summary sections lead to the tab that adds the thing", async ({ requ
   const t = await call(request, ann, "POST", "/trips", { name: "Empty trip" });
   expect(t.status).toBe(201);
   await p.goto(`/trips/${t.body.id}/summary`);
-  for (const n of ["Add a city", "Add trip dates", "Add lodging", "Add travel"]) await expect(p.getByRole("button", { name: n })).toBeVisible();
+  for (const n of ["Add a city", "Add trip dates", "Add lodging"]) await expect(p.getByRole("button", { name: n })).toBeVisible();
   await shot(p, "16-empty-summary");
   await p.setViewportSize({ width: 375, height: 800 });
   await shot(p, "17-empty-summary-mobile");
@@ -258,10 +258,6 @@ test("empty Summary sections lead to the tab that adds the thing", async ({ requ
   await p.getByRole("button", { name: "Add lodging" }).click();
   await expect(p).toHaveURL(/\/lodging\?add=1/);
   await expect(p.getByLabel("Name")).toBeVisible(); // the add form is already open
-  await p.goBack();
-  await p.getByRole("button", { name: "Add travel" }).click();
-  await expect(p).toHaveURL(/\/travel\?add=1/);
-  await expect(p.getByRole("button", { name: "Add leg" })).toBeVisible();
   await p.goBack();
   await p.getByRole("button", { name: "Add trip dates" }).click();
   await expect(p.getByLabel("Trip name")).toBeVisible();

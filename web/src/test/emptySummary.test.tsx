@@ -15,14 +15,11 @@ const open = (id: string, tab = "summary") =>
 describe("empty Summary sections", () => {
   it("offer a button to the tab that adds the thing, and open its form", async () => {
     const t = addTrip({ name: "Empty" });
-    const user = userEvent.setup();
     open(t.meta.id);
     expect(await screen.findByText(/No lodging yet/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a city" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add trip dates" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add travel" }));
-    expect(await screen.findByRole("button", { name: "Add leg" })).toBeInTheDocument(); // form is open
-    expect(screen.getByRole("link", { name: "Travel" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: "Add travel" })).toBeNull(); // travel lives on its own tab, not the Summary
   });
 
   it("Add lodging opens the Lodging tab with the form", async () => {
