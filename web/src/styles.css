@@ -267,7 +267,7 @@ fieldset legend { padding: 0 .35rem; }
 
 /* ---------- city facts ---------- */
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: .5rem 0; } .facts dt { color: var(--muted); font-size: .88rem; } .facts dd { margin: 0; overflow-wrap: anywhere; }
-.facts.tiles { grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: .5rem; margin: .75rem 0 .6rem; }
+.facts.tiles { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 .6rem; }
 .facts.tiles > div { background: var(--surface-2); border-radius: 10px; padding: .5rem .7rem; min-width: 0; }
 .facts.tiles dt { font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 650; display: flex; align-items: center; gap: .3rem; }
 .facts.tiles dd { font-size: .88rem; font-weight: 550; margin-top: .1rem; }
