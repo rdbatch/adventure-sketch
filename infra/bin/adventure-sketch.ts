@@ -1,6 +1,8 @@
 import { App } from "aws-cdk-lib";
 import { OidcStack } from "../lib/oidc-stack";
 import { AdventureSketchStack } from "../lib/adventure-sketch-stack";
+import { CertStack } from "../lib/cert-stack";
+import { STAGE_CONFIG } from "../lib/stage-config";
 import { WafStack } from "../lib/waf-stack";
 
 const app = new App();
@@ -24,9 +26,15 @@ function adventureSketch(id: string, stage: "dev" | "prod", account: string) {
   const waf = wafEnabled
     ? new WafStack(app, `${id}Waf`, { stage, env: { account, region: "us-east-1" }, crossRegionReferences: true })
     : undefined;
+  const { domainName, attachDomain } = STAGE_CONFIG[stage];
+  // Certificate for the custom domain (us-east-1). Created alone first; the main stack uses it only when attachDomain is set.
+  const cert = domainName
+    ? new CertStack(app, `${id}Cert`, { stage, domainName, env: { account, region: "us-east-1" }, crossRegionReferences: true })
+    : undefined;
   return new AdventureSketchStack(app, id, {
     stage, env: { account, region }, requireLambdas, alarmEmail, bedrockModelId, googleSecretVersionId,
-    webAclArn: waf?.webAclArn, crossRegionReferences: wafEnabled,
+    webAclArn: waf?.webAclArn, crossRegionReferences: wafEnabled || !!(cert && attachDomain),
+    domainName: attachDomain ? domainName : undefined, certificateArn: attachDomain ? cert?.certificateArn : undefined,
   });
 }
 

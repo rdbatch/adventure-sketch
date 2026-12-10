@@ -2,6 +2,7 @@ import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { OidcStack } from "../lib/oidc-stack";
 import { AdventureSketchStack } from "../lib/adventure-sketch-stack";
+import { CertStack } from "../lib/cert-stack";
 import { WafStack } from "../lib/waf-stack";
 
 const env = { account: "111111111111", region: "us-east-2" };
@@ -225,6 +226,31 @@ describe("hardening", () => {
     withAcl.hasResourceProperties("AWS::CloudFront::Distribution", {
       DistributionConfig: Match.objectLike({ WebACLId: Match.stringLikeRegexp("wafv2") }),
     });
+  });
+  test("CertStack: requests a DNS-validated certificate through a custom resource, deletes nothing", () => {
+    const app = new App();
+    const c = Template.fromStack(new CertStack(app, "C", { stage: "dev", domainName: "dev.example.test", env: { account: "111111111111", region: "us-east-1" } }));
+    expect(Object.keys(c.findResources("AWS::CertificateManager::Certificate"))).toHaveLength(0);
+    const res: any = Object.values(c.findResources("Custom::AWS"))[0];
+    const create = JSON.parse(res.Properties.Create["Fn::Join"] ? res.Properties.Create["Fn::Join"][1].join("") : res.Properties.Create);
+    expect(create).toMatchObject({ service: "ACM", action: "requestCertificate", parameters: { DomainName: "dev.example.test", ValidationMethod: "DNS" } });
+    expect(res.Properties.Delete).toBeUndefined();
+  });
+  test("custom domain: alias, certificate, Cognito URLs for both hosts, share base", () => {
+    const t2 = build("dev", { domainName: "dev.example.test", certificateArn: "arn:aws:acm:us-east-1:111111111111:certificate/x" }).t;
+    t2.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: Match.objectLike({
+        Aliases: ["dev.example.test"],
+        ViewerCertificate: Match.objectLike({ SslSupportMethod: "sni-only", MinimumProtocolVersion: "TLSv1.2_2021" }),
+      }),
+    });
+    const client: any = Object.values(t2.findResources("AWS::Cognito::UserPoolClient"))[0];
+    expect(JSON.stringify(client.Properties.CallbackURLs)).toContain("https://dev.example.test/auth/callback");
+    expect(JSON.stringify(client.Properties.CallbackURLs)).toContain("DomainName");
+    t2.hasResourceProperties("AWS::Lambda::Function", { Environment: { Variables: Match.objectLike({ WEB_BASE_URL: "https://dev.example.test" }) } });
+  });
+  test("domainName without certificate is refused", () => {
+    expect(() => build("dev", { domainName: "dev.example.test" })).toThrow(/go together/);
   });
   test("WafStack: CLOUDFRONT scope with per-IP rate rules", () => {
     const app = new App();

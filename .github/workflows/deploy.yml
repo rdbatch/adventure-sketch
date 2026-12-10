@@ -171,8 +171,8 @@ jobs:
           AWS_DEFAULT_REGION: us-east-2
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
           BEDROCK_MODEL_ID: ${{ vars.BEDROCK_MODEL_ID }}
-        # Uses the downloaded Lambda directories as assets. Also deploys the us-east-1 WAF stack ($STACK + "Waf").
-        run: npx cdk deploy "$STACK" -c requireLambdas=true --require-approval never --outputs-file ../outputs.json
+        # Uses the downloaded Lambda directories as assets. Deploys the main stack, its us-east-1 WAF stack ("Waf") and, when the stage has a domainName, the certificate stack ("Cert").
+        run: npx cdk deploy "${STACK}*" -c requireLambdas=true --require-approval never --outputs-file ../outputs.json
 
       - name: Fill stack outputs into the web build
         run: |
