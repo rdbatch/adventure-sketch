@@ -101,17 +101,8 @@ export class AdventureSketchStack extends Stack {
       deletionProtection: isProd,
       removalPolicy: RemovalPolicy.RETAIN,
     });
-    // Legacy "my trips" index, kept exactly as deployed until the next deploy removes it. DynamoDB allows one GSI
-    // create or delete per update, so the new index (GSI1B) and the removal of this one cannot share a deploy.
-    this.table.addGlobalSecondaryIndex({
-      indexName: "GSI1",
-      partitionKey: { name: "GSI1PK", type: dynamodb.AttributeType.STRING },
-      sortKey: { name: "GSI1SK", type: dynamodb.AttributeType.STRING },
-      projectionType: dynamodb.ProjectionType.INCLUDE,
-      nonKeyAttributes: ["tripId", "role", "tripName", "startDate", "endDate", "cities", "private"],
-    });
-    // "My trips" index, read by the API. Named GSI1B because CloudFormation cannot change GSI1's projection in place
-    // (the deploy failed with "Cannot update GSI's properties"). The keys stay GSI1PK/GSI1SK.
+    // "My trips" index, read by the API. Its name is not GSI1 because CloudFormation cannot change a GSI's projection
+    // in place. Its keys are GSI1PK and GSI1SK.
     this.table.addGlobalSecondaryIndex({
       indexName: "GSI1B",
       partitionKey: { name: "GSI1PK", type: dynamodb.AttributeType.STRING },
