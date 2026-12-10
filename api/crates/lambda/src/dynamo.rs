@@ -1,4 +1,4 @@
-//! DynamoDB implementation of the `Store` port (single table `PK`/`SK`, GSI1, GSI2).
+//! DynamoDB implementation of the `Store` port (single table `PK`/`SK`, GSI1B for my trips, GSI2).
 use adventure_sketch_domain::store::{Cond, Op, Page, Row, Store, StoreError, MAX_TRANSACT};
 use async_trait::async_trait;
 use aws_sdk_dynamodb::{
@@ -15,6 +15,10 @@ use serde_json::{Map, Number, Value};
 use std::collections::HashMap;
 
 type Item = HashMap<String, AttributeValue>;
+
+/// The "my trips" index. It has its own name because DynamoDB cannot change a GSI's projection in place: the old
+/// `GSI1` index was replaced when `coverColors` joined its projection. Its keys are still `GSI1PK` and `GSI1SK`.
+const MY_TRIPS_INDEX: &str = "GSI1B";
 
 pub struct DynamoStore {
     client: Client,
@@ -159,11 +163,15 @@ impl DynamoStore {
                 .map_err(sdk)
         };
         // Same projections as infra/lib/adventure-sketch-stack.ts (keep in sync).
-        let gsi = |name: &str, attrs: &[&str]| -> Result<GlobalSecondaryIndex, StoreError> {
+        // `key` names the key attributes (`{key}PK`, `{key}SK`); `index` is the index name, which can differ.
+        let gsi = |index: &str,
+                   key: &str,
+                   attrs: &[&str]|
+         -> Result<GlobalSecondaryIndex, StoreError> {
             GlobalSecondaryIndex::builder()
-                .index_name(name)
-                .key_schema(ks(&format!("{name}PK"), KeyType::Hash)?)
-                .key_schema(ks(&format!("{name}SK"), KeyType::Range)?)
+                .index_name(index)
+                .key_schema(ks(&format!("{key}PK"), KeyType::Hash)?)
+                .key_schema(ks(&format!("{key}SK"), KeyType::Range)?)
                 .projection(
                     Projection::builder()
                         .projection_type(ProjectionType::Include)
@@ -186,6 +194,7 @@ impl DynamoStore {
             .key_schema(ks("PK", KeyType::Hash)?)
             .key_schema(ks("SK", KeyType::Range)?)
             .global_secondary_indexes(gsi(
+                MY_TRIPS_INDEX,
                 "GSI1",
                 &[
                     "tripId",
@@ -199,6 +208,7 @@ impl DynamoStore {
                 ],
             )?)
             .global_secondary_indexes(gsi(
+                "GSI2",
                 "GSI2",
                 &[
                     "email",
@@ -354,7 +364,7 @@ impl Store for DynamoStore {
             .client
             .query()
             .table_name(&self.table)
-            .index_name("GSI1")
+            .index_name(MY_TRIPS_INDEX)
             .key_condition_expression("GSI1PK = :p")
             .expression_attribute_values(":p", AttributeValue::S(pk.into()))
             .scan_index_forward(!descending)

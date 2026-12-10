@@ -21,12 +21,12 @@ describe("AdventureSketchStack dev", () => {
     expect(stage.DependsOn).toEqual(expect.arrayContaining(Object.keys(routes)));
   });
 
-  test("table: on-demand, TTL, GSI1 and GSI2, retained", () => {
+  test("table: on-demand, TTL, GSI1B and GSI2, retained", () => {
     t.hasResourceProperties("AWS::DynamoDB::Table", {
       BillingMode: "PAY_PER_REQUEST",
       TimeToLiveSpecification: { AttributeName: "ttl", Enabled: true },
       GlobalSecondaryIndexes: Match.arrayWith([
-        Match.objectLike({ IndexName: "GSI1", Projection: { NonKeyAttributes: Match.arrayWith(["coverColors"]) } }),
+        Match.objectLike({ IndexName: "GSI1B", Projection: { NonKeyAttributes: Match.arrayWith(["coverColors"]) } }),
         Match.objectLike({ IndexName: "GSI2" }),
       ]),
     });
