@@ -7,6 +7,7 @@ import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as budgets from "aws-cdk-lib/aws-budgets";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as cognito from "aws-cdk-lib/aws-cognito";
@@ -48,6 +49,10 @@ export interface AdventureSketchStackProps extends StackProps {
   /** Version id of the Google OAuth secret (not secret). Pins the dynamic references, so a new secret version changes
    * the template and CloudFormation re-resolves them. The Deploy workflow looks up the AWSCURRENT id. Unset: unpinned. */
   googleSecretVersionId?: string;
+  /** Custom domain for CloudFront (alias, Cognito URLs, share link base). Needs certificateArn. Unset: the CloudFront default URL. */
+  domainName?: string;
+  /** ISSUED ACM certificate for domainName, in us-east-1 (from CertStack). */
+  certificateArn?: string;
 }
 
 export const DEFAULT_BEDROCK_MODEL_ID = "us.amazon.ergo-1.0";
@@ -398,7 +403,12 @@ export class AdventureSketchStack extends Stack {
       code: cloudfront.FunctionCode.fromInline(API_STRIP_FUNCTION),
       runtime: cloudfront.FunctionRuntime.JS_2_0,
     });
+    if (!!props.domainName !== !!props.certificateArn) throw new Error("domainName and certificateArn go together");
     this.distribution = new cloudfront.Distribution(this, "Cdn", {
+      // Alias plus certificate (SNI only; CDK's default for a certificate). The default *.cloudfront.net URL keeps working.
+      ...(props.domainName && props.certificateArn
+        ? { domainNames: [props.domainName], certificate: acm.Certificate.fromCertificateArn(this, "DomainCert", props.certificateArn) }
+        : {}),
       defaultRootObject: "index.html",
       webAclId: props.webAclArn,
       minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
@@ -422,14 +432,18 @@ export class AdventureSketchStack extends Stack {
         },
       },
     });
-    const webOrigin = `https://${this.distribution.distributionDomainName}`;
+    const cdnOrigin = `https://${this.distribution.distributionDomainName}`;
+    // The app's public base URL: the custom domain when the stage has one, else the CloudFront default.
+    const webOrigin = props.domainName ? `https://${props.domainName}` : cdnOrigin;
     // Share link base URL (<base>/s/<token>). Set after the distribution exists: the distribution needs only the API id,
     // not the function, so there is no cycle. Every path, including /s/*, gets Referrer-Policy: no-referrer from `headers`.
     apiFn.addEnvironment("WEB_BASE_URL", webOrigin);
 
     // ---- Cognito app client (public, PKCE, Google only) ----
-    const callbackUrls = [`${webOrigin}/auth/callback`, `${webOrigin}/`];
-    const logoutUrls = [`${webOrigin}/`];
+    // The CloudFront default URL stays registered next to the custom domain.
+    const appOrigins = [...new Set([webOrigin, cdnOrigin])];
+    const callbackUrls = appOrigins.flatMap((o) => [`${o}/auth/callback`, `${o}/`]);
+    const logoutUrls = appOrigins.map((o) => `${o}/`);
     if (!isProd) {
       callbackUrls.push("http://localhost:5173/auth/callback", "http://localhost:5173/");
       logoutUrls.push("http://localhost:5173/");
@@ -549,7 +563,7 @@ export class AdventureSketchStack extends Stack {
     // ---- CloudWatch RUM (real user monitoring). Sample rate: context rumSampleRate, default 1.0 on dev, 0.1 on prod ----
     new Rum(this, "Rum", {
       stage,
-      domain: this.distribution.distributionDomainName,
+      domain: props.domainName ?? this.distribution.distributionDomainName,
       sampleRate: Number(this.node.tryGetContext("rumSampleRate") ?? (isProd ? 0.1 : 1)),
       enableXRay: this.node.tryGetContext("rumXRay") === "true",
     });
@@ -558,7 +572,8 @@ export class AdventureSketchStack extends Stack {
     const out = (name: string, value: string, description: string) =>
       new CfnOutput(this, name, { value, description });
     out("ApiUrl", this.httpApi.apiEndpoint, "API Gateway URL. Refuses requests that CloudFront did not send (403)");
-    out("WebUrl", webOrigin, "CloudFront URL of the web app");
+    out("WebUrl", webOrigin, "URL of the web app (custom domain when set)");
+    out("CloudFrontDomain", this.distribution.distributionDomainName, "CloudFront domain name: the target of the DNS CNAME for the custom domain");
     out("WebBucketName", webBucket.bucketName, "S3 bucket for the web build");
     out("DistributionId", this.distribution.distributionId, "CloudFront distribution id");
     out("TableName", this.table.tableName, "DynamoDB table");
