@@ -65,7 +65,7 @@ export function Plan() {
           );
         return (
           <div className="day-actions">
-            <button className="secondary small" onClick={() => setOpen({ kind: "entry", date })}>
+            <button className="ghost small" onClick={() => setOpen({ kind: "entry", date })}>
               <Plus size={15} aria-hidden="true" />
               Add entry
             </button>

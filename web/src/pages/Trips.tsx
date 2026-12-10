@@ -52,7 +52,7 @@ export function TripList() {
                     <div className="meta"><span><MapPin size={15} aria-hidden="true" />{t.cities.join(" · ")}</span></div>
                   ) : null}
                   <div className="foot">
-                    <span className="badge">{t.role}</span>
+                    <span className="badge role">{t.role}</span>
                     {t.private && <span className="badge"><Lock size={11} aria-hidden="true" /> private</span>}
                   </div>
                 </div>

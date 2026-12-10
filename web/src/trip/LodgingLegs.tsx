@@ -150,6 +150,7 @@ export function Legs() {
           <h3>New travel leg</h3>
           <EntityForm
             fields={fields}
+            initial={{ mode: "flight" }}
             submitLabel="Add leg"
             onCancel={() => setAdding(false)}
             onSubmit={async (v) => {

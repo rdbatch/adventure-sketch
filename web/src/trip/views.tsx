@@ -59,7 +59,7 @@ export function LodgingList({ lodgings, stops, actions, emptyAction }: { lodging
         const city = stops.find((s) => s.id === l.stopId)?.name;
         return (
           <li key={l.id} className="card entity">
-            <span className="lead stay" aria-hidden="true"><BedDouble size={20} /></span>
+            <span className="lead lodge" aria-hidden="true"><BedDouble size={20} /></span>
             <div className="entity-body">
               <h4>{l.name}</h4>
               <div className="meta">

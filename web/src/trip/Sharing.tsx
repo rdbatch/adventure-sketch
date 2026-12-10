@@ -31,7 +31,7 @@ function Members() {
               {m.status === "pending" && <span><span className="badge"> Waiting for first sign-in</span></span>}
             </span>
             {m.role === "owner" || !isOwner ? (
-              <span className="badge">{m.role}</span>
+              <span className="badge role">{m.role}</span>
             ) : (
               <>
                 <label>
@@ -53,6 +53,7 @@ function Members() {
             { key: "email", label: "Add by email", required: true },
             { key: "role", label: "Role", type: "select", options: [{ value: "editor", label: "Editor" }, { value: "viewer", label: "Viewer" }] },
           ]}
+          initial={{ role: "editor" }}
           submitLabel="Add person"
           onSubmit={async (v) => {
             await mutate(() => api.addMember(trip.id, { email: v.email, role: (v.role || "editor") as "editor" | "viewer" }));
@@ -102,6 +103,7 @@ function Invites() {
           { key: "email", label: "Invite email", required: true },
           { key: "role", label: "Role", type: "select", options: [{ value: "editor", label: "Editor" }, { value: "viewer", label: "Viewer" }] },
         ]}
+        initial={{ role: "editor" }}
         submitLabel="Create invite link"
         onSubmit={async (v) => {
           try {
