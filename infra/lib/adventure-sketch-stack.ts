@@ -101,8 +101,10 @@ export class AdventureSketchStack extends Stack {
       deletionProtection: isProd,
       removalPolicy: RemovalPolicy.RETAIN,
     });
+    // "My trips" index. Named GSI1B, not GSI1: CloudFormation cannot change a GSI's projection in place (the deploy
+    // failed with "Cannot update GSI's properties"), so the index is replaced under a new name. The keys stay GSI1PK/GSI1SK.
     this.table.addGlobalSecondaryIndex({
-      indexName: "GSI1",
+      indexName: "GSI1B",
       partitionKey: { name: "GSI1PK", type: dynamodb.AttributeType.STRING },
       sortKey: { name: "GSI1SK", type: dynamodb.AttributeType.STRING },
       projectionType: dynamodb.ProjectionType.INCLUDE,

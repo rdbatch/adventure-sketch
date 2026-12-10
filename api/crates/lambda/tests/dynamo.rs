@@ -50,7 +50,7 @@ async fn table_has_the_designed_indexes_and_projections() {
     assert_eq!(keys, ["PK", "SK"]);
     let want = [
         (
-            "GSI1",
+            "GSI1B",
             vec![
                 "cities",
                 "coverColors",

@@ -56,7 +56,7 @@ Tests do not need `cargo lambda`.
 
 | Var | Where | Meaning |
 |---|---|---|
-| `TABLE_NAME` | lambda (required) | DynamoDB table (`PK`/`SK`, `GSI1`, `GSI2`) |
+| `TABLE_NAME` | lambda (required) | DynamoDB table (`PK`/`SK`, `GSI1B`, `GSI2`) |
 | `QUEUE_URL` | lambda | Research SQS queue. Unset: research is never started (payments stay `pending`). |
 | `FX_BASE_URL` | lambda, local `FX_MODE=live` | Rates source, default `https://open.er-api.com/v6` |
 | `STAGE` | lambda | Not read by the API |

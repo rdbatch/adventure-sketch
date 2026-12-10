@@ -74,13 +74,13 @@ Ordering: stops and items use `rank`, a lowercase base-36 string. Moving a row w
 
 ## 4. DynamoDB single-table design
 
-Table `adventure-sketch` (on-demand billing). Keys: `PK`, `SK`. GSI1: `GSI1PK`, `GSI1SK` (my trips). GSI2: `GSI2PK`, `GSI2SK` (one generic lookup index: tokens and emails). Both project keys plus only the attributes listed below. Emails are lower-cased. TTL attribute: `ttl` (cleanup only; logic never depends on it).
+Table `adventure-sketch` (on-demand billing). Keys: `PK`, `SK`. GSI1B (keys `GSI1PK`, `GSI1SK`; my trips; the name changed from `GSI1` because DynamoDB cannot change a GSI's projection in place). GSI2: `GSI2PK`, `GSI2SK` (one generic lookup index: tokens and emails). Both project keys plus only the attributes listed below. Emails are lower-cased. TTL attribute: `ttl` (cleanup only; logic never depends on it).
 
 | Item | PK | SK | Other |
 |---|---|---|---|
 | User | `USER#<uid>` | `PROFILE` | |
 | Trip meta | `TRIP#<tid>` | `META` | version, private, ownerId |
-| Member | `TRIP#<tid>` | `MEMBER#<uid>` | role, tripName, startDate, endDate, cities[], private; GSI1PK=`USER#<uid>`, GSI1SK=`<startDate or 0000-00-00>#<tid>`; GSI1 is queried descending, so dated trips come newest first and undated trips last |
+| Member | `TRIP#<tid>` | `MEMBER#<uid>` | role, tripName, startDate, endDate, cities[], private; GSI1PK=`USER#<uid>`, GSI1SK=`<startDate or 0000-00-00>#<tid>`; GSI1B is queried descending, so dated trips come newest first and undated trips last |
 | Invite | `TRIP#<tid>` | `INVITE#<id>` | tokenHash, email, role, expiresAt, usedAt; GSI2PK=`INVITE#<token-hash>`, GSI2SK=`INVITE`; ttl |
 | Companion | `USER#<uid>` | `COMPANION#<cid>` | email, userId?, status; GSI2PK=`EMAIL#<email>`, GSI2SK=`COMPANION#<uid>` |
 | Pending member | `TRIP#<tid>` | `PENDING#<pid>` | email, role; GSI2PK=`EMAIL#<email>`, GSI2SK=`TRIP#<tid>` |
@@ -106,7 +106,7 @@ Access patterns:
 
 | # | Pattern | Query |
 |---|---|---|
-| 1 | List my trips | GSI1: `GSI1PK=USER#uid`, paged. The Member row holds name, dates, cities, private, role. No BatchGet. Order is upcoming first by start date. |
+| 1 | List my trips | GSI1B: `GSI1PK=USER#uid`, paged. The Member row holds name, dates, cities, private, role. No BatchGet. Order is upcoming first by start date. |
 | 2 | Whole trip | Query `PK=TRIP#tid`, loop on `LastEvaluatedKey` |
 | 3 | One section | Query `PK=TRIP#tid` with `begins_with(SK, "LEG#")` etc. |
 | 4 | Items of one city | `begins_with(SK, "ITEM#<sid>#")` |
