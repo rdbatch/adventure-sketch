@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
 import { countryOptions, useCountries } from "../lib/countries";
-import { fmtRange, isDate, nights } from "../lib/dates";
+import { fmtRange, isDate } from "../lib/dates";
 import { suggestedMonthDate } from "../DateRange";
 import { Empty, EntityForm, IconButton, SectionHead, toBody, Text, useLoad, type FieldSpec } from "../ui";
 import { Ban, BedDouble, MapPin, Pencil, Plus, Route, Trash2 } from "lucide-react";
@@ -110,13 +110,6 @@ export function Summary() {
         <h3>Trip</h3>
         <TripHeader editing={editingTrip} setEditing={setEditingTrip} />
       </section>
-
-      <div className="stats" aria-label="Trip at a glance" role="group">
-        <div className="stat"><b>{stops.length}</b><span>{stops.length === 1 ? "City" : "Cities"}</span></div>
-        <div className="stat"><b>{nights(trip.startDate, trip.endDate) ?? "–"}</b><span>Nights</span></div>
-        <div className="stat"><b>{(trip.lodgings ?? []).length}</b><span>Places to stay</span></div>
-        <div className="stat"><b>{(trip.items ?? []).filter((i) => i.status !== "skipped").length}</b><span>Ideas and plans</span></div>
-      </div>
 
       <section>
         <SectionHead icon={MapPin} title="Cities" count={stops.length} />
