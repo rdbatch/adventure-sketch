@@ -53,6 +53,7 @@ describe("share page", () => {
       { id: "g3", version: 1, mode: "flight", from: { name: "Kyoto" }, to: { name: "Home" }, departAt: "2026-04-10T15:00" },
     );
     t.links.push({ id: "link_1", token: "tok", hint: "tok", sections, createdAt: "2026-01-01T00:00:00Z" });
+    return t;
   };
 
   it("lists legs in order around the cities, with panes collapsed and keyboard operable", async () => {
@@ -71,6 +72,20 @@ describe("share page", () => {
     await userEvent.keyboard("{Enter}");
     expect(plugs).toHaveAttribute("aria-expanded", "true");
     expect(within(plugs.closest("section")!).getByText(/230 V/)).toBeVisible();
+  });
+
+  it("a city's day by day does not pick up days from other cities' legs", async () => {
+    const t = trip(["summary", "legs", "days"]);
+    // give Tokyo one planned day
+    t.days.push({ version: 1, date: "2026-04-02", stopId: "s1", title: "Walk" });
+    open();
+    await screen.findByRole("heading", { name: "Tokyo" });
+    const lists = document.querySelectorAll("ol.days");
+    expect(lists).toHaveLength(1); // only Tokyo has a planned day
+    const tokyo = lists[0] as HTMLElement;
+    // Tokyo shows its own day only: no Mar 31 (the flight in) and no Apr 10 (the flight out of Kyoto)
+    expect(within(tokyo).getAllByRole("listitem")).toHaveLength(1);
+    expect(tokyo).not.toHaveTextContent(/Mar 31|Apr 10|Travel day/);
   });
 
   it("shows no legs or panes for sections the link does not list, and ignores an old money section", async () => {

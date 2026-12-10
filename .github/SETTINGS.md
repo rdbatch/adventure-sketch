@@ -11,7 +11,7 @@ Workflows cannot enforce these. Apply them in the repository settings.
 - Deployment branches: `main` only.
 - Prevent self-review: **off** (the owner is the only reviewer and must be able to approve own runs).
 - Only the `deploy` job uses the environment, so a release needs exactly one approval.
-- prod is never deployed by a merge. Start it by hand: Actions > Deploy > Run workflow, branch `main`, stage `prod`. A merge to `main` deploys dev only.
+- No stage is deployed by a merge. Build runs on pull requests and pushes to `main`; a deploy is started by hand: `gh workflow run Deploy -R rdbatch/adventure-sketch --ref main -f stage=dev` (or `prod`), or Actions > Deploy > Run workflow, branch `main`. Optional inputs: `sha` or Build `run-id` (default: head of `main`). The `dev` and `prod` environments only allow `main`, which a dispatch from `main` satisfies.
 
 ## Repository
 - Actions > General > Workflow permissions: read-only by default.

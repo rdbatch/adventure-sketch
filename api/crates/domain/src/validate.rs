@@ -191,11 +191,15 @@ pub fn lodging(l: &Lodging) -> ApiResult<()> {
 
 fn local_dt(field: &str, v: &Option<String>) -> ApiResult<()> {
     match v {
+        // A bare date is allowed: the leg has a day but no time yet.
         Some(x)
-            if x.len() != 16
-                || chrono::NaiveDateTime::parse_from_str(x, "%Y-%m-%dT%H:%M").is_err() =>
+            if !(x.len() == 10 && chrono::NaiveDate::parse_from_str(x, "%Y-%m-%d").is_ok()
+                || x.len() == 16
+                    && chrono::NaiveDateTime::parse_from_str(x, "%Y-%m-%dT%H:%M").is_ok()) =>
         {
-            Err(ApiError::bad(format!("{field} must be YYYY-MM-DDTHH:MM")))
+            Err(ApiError::bad(format!(
+                "{field} must be YYYY-MM-DD or YYYY-MM-DDTHH:MM"
+            )))
         }
         _ => Ok(()),
     }

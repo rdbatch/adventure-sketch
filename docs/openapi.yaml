@@ -2330,7 +2330,7 @@ components:
         departAt:
           type: string
           maxLength: 16
-          description: Local date-time, no offset
+          description: Local date-time, no offset, or a bare date (YYYY-MM-DD) when the time is not known
           examples:
           - 2026-03-16T13:55
         departTz:
@@ -2387,7 +2387,7 @@ components:
         departAt:
           type: string
           maxLength: 16
-          description: Local date-time, no offset
+          description: Local date-time, no offset, or a bare date (YYYY-MM-DD) when the time is not known
           examples:
           - 2026-03-16T13:55
         departTz:

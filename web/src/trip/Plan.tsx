@@ -14,7 +14,10 @@ export function Plan() {
   const stops = trip.stops ?? [];
   const from = trip.startDate ?? stops.map((s) => s.arrivalDate).filter(Boolean).sort()[0];
   const to = trip.endDate ?? stops.map((s) => s.departureDate).filter(Boolean).sort().reverse()[0];
-  const dates = from && to ? eachDay(from, to) : [];
+  // A leg outside the city dates (the day before the first city) still gets its own day. Only this screen does this:
+  // the share page shows one city per pane and must not pick up other cities' legs.
+  const legDates = (trip.legs ?? []).flatMap((l) => [l.departAt?.slice(0, 10), l.arriveAt?.slice(0, 10)]).filter((d): d is string => !!d);
+  const dates = [...new Set([...(from && to ? eachDay(from, to) : []), ...legDates])].sort();
 
   const entryFields: FieldSpec[] = [
     { key: "time", label: "Time", type: "time" },

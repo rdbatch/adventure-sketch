@@ -23,8 +23,12 @@ function City({ stop, trip, briefing, first, todayDate }: { stop: S["SharedStop"
   const items = (trip.items ?? []).filter((i) => i.stopId === stop.id);
   const active = has("lists") ? items.filter((i) => i.status !== "skipped") : [];
   const skipped = has("skipped") ? items.filter((i) => i.status === "skipped") : [];
-  const lodgings = has("lodging") ? (trip.lodgings ?? []).filter((l) => l.stopId === stop.id) : [];
   const days = has("days") ? (trip.days ?? []).filter((d) => d.stopId === stop.id) : [];
+  const dayDates = new Set(days.map((d) => d.date));
+  const lodgings = has("lodging") ? (trip.lodgings ?? []).filter((l) => l.stopId === stop.id) : [];
+  const dayLegs = has("legs")
+    ? (trip.legs ?? []).filter((l) => dayDates.has(l.departAt?.slice(0, 10) ?? "") || dayDates.has(l.arriveAt?.slice(0, 10) ?? ""))
+    : [];
   const panes: { id: string; title: string; body: React.ReactNode; open?: boolean }[] = [];
   if (lodgings.length) panes.push({ id: "lodging", title: "Lodging", body: <LodgingList lodgings={lodgings} stops={[stop]} /> });
   if (active.length) panes.push({ id: "lists", title: "Lists", body: <ItemGroups items={active} /> });
@@ -41,7 +45,7 @@ function City({ stop, trip, briefing, first, todayDate }: { stop: S["SharedStop"
       ),
     });
   if (days.length)
-    panes.push({ id: "days", title: "Day by day", open: days.some((d) => d.date === todayDate), body: <DayList days={days} dates={days.map((d) => d.date)} stops={[stop]} lodgings={trip.lodgings ?? []} legs={trip.legs ?? []} todayDate={todayDate} /> });
+    panes.push({ id: "days", title: "Day by day", open: days.some((d) => d.date === todayDate), body: <DayList days={days} dates={days.map((d) => d.date)} stops={[stop]} lodgings={lodgings} legs={dayLegs} todayDate={todayDate} /> });
   for (const k of BRIEFING_ORDER) {
     if (!has(`briefing_${k}`)) continue;
     const sec = (briefing?.sections as Record<string, S["BriefingSectionMeta"] & { data?: unknown }> | undefined)?.[k];
