@@ -2,7 +2,8 @@ import { useState } from "react";
 import { api } from "../api/api";
 import type { S } from "../api/client";
 import { eachDay } from "../lib/dates";
-import { EntityForm, toBody, type FieldSpec } from "../ui";
+import { EntityForm, IconButton, toBody, type FieldSpec } from "../ui";
+import { NotebookPen, Pencil, Plus, Trash2 } from "lucide-react";
 import { useTrip } from "./context";
 import { DayList } from "./days";
 
@@ -63,11 +64,13 @@ export function Plan() {
             />
           );
         return (
-          <div className="row">
+          <div className="day-actions">
             <button className="secondary small" onClick={() => setOpen({ kind: "entry", date })}>
+              <Plus size={15} aria-hidden="true" />
               Add entry
             </button>
-            <button className="secondary small" onClick={() => setOpen({ kind: "day", date })}>
+            <button className="ghost small" onClick={() => setOpen({ kind: "day", date })}>
+              <NotebookPen size={15} aria-hidden="true" />
               Day title and note
             </button>
           </div>
@@ -89,14 +92,10 @@ export function Plan() {
             />
           );
         return (
-          <span className="row">
-            <button className="secondary small" onClick={() => setOpen({ kind: "edit", date, id: e.id })}>
-              Edit
-            </button>
-            <button className="secondary small danger" onClick={() => void mutate(() => api.deleteEntry(trip.id, date, e.id))}>
-              Delete
-            </button>
-          </span>
+          <div className="actions">
+            <IconButton icon={Pencil} label="Edit" onClick={() => setOpen({ kind: "edit", date, id: e.id })} />
+            <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => void mutate(() => api.deleteEntry(trip.id, date, e.id))} />
+          </div>
         );
       }}
     />

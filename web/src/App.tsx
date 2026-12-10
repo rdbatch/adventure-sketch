@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { Link, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { LogOut, Map as MapIcon, UserRound } from "lucide-react";
 import { recordPage } from "./rum";
 import { logout, useAuthed } from "./auth/auth";
 import { AuthCallback, InviteAccept, Login, RequireAuth } from "./pages/Auth";
@@ -10,18 +11,29 @@ import { Shared } from "./pages/Shared";
 import { TripPage } from "./pages/TripPage";
 import { CreateTrip, TripList } from "./pages/Trips";
 
+/** The brand mark: mountains in a rounded tile, like the favicon. */
+export function BrandMark() {
+  return (
+    <span className="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 64 64"><path d="M8 50 24 20l11 17 7-11 14 24z" fill="#fff" /></svg>
+    </span>
+  );
+}
+
 function Layout() {
   const authed = useAuthed();
+  const { pathname } = useLocation();
+  const onTrips = pathname === "/" || pathname.startsWith("/trips");
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
       <header className="top">
-        <Link to="/" className="brand">Adventure Sketch</Link>
+        <Link to="/" className="brand"><BrandMark /><span className="brand-text">Adventure Sketch</span></Link>
         {authed && (
-          <nav aria-label="Main" className="row">
-            <Link to="/">Trips</Link>
-            <Link to="/profile">Profile</Link>
-            <button className="secondary small" onClick={logout}>Sign out</button>
+          <nav aria-label="Main" className="mainnav">
+            <NavLink to="/" className={`navlink${onTrips ? " active" : ""}`} end><MapIcon size={17} aria-hidden="true" /><span className="label">Trips</span></NavLink>
+            <NavLink to="/profile" className={({ isActive }) => `navlink${isActive ? " active" : ""}`}><UserRound size={17} aria-hidden="true" /><span className="label">Profile</span></NavLink>
+            <button className="icon-btn" onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={17} aria-hidden="true" /></button>
           </nav>
         )}
       </header>
@@ -46,7 +58,7 @@ export default function App() {
     <PageViews />
     <Routes>
       {/* Public: no login, no app chrome. */}
-      <Route path="/s/:token" element={<main id="main"><Shared /></main>} />
+      <Route path="/s/:token" element={<><header className="top"><span className="brand"><BrandMark /><span className="brand-text">Adventure Sketch</span></span></header><main id="main"><Shared /></main></>} />
       <Route element={<Layout />}>
         <Route path="/login" element={<Login />} />
         <Route path="/auth/callback" element={<AuthCallback />} />
@@ -56,7 +68,7 @@ export default function App() {
         <Route path="/trips/:tripId/stops/:stopId/briefing" element={<RequireAuth><BriefingPage /></RequireAuth>} />
         <Route path="/trips/:tripId/:tab?" element={<RequireAuth><TripPage /></RequireAuth>} />
         <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
-        <Route path="*" element={<p className="empty">Page not found. <Link to="/">Go to your trips</Link></p>} />
+        <Route path="*" element={<div className="card empty-state"><h3>Page not found</h3><p className="muted">This page does not exist. <Link to="/">Go to your trips</Link></p></div>} />
       </Route>
     </Routes>
     </>

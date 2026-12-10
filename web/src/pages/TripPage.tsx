@@ -10,16 +10,47 @@ import { Plan } from "../trip/Plan";
 import { Sharing } from "../trip/Sharing";
 import { Summary } from "../trip/Summary";
 import { TodayCard } from "../trip/days";
-import { Banner, Loading } from "../ui";
+import { Avatar, Banner, Loading } from "../ui";
+import { ArrowLeft, BedDouble, CalendarDays, LayoutDashboard, ListChecks, Lock, MapPin, Moon, Route, Share2 } from "lucide-react";
+import { fmtShortRange, nights, tripWhen } from "../lib/dates";
+import { sortStops } from "../lib/trip";
+import { coverStyle } from "./Trips";
 
 const TABS = [
-  { id: "summary", label: "Summary", el: <Summary /> },
-  { id: "lists", label: "Lists", el: <Lists /> },
-  { id: "lodging", label: "Lodging", el: <Lodging /> },
-  { id: "travel", label: "Travel", el: <Legs /> },
-  { id: "plan", label: "Day by day", el: <Plan /> },
-  { id: "sharing", label: "Sharing", el: <Sharing /> },
+  { id: "summary", label: "Summary", icon: LayoutDashboard, el: <Summary /> },
+  { id: "lists", label: "Lists", icon: ListChecks, el: <Lists /> },
+  { id: "lodging", label: "Lodging", icon: BedDouble, el: <Lodging /> },
+  { id: "travel", label: "Travel", icon: Route, el: <Legs /> },
+  { id: "plan", label: "Day by day", icon: CalendarDays, el: <Plan /> },
+  { id: "sharing", label: "Sharing", icon: Share2, el: <Sharing /> },
 ];
+
+function Hero({ trip }: { trip: Detail }) {
+  const stops = sortStops(trip.stops ?? []);
+  const n = nights(trip.startDate, trip.endDate);
+  const when = tripWhen(trip.startDate, trip.endDate);
+  const people = (trip.members ?? []).map((m) => m.displayName || m.email || m.id);
+  return (
+    <header className="hero" style={coverStyle(trip.id)}>
+      <Link className="back" to="/"><ArrowLeft size={16} aria-hidden="true" />All trips</Link>
+      <h2>{trip.name}</h2>
+      <div className="hero-row">
+        <div className="meta">
+          <span><CalendarDays size={16} aria-hidden="true" />{fmtShortRange(trip.startDate, trip.endDate) || "No dates yet"}</span>
+          {n ? <span><Moon size={16} aria-hidden="true" />{n} night{n === 1 ? "" : "s"}</span> : null}
+          {stops.length > 0 && <span><MapPin size={16} aria-hidden="true" />{stops.length} {stops.length === 1 ? "city" : "cities"}</span>}
+          {when && <span className="chip">{when}</span>}
+          {trip.private && <span className="chip"><Lock size={13} aria-hidden="true" />Private</span>}
+        </div>
+        {people.length > 0 && (
+          <div className="avatars" title={people.join(", ")} aria-label={`${people.length} ${people.length === 1 ? "person" : "people"} on this trip`} role="img">
+            {people.slice(0, 5).map((p, i) => <Avatar key={i} name={p} />)}
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}
 
 export function TripPage() {
   const { tripId = "", tab = "summary" } = useParams();
@@ -71,8 +102,7 @@ export function TripPage() {
 
   return (
     <TripContext.Provider value={ctx}>
-      <p><Link to="/">All trips</Link></p>
-      <h2>{trip.name}</h2>
+      <Hero trip={trip} />
       {notice?.kind === "conflict" ? (
         <Banner
           kind="warn"
@@ -96,11 +126,12 @@ export function TripPage() {
       <nav aria-label="Trip sections" className="tabs">
         {TABS.map((t) => (
           <NavLink key={t.id} to={`/trips/${tripId}/${t.id}`} className={t.id === active.id ? "active" : undefined} aria-current={t.id === active.id ? "page" : undefined}>
+            <t.icon size={16} aria-hidden="true" />
             {t.label}
           </NavLink>
         ))}
       </nav>
-      <div role="region" aria-label={active.label}>{active.el}</div>
+      <div role="region" aria-label={active.label} className="fade-in" key={active.id}>{active.el}</div>
     </TripContext.Provider>
   );
 }

@@ -5,6 +5,7 @@ import { useCountries } from "../lib/countries";
 import { fmtDate } from "../lib/dates";
 import { hoursPhrase, stayOffsetText } from "../lib/tz";
 import { useLoad } from "../ui";
+import { Clock, Coins, Languages, Sparkles } from "lucide-react";
 
 type Stop = Pick<S["Stop"], "id" | "country" | "timezone" | "arrivalDate" | "departureDate" | "cityId">;
 
@@ -25,25 +26,25 @@ export function CityFacts({ tripId, stop, me }: { tripId: string; stop: Stop; me
 
   return (
     <div className="cityfacts">
-      <dl className="facts">
-        {h?.language && (<><dt>Language</dt><dd>{h.language.name}</dd></>)}
+      <dl className="facts tiles">
+        {h?.language && (<div><dt><Languages size={12} aria-hidden="true" />Language</dt><dd>{h.language.name}</dd></div>)}
         {currency && (
-          <>
-            <dt>Currency</dt>
+          <div>
+            <dt><Coins size={12} aria-hidden="true" />Currency</dt>
             <dd>
               {currency}
               {h?.fx && <> · 1 {h.fx.base} = {h.fx.rate.toFixed(h.fx.rate < 1 ? 4 : 2)} {h.fx.quote} <span className="muted">(as of {fmtDate(h.fx.asOf.slice(0, 10))})</span></>}
             </dd>
-          </>
+          </div>
         )}
         {zone && (
-          <>
-            <dt>Time zone</dt>
+          <div>
+            <dt><Clock size={12} aria-hidden="true" />Time zone</dt>
             <dd>{zone}{diff && <> · <span data-testid="tz-diff">{diff}</span></>}</dd>
-          </>
+          </div>
         )}
       </dl>
-      <p><Link to={`/trips/${tripId}/stops/${stop.id}/briefing`}>Destination Briefing</Link></p>
+      <p><Link className="pill-link" to={`/trips/${tripId}/stops/${stop.id}/briefing`}><Sparkles size={15} aria-hidden="true" />Destination Briefing</Link></p>
     </div>
   );
 }

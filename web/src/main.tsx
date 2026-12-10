@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { initRum } from "./rum";
 import { ErrorBoundary } from "./rum/ErrorBoundary";
+import "@fontsource-variable/inter";
 import "./styles.css";
 
 async function start() {

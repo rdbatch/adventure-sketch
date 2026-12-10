@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { S } from "../api/client";
-import { fmtDate, fmtLocal } from "../lib/dates";
+import { dayParts, fmtDate, fmtLocal } from "../lib/dates";
+import { BedDouble, Link2, Navigation, Sun } from "lucide-react";
+import { MODE_ICON } from "./views";
 import { dayEntryOrder, sortStops } from "../lib/trip";
 import { Empty, SafeLink, Text } from "../ui";
 
@@ -62,22 +64,28 @@ function CityRoles({ on }: { on: DayStop[] }) {
 
 function Logistics({ lodgings, legs, stops, date, split }: { lodgings: S["SharedLodging"][]; legs: S["SharedLeg"][]; stops: S["SharedStop"][]; date: string; split: boolean }) {
   const city = (name?: string, id?: string) => name || stops.find((s) => s.id === id)?.name || "?";
+  if (!lodgings.length && !legs.length) return null;
   return (
-    <>
+    <div className="logistics">
       {lodgings.map((l) => (
         <p key={l.id} className="muted">
+          <BedDouble size={15} aria-hidden="true" />
           Stay: {l.name}
           {split && lodgingNote(l, date) ? ` (${lodgingNote(l, date)})` : ""}
         </p>
       ))}
-      {legs.map((l) => (
+      {legs.map((l) => {
+        const Mode = MODE_ICON[l.mode ?? "other"] ?? Navigation;
+        return (
         <p key={l.id} className="muted">
+          <Mode size={15} aria-hidden="true" />
           Leg: {l.mode ?? "travel"} {city((l.from?.name ?? l.fromName), l.fromStopId)} to {city((l.to?.name ?? l.toName), l.toStopId)}
           {l.departAt?.slice(0, 10) === date && l.departAt ? `, departs ${fmtLocal(l.departAt)}` : ""}
           {l.arriveAt?.slice(0, 10) === date && l.arriveAt ? `, arrives ${fmtLocal(l.arriveAt)}` : ""}
         </p>
-      ))}
-    </>
+        );
+      })}
+    </div>
   );
 }
 
@@ -134,8 +142,15 @@ export function DayList({
           const on = stopsOnDay(stops, date);
           const stays = lodgingsOnDay(lodgings, date);
           const dayLegs = legsOnDay(legs, date);
+          const p = dayParts(date);
           return (
             <li key={date} className={`card day${isToday ? " today" : ""}`} aria-current={isToday ? "date" : undefined} data-testid={isToday ? "today-day" : undefined}>
+              <div className="day-date" aria-hidden="true">
+                <span className="dow">{p.dow}</span>
+                <span className="dnum">{p.day}</span>
+                <span className="mon">{p.month}</span>
+              </div>
+              <div className="day-body">
               <h4>
                 {fmtDate(date)}
                 {isToday && <span className="badge today-badge">Today</span>}
@@ -143,19 +158,26 @@ export function DayList({
               </h4>
               <CityRoles on={on} />
               <Logistics lodgings={stays} legs={dayLegs} stops={stops} date={date} split={on.length > 1 || stays.length > 1} />
-              {day?.title && <p><strong>{day.title}</strong></p>}
+              {day?.title && <p className="day-title">{day.title}</p>}
               <Text>{day?.note}</Text>
-              <ul className="plain">
-                {[...(day?.entries ?? [])].sort(dayEntryOrder).map((e) => (
-                  <li key={e.id}>
-                    <span className="time">{e.time ?? ""}</span> <strong>{e.title}</strong>
-                    {e.durationMin ? <span className="muted"> ({e.durationMin} min)</span> : null} <SafeLink url={e.url}>Link</SafeLink>
-                    <Text>{e.notes}</Text>
-                    {entryActions?.(date, e)}
-                  </li>
-                ))}
-              </ul>
+              {(day?.entries?.length ?? 0) > 0 && (
+                <ul className="timeline">
+                  {[...(day?.entries ?? [])].sort(dayEntryOrder).map((e) => (
+                    <li key={e.id}>
+                      <span className="time">{e.time ?? ""}</span>
+                      <div className="entry-main">
+                        <strong>{e.title}</strong>
+                        {e.durationMin ? <span className="muted"> ({e.durationMin} min)</span> : null}
+                        {e.url && <SafeLink url={e.url}><Link2 size={14} aria-hidden="true" /> Link</SafeLink>}
+                        <Text>{e.notes}</Text>
+                      </div>
+                      {entryActions?.(date, e)}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {dayActions?.(date, day)}
+              </div>
             </li>
           );
         })}
@@ -178,7 +200,7 @@ export function TodayCard({ today, stops, lodgings }: { today: S["TodayView"] | 
   const lodgingList = stays.length ? stays : today.lodging ? [today.lodging] : [];
   return (
     <section className="today-card" aria-labelledby="today-h">
-      <h3 id="today-h">Today · {fmtDate(today.date)}</h3>
+      <h3 id="today-h"><Sun size={20} aria-hidden="true" />Today · {fmtDate(today.date)}</h3>
       {stateText && <p className="muted">{stateText}</p>}
       {city.length === 1 && <p>You are in <strong>{city[0].stop.name}</strong>.</p>}
       {city.length > 1 && (

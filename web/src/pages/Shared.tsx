@@ -9,6 +9,10 @@ import { SHARED_BRIEFING_TITLE, SharedSectionContent } from "../trip/Briefing";
 import { DayList, TodayCard } from "../trip/days";
 import { ItemGroups, ItemLine, LegList, LodgingList } from "../trip/views";
 import { Banner, Loading, Pane, Text, useLoad } from "../ui";
+import { CalendarDays, Eye, MapPin } from "lucide-react";
+import { fmtShortRange } from "../lib/dates";
+import { coverStyle } from "./Trips";
+import { Flag } from "../trip/views";
 
 const BRIEFING_ORDER = ["transit", "airport", "crime", "plugs", "weather", "customs", "laws", "holidays", "dish"] as const;
 
@@ -45,8 +49,8 @@ function City({ stop, trip, briefing, first, todayDate }: { stop: S["SharedStop"
   }
   return (
     <article className="city" aria-labelledby={`city-${stop.id}`}>
-      <h3 id={`city-${stop.id}`}>{stop.name}</h3>
-      <p className="muted">{[country, fmtRange(stop.arrivalDate, stop.departureDate)].filter(Boolean).join(" · ")}</p>
+      <h3 id={`city-${stop.id}`} className="title-icon"><MapPin size={20} aria-hidden="true" />{stop.name}</h3>
+      <p className="muted row wrap"><Flag country={stop.country} />{[country, fmtRange(stop.arrivalDate, stop.departureDate)].filter(Boolean).join(" · ")}</p>
       {has("summary") && <Text>{stop.notes}</Text>}
       {panes.map((p, i) => (
         <Pane key={`${p.id}-${!!p.open}`} id={p.id} title={p.title} defaultOpen={(first && i === 0) || p.open}>{p.body}</Pane>
@@ -97,8 +101,13 @@ export function Shared() {
 
   return (
     <div className="stack share">
-      <h2>{t.name}</h2>
-      <p className="muted">{[has("summary") ? fmtRange(t.startDate, t.endDate) : "", "Read-only shared view"].filter(Boolean).join(" · ")}</p>
+      <header className="hero share-hero" style={coverStyle(token)}>
+        <h2>{t.name}</h2>
+        <div className="meta">
+          {has("summary") && (t.startDate || t.endDate) && <span><CalendarDays size={16} aria-hidden="true" />{fmtShortRange(t.startDate, t.endDate)}</span>}
+          <span className="chip shared-badge"><Eye size={14} aria-hidden="true" />Read-only shared view</span>
+        </div>
+      </header>
 
       {today.data && has("days") && <TodayCard today={today.data} stops={t.stops} lodgings={t.lodgings} />}
       {hasBriefing && briefing.error && <Banner kind="warn">The destination briefing could not be loaded.</Banner>}

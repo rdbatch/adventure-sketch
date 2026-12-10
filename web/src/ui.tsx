@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronDown, Copy, type LucideIcon } from "lucide-react";
 import { errorMessage } from "./api/client";
 import { CityInput } from "./CityInput";
 import { DateRange } from "./DateRange";
@@ -42,6 +43,58 @@ export function Loading({ what = "Loading" }: { what?: string }) {
 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
+}
+
+/** A centred empty state with an illustration tile, a title and an optional call to action. */
+export function EmptyState({ icon: I, title, children, action }: { icon: LucideIcon; title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="card empty-state">
+      <div className="art" aria-hidden="true"><I size={30} strokeWidth={1.75} /></div>
+      <h3>{title}</h3>
+      {children && <p className="muted">{children}</p>}
+      {action}
+    </div>
+  );
+}
+
+/** A compact icon-only button. `label` is its accessible name and tooltip. */
+export function IconButton({ icon: I, label, onClick, tone, pressed }: { icon: LucideIcon; label: string; onClick: () => void; tone?: "danger"; pressed?: boolean }) {
+  return (
+    <button type="button" className={`icon-btn${tone ? ` ${tone}` : ""}${pressed ? " on" : ""}`} aria-label={label} title={label} onClick={onClick}>
+      <I size={17} strokeWidth={2} aria-hidden="true" />
+    </button>
+  );
+}
+
+const HUES = [222, 262, 330, 12, 32, 152, 190, 288];
+/** A stable hue for a name or id, so the same person or trip keeps its colour. */
+export function hueOf(s: string) {
+  let h = 0;
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return HUES[h % HUES.length];
+}
+
+export function Avatar({ name, size }: { name: string; size?: "lg" }) {
+  const letters = name.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?";
+  return (
+    <span className={`avatar${size ? ` ${size}` : ""}`} style={{ "--a": `hsl(${hueOf(name)} 62% 52%)` } as React.CSSProperties} aria-hidden="true">
+      {letters}
+    </span>
+  );
+}
+
+/** Section title with an icon and optional count and trailing action. */
+export function SectionHead({ icon: I, title, count, action, as: H = "h3" }: { icon?: LucideIcon; title: string; count?: number; action?: ReactNode; as?: "h3" | "h4" }) {
+  return (
+    <div className="section-head">
+      <H className="title-icon">
+        {I && <I size={19} aria-hidden="true" />}
+        {title}
+        {count !== undefined && <span className="count" aria-hidden="true">{count}</span>}
+      </H>
+      {action}
+    </div>
+  );
 }
 
 /** Only http(s) links are clickable: a stored `javascript:` URL must never become an href. `https` narrows that to https only (research sources). */
@@ -137,7 +190,7 @@ export function EntityForm({
         const opts = typeof f.options === "function" ? f.options(values) : f.options;
         const set = (v: string) => setValues((p) => ({ ...p, [f.key]: v }));
         return (
-          <div className="field" key={f.key}>
+          <div className={f.type === "textarea" || f.type === "city" ? "field wide" : "field"} key={f.key}>
             <label htmlFor={id}>{f.label}</label>
             {f.type === "city" ? (
               <CityInput
@@ -192,12 +245,12 @@ export function EntityForm({
           </div>
         );
       })}
-      <div className="row">
+      <div className="form-actions">
         <button type="submit" disabled={busy}>
           {submitLabel}
         </button>
         {onCancel && (
-          <button type="button" className="secondary" onClick={onCancel}>
+          <button type="button" className="ghost" onClick={onCancel}>
             Cancel
           </button>
         )}
@@ -234,6 +287,7 @@ export function CopyButton({ text, label = "Copy link" }: { text: string; label?
         }
       }}
     >
+      {done ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
       {done ? "Copied" : label}
     </button>
   );
@@ -255,7 +309,7 @@ export function Pane({ title, defaultOpen = false, children, id }: { title: stri
       <h4>
         <button type="button" className="bsec-toggle" aria-expanded={open} aria-controls={body} onClick={() => setOpen((o) => !o)}>
           <span className="bsec-title">{title}</span>
-          <span className="fold-chevron" aria-hidden="true">{open ? "▾" : "▸"}</span>
+          <span className="fold-chevron" aria-hidden="true"><ChevronDown size={18} /></span>
         </button>
       </h4>
       <div id={body} className="bsec-body" hidden={!open}>{children}</div>

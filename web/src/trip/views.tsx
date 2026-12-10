@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { BedDouble, Bus, CalendarDays, Car, Check, Clock, Link2, MapPin, Navigation, Plane, Shapes, Ship, Ticket, TrainFront, TramFront, UtensilsCrossed, type LucideIcon } from "lucide-react";
 import type { S } from "../api/client";
-import { eachDay, fmtDate, fmtLocal, fmtRange, nights } from "../lib/dates";
+import { config } from "../config";
+import { eachDay, fmtDate, fmtRange, nights } from "../lib/dates";
 import { CATEGORIES, lodgingForDate, sortStops, STATUS_LABEL, stopForDate } from "../lib/trip";
 import { useCountries } from "../lib/countries";
 import { Empty, SafeLink, Text } from "../ui";
@@ -10,22 +12,36 @@ import { Empty, SafeLink, Text } from "../ui";
 
 type CityStop = S["SharedStop"];
 
+export const MODE_ICON: Record<string, LucideIcon> = { flight: Plane, train: TrainFront, ferry: Ship, bus: Bus, car: Car, other: Navigation };
+export const CATEGORY_ICON: Record<string, LucideIcon> = { place: MapPin, activity: Ticket, food_drink: UtensilsCrossed, transit: TramFront, other: Shapes };
+
+/** A small country flag from the API. Hidden if the country has none. */
+export function Flag({ country }: { country?: string }) {
+  const [bad, setBad] = useState(false);
+  if (!country || bad || !/^[A-Z]{2}$/.test(country)) return null;
+  return <img className="flag-sm" src={`${config.apiBase}/meta/flags/${country}.svg`} alt="" width={22} height={15} loading="lazy" onError={() => setBad(true)} />;
+}
+
 export function CityList({ stops, actions, facts }: { stops: CityStop[]; actions?: (s: CityStop) => ReactNode; facts?: (s: CityStop) => ReactNode }) {
   const countries = useCountries();
   const countryName = (code?: string) => countries.find((c) => c.code === code)?.name ?? code;
   if (!stops.length) return <Empty>No cities yet.</Empty>;
+  const n = (s: CityStop) => nights(s.arrivalDate, s.departureDate);
   return (
-    <ol className="cards">
-      {sortStops(stops).map((s) => (
-        <li key={s.id} className="card">
-          <h4>{s.name}</h4>
-          <p className="muted">
-            {countryName(s.country)}
-            {s.country && (s.arrivalDate || s.departureDate) ? " · " : ""}
-            {fmtRange(s.arrivalDate, s.departureDate)}
-          </p>
-          {facts?.(s)}
-          <Text>{s.notes}</Text>
+    <ol className="cards route">
+      {sortStops(stops).map((s, i) => (
+        <li key={s.id} className="card entity">
+          <span className="lead num" aria-hidden="true">{i + 1}</span>
+          <div className="entity-body">
+            <h4>{s.name}</h4>
+            <div className="meta">
+              {s.country && <span><Flag country={s.country} />{countryName(s.country)}</span>}
+              {(s.arrivalDate || s.departureDate) && <span><CalendarDays size={15} aria-hidden="true" />{fmtRange(s.arrivalDate, s.departureDate)}</span>}
+              {n(s) ? <span className="chip">{n(s)} night{n(s) === 1 ? "" : "s"}</span> : null}
+            </div>
+          </div>
+          {facts && <div className="entity-extra">{facts(s)}</div>}
+          {s.notes && <div className="entity-extra"><Text>{s.notes}</Text></div>}
           {actions?.(s)}
         </li>
       ))}
@@ -42,21 +58,29 @@ export function LodgingList({ lodgings, stops, actions, emptyAction }: { lodging
         const n = nights(l.checkInDate, l.checkOutDate);
         const city = stops.find((s) => s.id === l.stopId)?.name;
         return (
-          <li key={l.id} className="card">
-            <h4>{l.name}</h4>
-            <p className="muted">
-              {city && `${city} · `}
-              {fmtRange(l.checkInDate, l.checkOutDate)}
-              {n ? ` · ${n} night${n === 1 ? "" : "s"}` : ""}
-            </p>
-            <p className="muted">
-              {l.checkInTime && `Check in ${l.checkInTime}`}
-              {l.checkInTime && l.checkOutTime && " · "}
-              {l.checkOutTime && `Check out ${l.checkOutTime}`}
-            </p>
-            <Text>{l.address}</Text>
-            <SafeLink url={l.url}>Link</SafeLink>
-            <Text>{l.notes}</Text>
+          <li key={l.id} className="card entity">
+            <span className="lead stay" aria-hidden="true"><BedDouble size={20} /></span>
+            <div className="entity-body">
+              <h4>{l.name}</h4>
+              <div className="meta">
+                {city && <span><MapPin size={15} aria-hidden="true" />{city}</span>}
+                {(l.checkInDate || l.checkOutDate) && <span><CalendarDays size={15} aria-hidden="true" />{fmtRange(l.checkInDate, l.checkOutDate)}</span>}
+                {n ? <span className="chip">{n} night{n === 1 ? "" : "s"}</span> : null}
+              </div>
+              {(l.checkInTime || l.checkOutTime) && (
+                <div className="meta">
+                  <span>
+                    <Clock size={15} aria-hidden="true" />
+                    {l.checkInTime && `Check in ${l.checkInTime}`}
+                    {l.checkInTime && l.checkOutTime && " · "}
+                    {l.checkOutTime && `Check out ${l.checkOutTime}`}
+                  </span>
+                </div>
+              )}
+              <Text>{l.address}</Text>
+              {l.url && <p><SafeLink url={l.url}>Link</SafeLink></p>}
+              <Text>{l.notes}</Text>
+            </div>
             {actions?.(l)}
           </li>
         );
@@ -65,26 +89,45 @@ export function LodgingList({ lodgings, stops, actions, emptyAction }: { lodging
   );
 }
 
+const timeOf = (dt?: string) => dt?.split("T")[1]?.slice(0, 5) ?? "";
+const dateOf = (dt?: string) => (dt ? fmtDate(dt.split("T")[0]) : "");
+
 export function LegList({ legs, actions, emptyAction }: { legs: S["SharedLeg"][]; actions?: (l: S["SharedLeg"]) => ReactNode; emptyAction?: ReactNode }) {
   if (!legs.length) return <Empty>No travel legs yet. {emptyAction}</Empty>;
   const sorted = [...legs].sort((a, b) => (a.departAt ?? "9999").localeCompare(b.departAt ?? "9999"));
   return (
     <ul className="cards">
-      {sorted.map((l) => (
-        <li key={l.id} className="card">
-          <h4>
-            {(l.mode ?? "other").replace(/^./, (c) => c.toUpperCase())}: {(l.from?.name ?? l.fromName) || "?"} to {(l.to?.name ?? l.toName) || "?"}
-          </h4>
-          <p className="muted">
-            {[l.carrier, l.number].filter(Boolean).join(" ")}
-            {(l.carrier || l.number) && l.departAt ? " · " : ""}
-            {l.departAt && `Departs ${fmtLocal(l.departAt)}`}
-            {l.arriveAt && ` · Arrives ${fmtLocal(l.arriveAt)}`}
-          </p>
-          <Text>{l.notes}</Text>
-          {actions?.(l)}
-        </li>
-      ))}
+      {sorted.map((l) => {
+        const Mode = MODE_ICON[l.mode ?? "other"] ?? Navigation;
+        return (
+          <li key={l.id} className="card entity">
+            <span className="lead go" aria-hidden="true"><Mode size={20} /></span>
+            <div className="entity-body">
+              <h4>
+                {(l.mode ?? "other").replace(/^./, (c) => c.toUpperCase())}: {(l.from?.name ?? l.fromName) || "?"} to {(l.to?.name ?? l.toName) || "?"}
+              </h4>
+              {(l.carrier || l.number) && <div className="meta"><span>{[l.carrier, l.number].filter(Boolean).join(" ")}</span></div>}
+              {(l.departAt || l.arriveAt) && (
+                <div className="leg-times">
+                  <div className="t">
+                    <small>Departs</small>
+                    <b>{timeOf(l.departAt) || "–"}</b>
+                    <span className="muted">{dateOf(l.departAt)}</span>
+                  </div>
+                  <span className="line" aria-hidden="true"><Mode size={16} /></span>
+                  <div className="t">
+                    <small>Arrives</small>
+                    <b>{timeOf(l.arriveAt) || "–"}</b>
+                    <span className="muted">{dateOf(l.arriveAt)}</span>
+                  </div>
+                </div>
+              )}
+              <Text>{l.notes}</Text>
+            </div>
+            {actions?.(l)}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -92,54 +135,70 @@ export function LegList({ legs, actions, emptyAction }: { legs: S["SharedLeg"][]
 export function StayByDay({ stops, lodgings, from, to, emptyAction }: { stops: S["SharedStop"][]; lodgings: S["SharedLodging"][]; from?: string; to?: string; emptyAction?: ReactNode }) {
   if (!from || !to || to < from) return <Empty>Add trip dates to see your lodging for each day. {emptyAction}</Empty>;
   return (
-    <table className="stay">
-      <caption className="sr-only">Lodging for each day</caption>
-      <thead>
-        <tr>
-          <th scope="col">Day</th>
-          <th scope="col">City</th>
-          <th scope="col">Staying</th>
-        </tr>
-      </thead>
-      <tbody>
-        {eachDay(from, to).map((d) => (
-          <tr key={d}>
-            <th scope="row">{fmtDate(d)}</th>
-            <td>{stopForDate(stops, d)?.name ?? ""}</td>
-            <td>{lodgingForDate(lodgings, d)?.name ?? ""}</td>
+    <div className="tablewrap">
+      <table className="stay">
+        <caption className="sr-only">Lodging for each day</caption>
+        <thead>
+          <tr>
+            <th scope="col">Day</th>
+            <th scope="col">City</th>
+            <th scope="col">Staying</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {eachDay(from, to).map((d) => (
+            <tr key={d}>
+              <th scope="row">{fmtDate(d)}</th>
+              <td>{stopForDate(stops, d)?.name ?? ""}</td>
+              <td>{lodgingForDate(lodgings, d)?.name ?? <span className="muted">—</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-export function ItemLine({ item, actions }: { item: S["SharedItem"]; actions?: ReactNode }) {
+/** One list item. With `onToggle`, the status circle is a button that marks the item done or not done. */
+export function ItemLine({ item, actions, onToggle }: { item: S["SharedItem"]; actions?: ReactNode; onToggle?: () => void }) {
   const status = item.status ?? "idea";
+  const done = status === "done";
+  const dot = `done-dot${done ? " on" : ""}${status === "skipped" ? " skip" : ""}`;
   return (
     <div className="item">
-      <div className="row wrap">
-        <strong className={status === "skipped" ? "struck" : undefined}>{item.title}</strong>
-        {status !== "idea" && <span className={`badge ${status}`}>{STATUS_LABEL[status]}</span>}
-        <SafeLink url={item.url}>Link</SafeLink>
+      {onToggle && status !== "skipped" ? (
+        <button type="button" className={`icon-btn ${dot}`} aria-label={done ? "Not done" : "Mark done"} title={done ? "Not done" : "Mark done"} aria-pressed={done} onClick={onToggle}>
+          <Check size={13} strokeWidth={3} aria-hidden="true" />
+        </button>
+      ) : (
+        <span className={dot} aria-hidden="true"><Check size={13} strokeWidth={3} /></span>
+      )}
+      <div className="item-main">
+        <div className="row wrap">
+          <strong className={status === "skipped" ? "struck" : undefined}>{item.title}</strong>
+          {status !== "idea" && <span className={`badge ${status}`}>{STATUS_LABEL[status]}</span>}
+          {item.url && <SafeLink url={item.url}><Link2 size={14} aria-hidden="true" /> Link</SafeLink>}
+        </div>
+        {item.address && <p className="muted">{item.address}</p>}
+        <Text>{item.notes}</Text>
+        {item.skipReason && <p className="muted">Skipped: {item.skipReason}</p>}
       </div>
-      {item.address && <p className="muted">{item.address}</p>}
-      <Text>{item.notes}</Text>
-      {item.skipReason && <p className="muted">Skipped: {item.skipReason}</p>}
       {actions}
     </div>
   );
 }
 
-function Tree({ items, parent, actions, depth }: { items: S["SharedItem"][]; parent?: string; actions?: (i: S["SharedItem"]) => ReactNode; depth: number }) {
+type Toggle = (i: S["SharedItem"]) => (() => void) | undefined;
+
+function Tree({ items, parent, actions, toggle, depth }: { items: S["SharedItem"][]; parent?: string; actions?: (i: S["SharedItem"]) => ReactNode; toggle?: Toggle; depth: number }) {
   const kids = items.filter((i) => (i.parentId ?? undefined) === parent).sort((a, b) => (a.rank ?? "").localeCompare(b.rank ?? "") || a.id.localeCompare(b.id));
   if (!kids.length || depth > 6) return null;
   return (
     <ul className="tree">
       {kids.map((i) => (
         <li key={i.id}>
-          <ItemLine item={i} actions={actions?.(i)} />
-          <Tree items={items} parent={i.id} actions={actions} depth={depth + 1} />
+          <ItemLine item={i} actions={actions?.(i)} onToggle={toggle?.(i)} />
+          <Tree items={items} parent={i.id} actions={actions} toggle={toggle} depth={depth + 1} />
         </li>
       ))}
     </ul>
@@ -147,7 +206,7 @@ function Tree({ items, parent, actions, depth }: { items: S["SharedItem"][]; par
 }
 
 /** Items of one city grouped by category, nested by parentId. Skipped items are shown by the caller. */
-export function ItemGroups({ items, actions }: { items: S["SharedItem"][]; actions?: (i: S["SharedItem"]) => ReactNode }) {
+export function ItemGroups({ items, actions, toggle }: { items: S["SharedItem"][]; actions?: (i: S["SharedItem"]) => ReactNode; toggle?: Toggle }) {
   return (
     <>
       {CATEGORIES.map((c) => {
@@ -156,10 +215,11 @@ export function ItemGroups({ items, actions }: { items: S["SharedItem"][]; actio
         // A child whose parent is in another list is shown at the top of its own category.
         const roots = inCat.map((i) => (i.parentId && catIds.has(i.parentId) ? i : { ...i, parentId: undefined }));
         if (!inCat.length) return null;
+        const Icon = CATEGORY_ICON[c.value] ?? Shapes;
         return (
           <section key={c.value} aria-label={c.label}>
-            <h5>{c.label}</h5>
-            <Tree items={roots} actions={actions} depth={0} />
+            <h5><Icon size={14} aria-hidden="true" />{c.label}</h5>
+            <Tree items={roots} actions={actions} toggle={toggle} depth={0} />
           </section>
         );
       })}

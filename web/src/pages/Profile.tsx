@@ -4,7 +4,8 @@ import { errorMessage } from "../api/client";
 import { logout } from "../auth/auth";
 import { countryOptions, useCountries } from "../lib/countries";
 import { HomeCityPicker } from "../HomeCity";
-import { Banner, Empty, EntityForm, Loading, useLoad } from "../ui";
+import { Avatar, Banner, Empty, EntityForm, IconButton, Loading, SectionHead, useLoad } from "../ui";
+import { LogOut, TriangleAlert, UserRound, Users, X } from "lucide-react";
 
 export function Profile() {
   const countries = useCountries();
@@ -30,12 +31,17 @@ export function Profile() {
   const u = me.data!;
   return (
     <div className="stack">
-      <h2>Profile</h2>
-      <p className="muted">{u.email}</p>
+      <div className="profile-head">
+        <Avatar name={u.displayName || u.email || u.id} size="lg" />
+        <div>
+          <h2>Profile</h2>
+          <p className="muted">{u.email}</p>
+        </div>
+      </div>
       {msg && <Banner kind={msg.kind}>{msg.text}</Banner>}
 
-      <section>
-        <h3>About you</h3>
+      <section className="panel">
+        <SectionHead icon={UserRound} title="About you" />
         <EntityForm
           initial={{ displayName: u.displayName, homeCountry: u.homeCountry }}
           fields={[
@@ -52,25 +58,26 @@ export function Profile() {
           }}
         />
         {u.homeCurrency && <p className="muted">Home currency: {u.homeCurrency}</p>}
+        <div style={{ maxWidth: 720, marginTop: "1rem" }}>
         <HomeCityPicker
           initial={u.homeCity ? `${u.homeCity.name}, ${u.homeCity.countryName}` : ""}
           onSaved={() => { setMsg({ kind: "info", text: "Home city saved." }); void me.reload(); }}
         />
+        </div>
       </section>
 
-      <section>
-        <h3>Travel companions</h3>
+      <section className="panel">
+        <SectionHead icon={Users} title="Travel companions" count={comps.data?.length} />
         <p className="muted">Companions are added as editors to every new trip you create, unless the trip is private. Existing trips are not changed.</p>
         {comps.data?.length === 0 && <Empty>No companions yet.</Empty>}
         <ul className="cards">
           {comps.data?.map((c) => (
-            <li key={c.id} className="card row between">
-              <span>
-                {c.email} {c.status === "pending" && <span className="badge">waiting for sign-in</span>}
+            <li key={c.id} className="person">
+              <Avatar name={c.email} />
+              <span className="who">
+                <span>{c.email} {c.status === "pending" && <span className="badge">waiting for sign-in</span>}</span>
               </span>
-              <button className="secondary small danger" onClick={() => void run(() => api.removeCompanion(c.id), comps.reload)}>
-                Remove
-              </button>
+              <IconButton icon={X} label="Remove" tone="danger" onClick={() => void run(() => api.removeCompanion(c.id), comps.reload)} />
             </li>
           ))}
         </ul>
@@ -90,12 +97,13 @@ export function Profile() {
       </section>
 
       {addedBy.data && addedBy.data.length > 0 && (
-        <section>
-          <h3>People who add you to their trips</h3>
+        <section className="panel">
+          <SectionHead icon={Users} title="People who add you to their trips" />
           <ul className="cards">
             {addedBy.data.map((a) => (
-              <li key={a.ownerId} className="card row between">
-                <span>{a.displayName || a.ownerId}</span>
+              <li key={a.ownerId} className="person">
+                <Avatar name={a.displayName || a.ownerId} />
+                <span className="who">{a.displayName || a.ownerId}</span>
                 <button className="secondary small" onClick={() => void run(() => api.stopAutoAddBy(a.ownerId), addedBy.reload, "You will not be added to their new trips.")}>
                   Stop adding me
                 </button>
@@ -105,15 +113,15 @@ export function Profile() {
         </section>
       )}
 
-      <section>
-        <h3>Account</h3>
-        <div className="row">
-          <button className="secondary" onClick={logout}>Sign out</button>
+      <section className="panel danger-zone">
+        <h3 className="title-icon"><TriangleAlert size={19} aria-hidden="true" />Account</h3>
+        <div className="row wrap" style={{ marginBottom: ".75rem" }}>
+          <button className="secondary" onClick={logout}><LogOut size={16} aria-hidden="true" />Sign out</button>
         </div>
         {confirmDelete ? (
           <div className="banner error" role="alert">
             <span>This deletes your account and every trip you own. Other people lose access to those trips. It cannot be undone.</span>
-            <button className="danger" onClick={() => void run(() => api.deleteMe(), () => logout())}>Yes, delete everything</button>
+            <button className="danger solid" onClick={() => void run(() => api.deleteMe(), () => logout())}>Yes, delete everything</button>
             <button className="secondary" onClick={() => setConfirmDelete(false)}>Keep my account</button>
           </div>
         ) : (
