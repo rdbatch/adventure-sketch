@@ -107,7 +107,7 @@ export function CityInput({
               pick(c);
             }}
           >
-            {c.name}, {c.countryName} <small className="muted">{c.timezone}</small>
+            {c.name}, {c.countryName}
           </li>
         ))}
       </ul>
