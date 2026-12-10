@@ -75,8 +75,13 @@ export function Lodging() {
 
 /** Form values to a leg body: `from` and `to` as `{name, cityId?}` (null clears one on update). */
 function legBody(v: Record<string, string>, update: boolean) {
-  const { from: _f, to: _t, fromCityId: _fc, toCityId: _tc, ...rest } = v;
+  const { from: _f, to: _t, fromCityId: _fc, toCityId: _tc, departDate, arriveDate, departTime, arriveTime, ...rest } = v;
   void [_f, _t, _fc, _tc];
+  // The form picks dates with the range picker and times apart; the API wants "YYYY-MM-DDTHH:MM" (local, as written),
+  // or a bare date when the time is not known.
+  const at = (d?: string, t?: string) => (d ? (t ? `${d}T${t}` : d) : "");
+  rest.departAt = at(departDate, departTime);
+  rest.arriveAt = at(arriveDate, arriveTime);
   const body: Record<string, unknown> = toBody(rest, update ? { update: true, keep: KEEP } : {});
   for (const k of ["from", "to"]) {
     const p = placeBody(v, k);
@@ -85,17 +90,38 @@ function legBody(v: Record<string, string>, update: boolean) {
   return body;
 }
 
+/** The leg as form values: departAt and arriveAt split into a date and a time. */
+function legInitial(l: S["Leg"]) {
+  // Older data may carry seconds or an offset: keep only the date and HH:MM.
+  const split = (x?: string) => ({ date: x?.slice(0, 10) ?? "", time: x && x.length > 10 ? x.slice(11, 16) : "" });
+  const d = split(l.departAt);
+  const a = split(l.arriveAt);
+  return { ...l, departDate: d.date, departTime: d.time, arriveDate: a.date, arriveTime: a.time };
+}
+
+/** A time needs a day: say so instead of dropping it. */
+const legFormError = (v: Record<string, string>) =>
+  (v.departTime && !v.departDate) || (v.arriveTime && !v.arriveDate) ? "Pick the travel dates first: a time needs a day." : undefined;
+
+const earliest = (...d: (string | undefined)[]) => d.filter((x): x is string => !!x).sort()[0];
+const latest = (...d: (string | undefined)[]) => d.filter((x): x is string => !!x).sort().reverse()[0];
+
 export function Legs() {
   const { trip, canEdit, mutate } = useTrip();
   const [params] = useSearchParams();
   const [adding, setAdding] = useState(params.get("add") === "1"); // from an empty Summary section
   const [editId, setEditId] = useState<string>();
+  const [formError, setFormError] = useState<string>();
   const fields: FieldSpec[] = [
     { key: "mode", label: "How", type: "select", options: MODES.map((m) => ({ value: m, label: m })) },
     { key: "from", label: "From", type: "place", hint: "Pick a city or type any place, such as an airport." },
     { key: "to", label: "To", type: "place", hint: "Pick a city or type any place, such as an airport." },
-    { key: "departAt", label: "Departs (local time)", type: "datetime-local" },
-    { key: "arriveAt", label: "Arrives (local time)", type: "datetime-local" },
+    // Same picker as the city dates, limited to the trip window and opening on the trip start.
+    { key: "departDate", key2: "arriveDate", label: "Travel dates", type: "dateRange", hint: "Click the departure day, then the arrival day. Click the same day twice for a same-day trip.",
+      // The window is the trip, widened to the leg's own days so an older leg outside it can still be edited.
+      min: (v) => (trip.startDate ? earliest(trip.startDate, v.departDate, v.arriveDate) : undefined), max: (v) => (trip.endDate ? latest(trip.endDate, v.departDate, v.arriveDate) : undefined), initialMonth: trip.startDate, suggestStart: trip.startDate },
+    { key: "departTime", label: "Departs (local time)", type: "time" },
+    { key: "arriveTime", label: "Arrives (local time)", type: "time" },
     { key: "carrier", label: "Carrier" },
     { key: "number", label: "Flight or train number" },
     { key: "confirmation", label: "Confirmation number" },
@@ -103,6 +129,7 @@ export function Legs() {
   ];
   return (
     <div className="stack">
+      {formError && <div className="banner error" role="alert">{formError}</div>}
       <LegList
         legs={trip.legs ?? []}
         actions={(l) => {
@@ -111,9 +138,12 @@ export function Legs() {
           return editId === l.id ? (
             <EntityForm
               fields={fields}
-              initial={cur}
+              initial={legInitial(cur)}
               onCancel={() => setEditId(undefined)}
               onSubmit={async (v) => {
+                const err = legFormError(v);
+                setFormError(err);
+                if (err) return;
                 if (await mutate(() => api.updateLeg(trip.id, l.id, { ...legBody(v, true), version: cur.version } as S["LegUpdate"]))) setEditId(undefined);
               }}
             />
@@ -137,6 +167,9 @@ export function Legs() {
             submitLabel="Add leg"
             onCancel={() => setAdding(false)}
             onSubmit={async (v) => {
+              const err = legFormError(v);
+              setFormError(err);
+              if (err) return;
               if (await mutate(() => api.createLeg(trip.id, legBody(v, false) as S["LegInput"]))) setAdding(false);
             }}
           />
