@@ -77,7 +77,7 @@ describe("share page", () => {
   it("a city's day by day does not pick up days from other cities' legs", async () => {
     const t = trip(["summary", "legs", "days"]);
     // give Tokyo one planned day
-    t.days.push({ version: 1, date: "2026-04-02", title: "Walk" });
+    t.days.push({ version: 1, date: "2026-04-02", stopId: "s1", title: "Walk" });
     open();
     await screen.findByRole("heading", { name: "Tokyo" });
     const lists = document.querySelectorAll("ol.days");

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import { api } from "../api/api";
 import { errorMessage, type S } from "../api/client";
 import type { Detail } from "../api/types";
@@ -123,7 +124,7 @@ function Collapsible({ id, title, status, children }: { id: string; title: strin
         <button type="button" className="bsec-toggle" aria-expanded={open} aria-controls={body} onClick={() => setOpen((o) => !o)}>
           <span className="bsec-title">{title}</span>
           {status}
-          <span className="fold-chevron" aria-hidden="true">{open ? "▾" : "▸"}</span>
+          <span className="fold-chevron" aria-hidden="true"><ChevronDown size={18} /></span>
         </button>
       </h3>
       <div id={body} className="bsec-body" hidden={!open}>{children}</div>
@@ -492,7 +493,7 @@ export function BriefingPage() {
   const homeName = me.data?.homeCity?.name;
   return (
     <div className="stack briefing">
-      <p><Link to={`/trips/${tripId}`}>Back to {trip.data?.name ?? "the trip"}</Link></p>
+      <Link className="back" to={`/trips/${tripId}`}><ArrowLeft size={16} aria-hidden="true" />Back to {trip.data?.name ?? "the trip"}</Link>
       <h2 className="sr-only">Destination Briefing{stop ? `: ${stop.name}` : ""}</h2>
       {error && <Banner>{error}</Banner>}
       {h && <BriefingHeader h={h} homeName={homeName} arrival={stop?.arrivalDate} departure={stop?.departureDate} />}

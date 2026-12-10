@@ -3,7 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../api/api";
 import type { S } from "../api/client";
 import { MODES } from "../lib/trip";
-import { EntityForm, placeBody, toBody, type FieldSpec } from "../ui";
+import { EntityForm, IconButton, placeBody, toBody, type FieldSpec } from "../ui";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useTrip } from "./context";
 import { LegList, LodgingList } from "./views";
 
@@ -44,20 +45,20 @@ export function Lodging() {
               }}
             />
           ) : (
-            <div className="row">
-              {cur.confirmation && <span className="muted">Confirmation: {cur.confirmation}</span>}
-              <button className="secondary small" onClick={() => setEditId(l.id)}>
-                Edit
-              </button>
-              <button className="secondary small danger" onClick={() => window.confirm(`Delete ${l.name}?`) && void mutate(() => api.deleteLodging(trip.id, l.id))}>
-                Delete
-              </button>
-            </div>
+            <>
+              <div className="actions">
+                <IconButton icon={Pencil} label="Edit" onClick={() => setEditId(l.id)} />
+                <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => window.confirm(`Delete ${l.name}?`) && void mutate(() => api.deleteLodging(trip.id, l.id))} />
+              </div>
+              {cur.confirmation && <p className="entity-extra muted">Confirmation: <code>{cur.confirmation}</code></p>}
+            </>
           );
         }}
       />
       {canEdit &&
         (adding ? (
+          <div className="editor">
+          <h3>New lodging</h3>
           <EntityForm
             fields={fields}
             submitLabel="Add lodging"
@@ -66,8 +67,9 @@ export function Lodging() {
               if (await mutate(() => api.createLodging(trip.id, toBody(v) as S["LodgingInput"]))) setAdding(false);
             }}
           />
+          </div>
         ) : (
-          <button onClick={() => setAdding(true)}>Add lodging</button>
+          <button className="add-btn" onClick={() => setAdding(true)}><Plus size={18} aria-hidden="true" />Add lodging</button>
         ))}
     </div>
   );
@@ -113,7 +115,7 @@ export function Legs() {
   const [editId, setEditId] = useState<string>();
   const [formError, setFormError] = useState<string>();
   const fields: FieldSpec[] = [
-    { key: "mode", label: "How", type: "select", options: MODES.map((m) => ({ value: m, label: m })) },
+    { key: "mode", label: "How", type: "select", options: MODES.map((m) => ({ value: m, label: m.replace(/^./, (c) => c.toUpperCase()) })) },
     { key: "from", label: "From", type: "place", hint: "Pick a city or type any place, such as an airport." },
     { key: "to", label: "To", type: "place", hint: "Pick a city or type any place, such as an airport." },
     // Same picker as the city dates, limited to the trip window and opening on the trip start.
@@ -148,22 +150,23 @@ export function Legs() {
               }}
             />
           ) : (
-            <div className="row">
-              {cur.confirmation && <span className="muted">Confirmation: {cur.confirmation}</span>}
-              <button className="secondary small" onClick={() => setEditId(l.id)}>
-                Edit
-              </button>
-              <button className="secondary small danger" onClick={() => window.confirm("Delete this leg?") && void mutate(() => api.deleteLeg(trip.id, l.id))}>
-                Delete
-              </button>
-            </div>
+            <>
+              <div className="actions">
+                <IconButton icon={Pencil} label="Edit" onClick={() => setEditId(l.id)} />
+                <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => window.confirm("Delete this leg?") && void mutate(() => api.deleteLeg(trip.id, l.id))} />
+              </div>
+              {cur.confirmation && <p className="entity-extra muted">Confirmation: <code>{cur.confirmation}</code></p>}
+            </>
           );
         }}
       />
       {canEdit &&
         (adding ? (
+          <div className="editor">
+          <h3>New travel leg</h3>
           <EntityForm
             fields={fields}
+            initial={{ mode: "flight" }}
             submitLabel="Add leg"
             onCancel={() => setAdding(false)}
             onSubmit={async (v) => {
@@ -173,8 +176,9 @@ export function Legs() {
               if (await mutate(() => api.createLeg(trip.id, legBody(v, false) as S["LegInput"]))) setAdding(false);
             }}
           />
+          </div>
         ) : (
-          <button onClick={() => setAdding(true)}>Add a travel leg</button>
+          <button className="add-btn" onClick={() => setAdding(true)}><Plus size={18} aria-hidden="true" />Add a travel leg</button>
         ))}
     </div>
   );

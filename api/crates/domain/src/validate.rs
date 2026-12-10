@@ -120,6 +120,20 @@ fn order(a: &Option<String>, b: &Option<String>, what: &str) -> ApiResult<()> {
     Ok(())
 }
 
+/// Cover colours: one or two "#rrggbb" values.
+pub fn cover_colors(v: &Option<Vec<String>>) -> ApiResult<()> {
+    let Some(c) = v else { return Ok(()) };
+    let hex = |s: &String| {
+        s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+    };
+    if c.is_empty() || c.len() > 2 || !c.iter().all(hex) {
+        return Err(ApiError::bad(
+            "coverColors must be one or two #rrggbb colours",
+        ));
+    }
+    Ok(())
+}
+
 pub fn trip(name_: &str, start: &Option<String>, end: &Option<String>) -> ApiResult<()> {
     name("name", name_, 200)?;
     date("startDate", start)?;

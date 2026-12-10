@@ -145,6 +145,7 @@ opt! {
         #[serde(default, skip_serializing_if = "Option::is_none")] pub start_date: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub end_date: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub cover_colors: Option<Vec<String>>,
         pub version: u64,
         pub private: bool,
         pub role: Role,
@@ -160,6 +161,8 @@ opt! {
         pub role: Role,
         pub private: bool,
         #[serde(default)] pub cities: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub cover_colors: Option<Vec<String>>,
+
     }
     pub struct Stop {
         pub id: String,
@@ -529,6 +532,7 @@ opt! {
         #[serde(default, skip_serializing_if = "Option::is_none")] pub start_date: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub end_date: Option<String>,
         pub sections: Vec<Section>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub cover_colors: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub stops: Option<Vec<SharedStop>>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub items: Option<Vec<SharedItem>>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub lodgings: Option<Vec<SharedLodging>>,

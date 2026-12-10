@@ -106,7 +106,7 @@ export class AdventureSketchStack extends Stack {
       partitionKey: { name: "GSI1PK", type: dynamodb.AttributeType.STRING },
       sortKey: { name: "GSI1SK", type: dynamodb.AttributeType.STRING },
       projectionType: dynamodb.ProjectionType.INCLUDE,
-      nonKeyAttributes: ["tripId", "role", "tripName", "startDate", "endDate", "cities", "private"],
+      nonKeyAttributes: ["tripId", "role", "tripName", "startDate", "endDate", "cities", "coverColors", "private"],
     });
     this.table.addGlobalSecondaryIndex({
       indexName: "GSI2",

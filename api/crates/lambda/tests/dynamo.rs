@@ -53,6 +53,7 @@ async fn table_has_the_designed_indexes_and_projections() {
             "GSI1",
             vec![
                 "cities",
+                "coverColors",
                 "endDate",
                 "private",
                 "role",

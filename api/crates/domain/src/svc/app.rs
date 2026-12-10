@@ -55,6 +55,9 @@ pub struct TripMeta {
     pub end_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// One or two "#rrggbb" colours for the trip's cover gradient.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_colors: Option<Vec<String>>,
     pub version: u64,
     pub private: bool,
     pub owner_id: String,
@@ -70,6 +73,7 @@ impl TripMeta {
             start_date: self.start_date.clone(),
             end_date: self.end_date.clone(),
             description: self.description.clone(),
+            cover_colors: self.cover_colors.clone(),
             version: self.version,
             private: self.private,
             role,
@@ -533,6 +537,9 @@ impl App {
             set(&mut r, "endDate", d.as_str());
         }
         set(&mut r, "cities", json!(cities));
+        if let Some(c) = &meta.cover_colors {
+            set(&mut r, "coverColors", json!(c));
+        }
         set(&mut r, "private", meta.private);
         set(&mut r, "joinedAt", self.now_s());
         set(&mut r, "GSI1PK", user_pk(uid));

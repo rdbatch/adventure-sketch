@@ -35,3 +35,33 @@ export function localToday(): string {
   const n = new Date();
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
 }
+
+/** A compact range for cards: "Mar 20 – 30, 2027", "Mar 28 – Apr 2, 2027", "Dec 30, 2026 – Jan 4, 2027". */
+export function fmtShortRange(a?: string, b?: string): string {
+  const o = (d: string, opt: Intl.DateTimeFormatOptions) => parse(d).toLocaleDateString(undefined, { ...opt, timeZone: "UTC" });
+  if (!isDate(a)) return isDate(b) ? `until ${o(b, { month: "short", day: "numeric", year: "numeric" })}` : "";
+  if (!isDate(b)) return `from ${o(a, { month: "short", day: "numeric", year: "numeric" })}`;
+  const [ya, ma] = [a.slice(0, 4), a.slice(5, 7)];
+  const [yb, mb] = [b.slice(0, 4), b.slice(5, 7)];
+  if (ya !== yb) return `${o(a, { month: "short", day: "numeric", year: "numeric" })} – ${o(b, { month: "short", day: "numeric", year: "numeric" })}`;
+  if (ma !== mb) return `${o(a, { month: "short", day: "numeric" })} – ${o(b, { month: "short", day: "numeric" })}, ${yb}`;
+  return `${o(a, { month: "short", day: "numeric" })} – ${o(b, { day: "numeric" })}, ${yb}`;
+}
+
+/** Where a trip sits relative to today: "In 3 days", "Tomorrow", "Happening now", "Ended", or "" without dates. */
+export function tripWhen(a?: string, b?: string, today = localToday()): string {
+  if (!isDate(a)) return "";
+  if (today < a) {
+    const n = diffDays(today, a);
+    return n === 1 ? "Tomorrow" : n < 60 ? `In ${n} days` : n < 365 ? `In ${Math.round(n / 30)} months` : "In over a year";
+  }
+  if (!isDate(b) || today <= b) return "Happening now";
+  return "Ended";
+}
+
+/** Weekday, day of month and month of a date, for the day badge. */
+export function dayParts(d: string) {
+  const dt = parse(d);
+  const f = (opt: Intl.DateTimeFormatOptions) => dt.toLocaleDateString(undefined, { ...opt, timeZone: "UTC" });
+  return { dow: f({ weekday: "short" }), day: f({ day: "numeric" }), month: f({ month: "short" }) };
+}

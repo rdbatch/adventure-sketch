@@ -4,6 +4,7 @@ import { errorMessage, type S } from "./api/client";
 import { CityInput } from "./CityInput";
 import { useAuthed } from "./auth/auth";
 import { Banner } from "./ui";
+import { House } from "lucide-react";
 
 /** City typeahead that saves homeCityId. The server sets the home country and currency from the city. */
 export function HomeCityPicker({ initial, label = "Home city", onSaved }: { initial?: string; label?: string; onSaved: (u: S["User"]) => void }) {
@@ -63,7 +64,7 @@ export function HomeCityPrompt() {
   };
   return (
     <section className="card home-prompt" aria-label="Set your home city">
-      <h3>Where do you live?</h3>
+      <h3><House size={20} aria-hidden="true" />Where do you live?</h3>
       <p>Pick your home city so we can show the time difference to each city on your trips. You can skip this and set it later in your profile.</p>
       <HomeCityPicker onSaved={() => close(false)} />
       <button type="button" className="secondary" onClick={() => close(true)}>Skip for now</button>

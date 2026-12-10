@@ -30,6 +30,7 @@ impl App {
                 start_date: None,
                 end_date: None,
                 description: None,
+                cover_colors: None,
                 version: 1,
                 private: false,
                 owner_id: String::new(),
@@ -130,6 +131,9 @@ impl App {
                             .collect()
                     })
                     .unwrap_or_default(),
+                cover_colors: r
+                    .get("coverColors")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok()),
             })
             .collect();
         Ok((items, page.next))
@@ -151,6 +155,14 @@ impl App {
         let description = opt("description");
         validate::trip(&name, &start, &end)?;
         validate::len("description", &description, 5000)?;
+        let cover_colors: Option<Vec<String>> = match body.get("coverColors") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                serde_json::from_value(v.clone())
+                    .map_err(|_| ApiError::bad("coverColors must be an array of strings"))?,
+            ),
+        };
+        validate::cover_colors(&cover_colors)?;
         let private = match body.get("private") {
             None | Some(Value::Null) => false,
             Some(Value::Bool(b)) => *b,
@@ -189,6 +201,7 @@ impl App {
             start_date: start,
             end_date: end,
             description,
+            cover_colors,
             version: 1,
             private,
             owner_id: uid.into(),
@@ -345,9 +358,17 @@ impl App {
         let m: TripMeta = merge(
             &base,
             body,
-            &["name", "startDate", "endDate", "description", "private"],
+            &[
+                "name",
+                "startDate",
+                "endDate",
+                "description",
+                "private",
+                "coverColors",
+            ],
         )?;
         validate::trip(&m.name, &m.start_date, &m.end_date)?;
+        validate::cover_colors(&m.cover_colors)?;
         validate::len("description", &m.description, 5000)?;
         self.store
             .put(row_of(&m, &trip_pk(tid), "META"), Cond::Version(version))

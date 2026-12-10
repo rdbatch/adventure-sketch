@@ -51,9 +51,9 @@ test("city card: country name, language, zone, offset text, briefing link", asyn
   await page.goto(`/trips/${trip}/summary`);
   const card = (name: string) => page.locator("li.card").filter({ has: page.getByRole("heading", { name, exact: true }) });
   const tokyo = card("Tokyo");
-  await expect(tokyo).toContainText("Japan ·"); // country name in the date line
+  await expect(tokyo.locator(".meta")).toContainText("Japan"); // country name next to the dates
   await expect(tokyo).not.toContainText(/\bJP\b/);
-  await expect(tokyo.getByText("Japanese")).toBeVisible();
+  await expect(tokyo).not.toContainText("Japanese"); // language lives on the briefing, not the card
   await expect(tokyo).not.toContainText("JPY"); // currency lives on the briefing, not the card
   await expect(tokyo).toContainText("Asia/Tokyo");
   await expect(tokyo.getByTestId("tz-diff")).toHaveText("16 hours ahead of Seattle");

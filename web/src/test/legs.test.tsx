@@ -63,7 +63,8 @@ describe("travel legs form and day by day", () => {
     await screen.findByText(/Departs/);
     expect(t.legs[0].departAt).toBe("2026-02-28");
     expect(t.legs[0].arriveAt).toBe("2026-02-28");
-    expect(screen.getByText(/Departs .*Feb 28/)).not.toHaveTextContent(/\d\d:\d\d/);
+    const leg = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Feb 28"))!;
+    expect(leg.querySelector(".t")).not.toHaveTextContent(/\d\d:\d\d/);
   });
 
   it("editing a leg outside the trip window, with seconds, keeps its days and time", async () => {

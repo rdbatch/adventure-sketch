@@ -1972,6 +1972,70 @@ async fn legs_store_places_and_old_fields_map_both_ways() {
         .is_err());
 }
 
+// ---------------------------------------------------------------------------------------------
+// cover colours
+
+#[tokio::test]
+async fn cover_colors_set_list_share_clear() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    let tid = trip_with(&e, "own", json!({"coverColors": ["#0ea5e9", "#4f46e5"]})).await;
+    let (list, _) = e.app.list_trips("own", None, None).await.unwrap();
+    assert_eq!(
+        list[0].cover_colors.as_deref(),
+        Some(&["#0ea5e9".to_string(), "#4f46e5".to_string()][..])
+    );
+
+    for bad in [
+        json!([]),
+        json!(["red"]),
+        json!(["#000000", "#111111", "#222222"]),
+        json!("#000000"),
+    ] {
+        assert_eq!(
+            e.app
+                .update_trip("own", &tid, &obj(json!({"version": 1, "coverColors": bad})))
+                .await
+                .unwrap_err()
+                .status(),
+            400,
+            "{bad}"
+        );
+    }
+    let t = e
+        .app
+        .update_trip(
+            "own",
+            &tid,
+            &obj(json!({"version": 1, "coverColors": ["#F97316"]})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(t.cover_colors, Some(vec!["#F97316".to_string()]));
+    let link = e
+        .app
+        .create_share_link("own", &tid, &obj(json!({"sections": ["lodging"]})))
+        .await
+        .unwrap();
+    assert_eq!(
+        e.app.shared_trip(&link.token).await.unwrap().cover_colors,
+        Some(vec!["#F97316".to_string()])
+    );
+
+    let t = e
+        .app
+        .update_trip(
+            "own",
+            &tid,
+            &obj(json!({"version": 2, "coverColors": null})),
+        )
+        .await
+        .unwrap();
+    assert!(t.cover_colors.is_none());
+    let (list, _) = e.app.list_trips("own", None, None).await.unwrap();
+    assert!(list[0].cover_colors.is_none());
+}
+
 #[tokio::test]
 async fn leg_times_accept_a_bare_date_and_reject_other_shapes() {
     let e = env();
