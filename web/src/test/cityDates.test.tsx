@@ -101,7 +101,7 @@ describe("add a city", () => {
     const name = screen.getByLabelText("City or place name");
     await user.type(name, "tok");
     const opt = await screen.findByRole("option", { name: /Tokyo, Japan/ });
-    expect(opt).toHaveTextContent("Asia/Tokyo");
+    expect(opt).not.toHaveTextContent("Asia/Tokyo");
     await user.click(opt);
     expect(name).toHaveValue("Tokyo");
     expect(screen.getByLabelText("Country")).toHaveValue("JP");
