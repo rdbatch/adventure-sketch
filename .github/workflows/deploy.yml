@@ -2,17 +2,14 @@ name: Deploy
 
 # Deploys only. Nothing is compiled here: the Lambdas and the web build come from the artifacts of a successful
 # Build run on main (artifact names end with the commit sha).
-# - After Build succeeds on a push to main: deploys DEV automatically.
-# - Manual run (Run workflow, from main): choose stage dev or prod, and optionally a Build run id or a commit sha.
-#   prod is never automatic. The `prod` environment asks for ONE approval per release (see .github/SETTINGS.md).
+# Manual only (workflow_dispatch, from main): choose stage dev or prod, and optionally a Build run id or a commit sha
+# (default: the head of main, which needs a successful Build). Nothing deploys by itself after a merge.
+#   gh workflow run Deploy -R rdbatch/adventure-sketch --ref main -f stage=dev
+# The `prod` environment asks for ONE approval per release (see .github/SETTINGS.md).
 # The account id is the secret ACCOUNT_ID of the GitHub environment (dev or prod), read only by the `deploy` job.
 # The environment name must match the OIDC trust (repo:rdbatch/adventure-sketch:environment:<stage>).
 
 on:
-  workflow_run:
-    workflows: [Build]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       stage:
@@ -33,17 +30,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.stage || 'dev' }}
+  group: deploy-${{ inputs.stage }}
   cancel-in-progress: false
 
 jobs:
   resolve:
     # No AWS access. Picks the Build run whose artifacts are deployed and fails clearly when there is none.
-    # workflow_dispatch: only from main. workflow_run: only Build runs of a push to main that succeeded.
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
+    # Only from main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     permissions:
       actions: read
@@ -57,35 +51,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          EVENT: ${{ github.event_name }}
-          WR_ID: ${{ github.event.workflow_run.id }}
-          WR_SHA: ${{ github.event.workflow_run.head_sha }}
           IN_STAGE: ${{ inputs.stage }}
           IN_RUN: ${{ inputs['run-id'] }}
           IN_SHA: ${{ inputs.sha }}
           MAIN_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = workflow_run ]; then
-            stage=dev; run_id=$WR_ID; sha=$WR_SHA
+          stage=$IN_STAGE
+          if [ -n "$IN_RUN" ]; then
+            [[ "$IN_RUN" =~ ^[0-9]+$ ]] || { echo "::error::run-id must be a number"; exit 1; }
+            run_id=$IN_RUN
           else
-            stage=$IN_STAGE
-            if [ -n "$IN_RUN" ]; then
-              [[ "$IN_RUN" =~ ^[0-9]+$ ]] || { echo "::error::run-id must be a number"; exit 1; }
-              run_id=$IN_RUN
-            else
-              sha=${IN_SHA:-$MAIN_SHA}
-              [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character commit sha"; exit 1; }
-              run_id=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?head_sha=$sha&event=push&branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
-              [ -n "$run_id" ] || { echo "::error::No successful Build run on main for $sha. Wait for Build to finish or fix it."; exit 1; }
-            fi
-            # Only a successful Build of a push to main may be deployed.
-            run=$(gh api "repos/$REPO/actions/runs/$run_id" --jq '[.conclusion, .event, .head_branch, .head_sha, .path] | @tsv')
-            IFS=$'\t' read -r concl ev br sha path <<<"$run"
-            if [ "$concl" != success ] || [ "$ev" != push ] || [ "$br" != main ] || [[ "$path" != .github/workflows/build.yml* ]]; then
-              echo "::error::Build run $run_id is not a successful Build of a push to main (conclusion=$concl event=$ev branch=$br)."
-              exit 1
-            fi
+            sha=${IN_SHA:-$MAIN_SHA}
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character commit sha"; exit 1; }
+            run_id=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?head_sha=$sha&event=push&branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+            [ -n "$run_id" ] || { echo "::error::No successful Build run on main for $sha. Wait for Build to finish or fix it."; exit 1; }
+          fi
+          # Only a successful Build of a push to main may be deployed.
+          run=$(gh api "repos/$REPO/actions/runs/$run_id" --jq '[.conclusion, .event, .head_branch, .head_sha, .path] | @tsv')
+          IFS=$'\t' read -r concl ev br sha path <<<"$run"
+          if [ "$concl" != success ] || [ "$ev" != push ] || [ "$br" != main ] || [[ "$path" != .github/workflows/build.yml* ]]; then
+            echo "::error::Build run $run_id is not a successful Build of a push to main (conclusion=$concl event=$ev branch=$br)."
+            exit 1
           fi
           {
             echo "stage=$stage"

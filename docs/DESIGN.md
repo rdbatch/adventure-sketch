@@ -300,7 +300,7 @@ Rules:
 ## 12. CI/CD
 
 - `ci.yml`: on pull request and push to main. Runs `make setup`, builds the Lambdas (see 14), then `make test` and `make build`. It also runs `redocly lint docs/openapi.yaml` and the web `npm run gen` diff check.
-- `deploy.yml` (infra owns it): after CI passes on main, deploy `dev` (account from the `ACCOUNT_ID` secret of the GitHub environment `dev`) automatically. Steps: build Lambdas, `cdk deploy`, read CDK outputs, build web with the `VITE_*` values, sync to S3, invalidate CloudFront. Prod deploys only by manual approval through the GitHub `prod` environment, which has its own `ACCOUNT_ID`.
+- `deploy.yml` (infra owns it): runs only when started by hand (`gh workflow run Deploy -R rdbatch/adventure-sketch --ref main -f stage=dev`, or the Actions UI), after Build has passed on the chosen `main` commit (account from the `ACCOUNT_ID` secret of the GitHub environment). Steps: build Lambdas, `cdk deploy`, read CDK outputs, build web with the `VITE_*` values, sync to S3, invalidate CloudFront. Prod uses the same manual run with stage `prod`, plus one approval through the GitHub `prod` environment, which has its own `ACCOUNT_ID`.
 - AWS access uses GitHub OIDC: an IAM role per account trusts `token.actions.githubusercontent.com` for `repo:rdbatch/adventure-sketch` and the matching environment. No long-lived keys.
 - The CDK stack has a `stage` (`dev` or `prod`). The app builds one stage per run: env `STAGE` and `ACCOUNT_ID`. All stages deploy to us-east-2 (see 15).
 
