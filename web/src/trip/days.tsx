@@ -111,7 +111,9 @@ export function DayList({
   dayActions?: (date: string, day?: S["SharedDay"]) => ReactNode;
   entryActions?: (date: string, e: S["SharedDayEntry"]) => ReactNode;
 }) {
-  const all = Array.from(new Set([...dates, ...days.map((d) => d.date)])).sort();
+  // A travel day outside the city dates (a leg on the day before the first city) still gets its own day.
+  const legDates = legs.flatMap((l) => [l.departAt?.slice(0, 10), l.arriveAt?.slice(0, 10)]).filter((d): d is string => !!d);
+  const all = Array.from(new Set([...dates, ...days.map((d) => d.date), ...legDates])).sort();
   const undated = stops.filter((s) => !s.arrivalDate && !s.departureDate);
   const fix = summaryHref ? (
     <>
@@ -155,6 +157,7 @@ export function DayList({
                 {fmtDate(date)}
                 {isToday && <span className="badge today-badge">Today</span>}
                 {on.length > 0 && <span className="muted"> · {cityHeading(on)}</span>}
+                {on.length === 0 && dayLegs.length > 0 && <span className="muted"> · Travel day</span>}
               </h4>
               <CityRoles on={on} />
               <Logistics lodgings={stays} legs={dayLegs} stops={stops} date={date} split={on.length > 1 || stays.length > 1} />

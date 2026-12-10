@@ -124,8 +124,9 @@ test("trip dates, cities, lists, lodging, travel, day entries, skip", async () =
   await p.getByLabel("From", { exact: true }).fill("Tokyo");
   await p.getByRole("option", { name: /^Tokyo, Japan/ }).first().click();
   await p.getByLabel("To", { exact: true }).fill("Kyoto station"); // free text is fine
-  await p.getByLabel("Departs (local time)").fill(`${iso(2)}T09:00`);
-  await p.getByLabel("Arrives (local time)").fill(`${iso(2)}T11:30`);
+  await pickRange(p, "Travel dates", iso(2), iso(2));
+  await p.getByLabel("Departs (local time)").fill("09:00");
+  await p.getByLabel("Arrives (local time)").fill("11:30");
   await p.getByRole("button", { name: "Add leg" }).click();
   await expect(p.getByText(/Tokyo/).first()).toBeVisible();
   await shot(p, "06-travel");

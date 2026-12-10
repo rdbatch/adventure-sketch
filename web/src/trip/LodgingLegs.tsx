@@ -77,14 +77,26 @@ export function Lodging() {
 
 /** Form values to a leg body: `from` and `to` as `{name, cityId?}` (null clears one on update). */
 function legBody(v: Record<string, string>, update: boolean) {
-  const { from: _f, to: _t, fromCityId: _fc, toCityId: _tc, ...rest } = v;
+  const { from: _f, to: _t, fromCityId: _fc, toCityId: _tc, departDate, arriveDate, departTime, arriveTime, ...rest } = v;
   void [_f, _t, _fc, _tc];
+  // The form picks dates with the range picker and times apart; the API wants "YYYY-MM-DDTHH:MM" (local, as written).
+  // shortcut: a date without a time is sent as 00:00 (the API requires a time). Make the time optional there if that confuses.
+  const at = (d?: string, t?: string) => (d ? `${d}T${t || "00:00"}` : "");
+  rest.departAt = at(departDate, departTime);
+  rest.arriveAt = at(arriveDate, arriveTime);
   const body: Record<string, unknown> = toBody(rest, update ? { update: true, keep: KEEP } : {});
   for (const k of ["from", "to"]) {
     const p = placeBody(v, k);
     if (p || update) body[k] = p;
   }
   return body;
+}
+
+/** The leg as form values: departAt and arriveAt split into a date and a time. */
+function legInitial(l: S["Leg"]) {
+  const [dd, dt] = (l.departAt ?? "").split("T");
+  const [ad, at] = (l.arriveAt ?? "").split("T");
+  return { ...l, departDate: dd, departTime: dt, arriveDate: ad, arriveTime: at };
 }
 
 export function Legs() {
@@ -96,8 +108,10 @@ export function Legs() {
     { key: "mode", label: "How", type: "select", options: MODES.map((m) => ({ value: m, label: m.replace(/^./, (c) => c.toUpperCase()) })) },
     { key: "from", label: "From", type: "place", hint: "Pick a city or type any place, such as an airport." },
     { key: "to", label: "To", type: "place", hint: "Pick a city or type any place, such as an airport." },
-    { key: "departAt", label: "Departs (local time)", type: "datetime-local" },
-    { key: "arriveAt", label: "Arrives (local time)", type: "datetime-local" },
+    // Same picker as the city dates, limited to the trip window and opening on the trip start.
+    { key: "departDate", key2: "arriveDate", label: "Travel dates", type: "dateRange", min: () => trip.startDate, max: () => trip.endDate, initialMonth: trip.startDate, suggestStart: trip.startDate },
+    { key: "departTime", label: "Departs (local time)", type: "time" },
+    { key: "arriveTime", label: "Arrives (local time)", type: "time" },
     { key: "carrier", label: "Carrier" },
     { key: "number", label: "Flight or train number" },
     { key: "confirmation", label: "Confirmation number" },
@@ -113,7 +127,7 @@ export function Legs() {
           return editId === l.id ? (
             <EntityForm
               fields={fields}
-              initial={cur}
+              initial={legInitial(cur)}
               onCancel={() => setEditId(undefined)}
               onSubmit={async (v) => {
                 if (await mutate(() => api.updateLeg(trip.id, l.id, { ...legBody(v, true), version: cur.version } as S["LegUpdate"]))) setEditId(undefined);
