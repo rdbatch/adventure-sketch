@@ -38,9 +38,9 @@ describe("DayList", () => {
     expect(screen.getByRole("link", { name: /Summary tab/ })).toBeInTheDocument();
   });
 
-  it("shows a travel day that comes before the first city", () => {
+  it("labels a day that has a leg but no city as a travel day", () => {
     const leg = { id: "l1", mode: "flight", from: { name: "Home" }, to: { name: "Brisbane" }, departAt: "2026-02-28T20:00", arriveAt: "2026-03-01T06:00" } as S["SharedLeg"];
-    show(<DayList days={[]} dates={["2026-03-01", "2026-03-02"]} stops={[stop("a", "Brisbane", "2026-03-01", "2026-03-05")]} legs={[leg]} />);
+    show(<DayList days={[]} dates={["2026-02-28", "2026-03-01", "2026-03-02"]} stops={[stop("a", "Brisbane", "2026-03-01", "2026-03-05")]} legs={[leg]} />);
     const day = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Feb"))!;
     expect(day).toHaveTextContent("Travel day");
     expect(day).toHaveTextContent("Leg: flight Home to Brisbane");

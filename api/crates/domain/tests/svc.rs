@@ -1971,3 +1971,32 @@ async fn legs_store_places_and_old_fields_map_both_ways() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn leg_times_accept_a_bare_date_and_reject_other_shapes() {
+    let e = env();
+    login(&e, "own", "own@x.com").await;
+    let tid = trip_with(&e, "own", json!({"name": "T"})).await;
+    for ok in ["2026-04-01", "2026-04-01T09:30"] {
+        let l = e
+            .app
+            .create_leg("own", &tid, &obj(json!({"departAt": ok})))
+            .await
+            .unwrap();
+        assert_eq!(l.depart_at.as_deref(), Some(ok));
+    }
+    for bad in [
+        "2026-04-01T09",
+        "2026-13-01",
+        "2026-04-01T09:30:00",
+        "04/01/2026",
+    ] {
+        assert!(
+            e.app
+                .create_leg("own", &tid, &obj(json!({"departAt": bad})))
+                .await
+                .is_err(),
+            "{bad}"
+        );
+    }
+}
