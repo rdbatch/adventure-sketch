@@ -4,11 +4,12 @@ import { api } from "../api/api";
 import { countryOptions, useCountries } from "../lib/countries";
 import { fmtRange, isDate } from "../lib/dates";
 import { suggestedMonthDate } from "../DateRange";
-import { Empty, EntityForm, IconButton, SectionHead, toBody, Text, useLoad, type FieldSpec } from "../ui";
-import { Ban, BedDouble, MapPin, Pencil, Plus, Route, Trash2 } from "lucide-react";
+import { EntityForm, IconButton, SectionHead, toBody, Text, useLoad, type FieldSpec } from "../ui";
+import { BedDouble, MapPin, Pencil, Plus, Route, Trash2 } from "lucide-react";
 import { useTrip } from "./context";
 import { CityFacts } from "./CityFacts";
-import { CityList, LegList, LodgingList, StayByDay, ItemLine } from "./views";
+import { CoverPicker, sameColors } from "./cover";
+import { CityList, LegList, LodgingList, StayByDay } from "./views";
 import type { S } from "../api/client";
 
 const allZones = (): string[] => (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
@@ -38,6 +39,7 @@ export function stopFields(countries: S["CountryMeta"][], trip?: { startDate?: s
 function TripHeader({ editing, setEditing }: { editing: boolean; setEditing: (v: boolean) => void }) {
   const { trip, canEdit, isOwner, mutate } = useTrip();
   const [isPrivate, setPrivate] = useState(trip.private);
+  const [colors, setColors] = useState<string[] | null>(trip.coverColors ?? null);
   if (!editing)
     return (
       <div className="row between wrap">
@@ -65,7 +67,10 @@ function TripHeader({ editing, setEditing }: { editing: boolean; setEditing: (v:
           { key: "startDate", key2: "endDate", label: "Trip dates", type: "dateRange" },
           { key: "description", label: "Description", type: "textarea" },
         ]}
-        onCancel={() => setEditing(false)}
+        onCancel={() => {
+          setColors(trip.coverColors ?? null);
+          setEditing(false);
+        }}
         onSubmit={async (v) => {
           const body: S["TripUpdate"] = {
             version: trip.version,
@@ -75,18 +80,20 @@ function TripHeader({ editing, setEditing }: { editing: boolean; setEditing: (v:
             description: v.description || null,
           };
           if (isOwner && isPrivate !== trip.private) body.private = isPrivate;
+          if (!sameColors(colors, trip.coverColors)) body.coverColors = colors?.length ? colors : null;
           if (await mutate(() => api.updateTrip(trip.id, body))) setEditing(false);
         }}
-      />
-      {isOwner && (
-        <label className="switch">
-          <input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} />
-          <span className="switch-text">
-            <span>Private (travel companions are not added automatically)</span>
-            <small className="muted"> Applies when you press Save above.</small>
-          </span>
-        </label>
-      )}
+      >
+        <CoverPicker tripId={trip.id} value={colors} onChange={setColors} />
+        {isOwner && (
+          <label className="switch">
+            <input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} />
+            <span className="switch-text">
+              <span>Private (travel companions are not added automatically)</span>
+            </span>
+          </label>
+        )}
+      </EntityForm>
     </>
   );
 }
@@ -102,7 +109,6 @@ export function Summary() {
   const stops = trip.stops ?? [];
   // Empty-state buttons for people who can edit. They open the add form on the tab that owns it.
   const goAdd = (tab: string, label: string) => canEdit && <button className="small" onClick={() => nav(`/trips/${trip.id}/${tab}?add=1`)}>{label}</button>;
-  const skipped = (trip.items ?? []).filter((i) => i.status === "skipped");
 
   return (
     <div className="stack">
@@ -158,27 +164,12 @@ export function Summary() {
         <SectionHead icon={BedDouble} title="Lodging" count={(trip.lodgings ?? []).length} />
         <LodgingList lodgings={trip.lodgings ?? []} stops={stops} emptyAction={goAdd("lodging", "Add lodging")} />
         <h4 className="title-icon" style={{ margin: "1.25rem 0 .6rem" }}>Day by day</h4>
-        <StayByDay stops={stops} lodgings={trip.lodgings ?? []} from={trip.startDate} to={trip.endDate} emptyAction={canEdit && <button className="small" onClick={() => { setEditingTrip(true); window.scrollTo({ top: 0 }); }}>Add trip dates</button>} />
+        <StayByDay stops={stops} lodgings={trip.lodgings ?? []} legs={trip.legs ?? []} from={trip.startDate} to={trip.endDate} emptyAction={canEdit && <button className="small" onClick={() => { setEditingTrip(true); window.scrollTo({ top: 0 }); }}>Add trip dates</button>} />
       </section>
 
       <section>
         <SectionHead icon={Route} title="Getting around" count={(trip.legs ?? []).length} />
         <LegList legs={trip.legs ?? []} emptyAction={goAdd("travel", "Add travel")} />
-      </section>
-
-      <section>
-        <SectionHead icon={Ban} title="Skipped" />
-        {skipped.length ? (
-          <ul className="plain">
-            {skipped.map((i) => (
-              <li key={i.id}>
-                <ItemLine item={i} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Empty>Nothing skipped.</Empty>
-        )}
       </section>
     </div>
   );

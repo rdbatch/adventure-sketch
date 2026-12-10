@@ -39,7 +39,7 @@ EventBridge daily ──> Lambda "fx-refresh" ──> open.er-api.com ──> Dy
 | Entity | Key fields |
 |---|---|
 | User | id (Cognito sub), email, displayName, homeCountry, homeCurrency, homeCityId |
-| Trip | id, name, startDate?, endDate?, description?, private, ownerId, version |
+| Trip | id, name, startDate?, endDate?, description?, coverColors? (one or two `#rrggbb`, the cover gradient; also on the trip list and share pages), private, ownerId, version |
 | Member | tripId, userId, role (owner/editor/viewer), denormalized trip name, dates, cities, private |
 | Pending member | tripId, id `pend_<ulid>`, email, role |
 | Invite | id, token, tripId, email, role, expiresAt (single use, bound to one verified email) |

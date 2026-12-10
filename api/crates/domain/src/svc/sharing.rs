@@ -192,6 +192,7 @@ pub fn build_shared_trip(b: &Bundle, sections: &[Section]) -> SharedTrip {
         start_date: b.meta.start_date.clone().filter(|_| has(Section::Summary)),
         end_date: b.meta.end_date.clone().filter(|_| has(Section::Summary)),
         sections: sections.to_vec(),
+        cover_colors: b.meta.cover_colors.clone(),
         stops: (!stops.is_empty()).then(|| stops.clone()),
         items: (has(Section::Lists) || has(Section::Skipped)).then(|| items.clone()),
         lodgings: has(Section::Lodging).then(|| b.lodgings.iter().map(shared_lodging).collect()),

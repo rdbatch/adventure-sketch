@@ -2,10 +2,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { applyTheme, storedTheme } from "./theme";
 import { initRum } from "./rum";
 import { ErrorBoundary } from "./rum/ErrorBoundary";
 import "@fontsource-variable/inter";
 import "./styles.css";
+
+applyTheme(storedTheme()); // before first paint
 
 async function start() {
   if (import.meta.env.VITE_MOCK === "true") {

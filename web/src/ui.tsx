@@ -60,7 +60,7 @@ export function EmptyState({ icon: I, title, children, action }: { icon: LucideI
 /** A compact icon-only button. `label` is its accessible name and tooltip. */
 export function IconButton({ icon: I, label, onClick, tone, pressed }: { icon: LucideIcon; label: string; onClick: () => void; tone?: "danger"; pressed?: boolean }) {
   return (
-    <button type="button" className={`icon-btn${tone ? ` ${tone}` : ""}${pressed ? " on" : ""}`} aria-label={label} title={label} onClick={onClick}>
+    <button type="button" className={`icon-btn${tone ? ` ${tone}` : ""}${pressed ? " on" : ""}`} aria-label={label} data-tip={label} onClick={onClick}>
       <I size={17} strokeWidth={2} aria-hidden="true" />
     </button>
   );
@@ -144,8 +144,11 @@ export function EntityForm({
   submitLabel = "Save",
   onSubmit,
   onCancel,
+  children,
 }: {
   fields: FieldSpec[];
+  /** Extra controls shown after the fields, before the buttons. */
+  children?: ReactNode;
   initial?: object;
   submitLabel?: string;
   onSubmit: (values: Record<string, string>) => Promise<unknown> | unknown;
@@ -245,6 +248,7 @@ export function EntityForm({
           </div>
         );
       })}
+      {children}
       <div className="form-actions">
         <button type="submit" disabled={busy}>
           {submitLabel}

@@ -14,7 +14,7 @@ import { Avatar, Banner, Loading } from "../ui";
 import { ArrowLeft, BedDouble, CalendarDays, LayoutDashboard, ListChecks, Lock, MapPin, Moon, Route, Share2 } from "lucide-react";
 import { fmtShortRange, nights, tripWhen } from "../lib/dates";
 import { sortStops } from "../lib/trip";
-import { coverStyle } from "./Trips";
+import { coverStyle } from "../trip/cover";
 
 const TABS = [
   { id: "summary", label: "Summary", icon: LayoutDashboard, el: <Summary /> },
@@ -31,7 +31,7 @@ function Hero({ trip }: { trip: Detail }) {
   const when = tripWhen(trip.startDate, trip.endDate);
   const people = (trip.members ?? []).map((m) => m.displayName || m.email || m.id);
   return (
-    <header className="hero" style={coverStyle(trip.id)}>
+    <header className="hero" style={coverStyle(trip.id, trip.coverColors)}>
       <Link className="back" to="/"><ArrowLeft size={16} aria-hidden="true" />All trips</Link>
       <h2>{trip.name}</h2>
       <div className="hero-row">

@@ -925,6 +925,8 @@ export interface components {
             /** Format: date */
             endDate?: string;
             description?: string;
+            /** @description One or two colours for the trip cover gradient. */
+            coverColors?: string[];
             /**
              * @description If true, Travel Companions are NOT auto-added
              * @default false
@@ -941,6 +943,8 @@ export interface components {
             /** Format: date */
             endDate?: string | null;
             description?: string | null;
+            /** @description One or two colours for the trip cover gradient. */
+            coverColors?: string[] | null;
             /** @description Owner only */
             private?: boolean;
         };
@@ -952,6 +956,8 @@ export interface components {
             /** Format: date */
             endDate?: string;
             description?: string;
+            /** @description One or two colours for the trip cover gradient. */
+            coverColors?: string[];
             version: number;
             private: boolean;
             role: components["schemas"]["Role"];
@@ -971,6 +977,8 @@ export interface components {
             role: components["schemas"]["Role"];
             private: boolean;
             cities?: string[];
+            /** @description One or two colours for the trip cover gradient. */
+            coverColors?: string[];
         };
         TripDetail: components["schemas"]["Trip"] & {
             members?: components["schemas"]["Member"][];
@@ -1282,6 +1290,8 @@ export interface components {
             startDate?: string;
             /** Format: date */
             endDate?: string;
+            /** @description One or two colours for the trip cover gradient. */
+            coverColors?: string[];
             sections: components["schemas"]["Section"][];
             stops?: components["schemas"]["SharedStop"][];
             items?: components["schemas"]["SharedItem"][];

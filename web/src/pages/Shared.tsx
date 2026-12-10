@@ -11,7 +11,7 @@ import { ItemGroups, ItemLine, LegList, LodgingList } from "../trip/views";
 import { Banner, Loading, Pane, Text, useLoad } from "../ui";
 import { CalendarDays, Eye, MapPin } from "lucide-react";
 import { fmtShortRange } from "../lib/dates";
-import { coverStyle } from "./Trips";
+import { coverStyle } from "../trip/cover";
 import { Flag } from "../trip/views";
 
 const BRIEFING_ORDER = ["transit", "airport", "crime", "plugs", "weather", "customs", "laws", "holidays", "dish"] as const;
@@ -101,7 +101,7 @@ export function Shared() {
 
   return (
     <div className="stack share">
-      <header className="hero share-hero" style={coverStyle(token)}>
+      <header className="hero share-hero" style={coverStyle(token, t.coverColors)}>
         <h2>{t.name}</h2>
         <div className="meta">
           {has("summary") && (t.startDate || t.endDate) && <span><CalendarDays size={16} aria-hidden="true" />{fmtShortRange(t.startDate, t.endDate)}</span>}

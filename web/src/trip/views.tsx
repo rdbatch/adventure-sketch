@@ -132,7 +132,34 @@ export function LegList({ legs, actions, emptyAction }: { legs: S["SharedLeg"][]
   );
 }
 
-export function StayByDay({ stops, lodgings, from, to, emptyAction }: { stops: S["SharedStop"][]; lodgings: S["SharedLodging"][]; from?: string; to?: string; emptyAction?: ReactNode }) {
+const legFrom = (l: S["SharedLeg"]) => (l.from?.name ?? l.fromName) || "?";
+const legTo = (l: S["SharedLeg"]) => (l.to?.name ?? l.toName) || "?";
+
+/** A leg as a small pill: mode icon and "From → To". */
+export function LegPill({ leg }: { leg: S["SharedLeg"] }) {
+  const Mode = MODE_ICON[leg.mode ?? "other"] ?? Navigation;
+  const time = timeOf(leg.departAt);
+  return (
+    <span className="leg-pill" title={time ? `Departs ${time}` : undefined}>
+      <Mode size={13} aria-hidden="true" />
+      <span className="sr-only">{leg.mode ?? "travel"}: </span>
+      {legFrom(leg)} → {legTo(leg)}
+    </span>
+  );
+}
+
+/** The legs to show on a day: by departure date, or by arrival date when the departure is outside the table. */
+function legsForDay(legs: S["SharedLeg"][], date: string, from: string, to: string) {
+  return legs
+    .filter((l) => {
+      const d = l.departAt?.slice(0, 10);
+      const a = l.arriveAt?.slice(0, 10);
+      return d === date || (a === date && (!d || d < from || d > to));
+    })
+    .sort((x, y) => (x.departAt ?? "").localeCompare(y.departAt ?? ""));
+}
+
+export function StayByDay({ stops, lodgings, legs = [], from, to, emptyAction }: { stops: S["SharedStop"][]; lodgings: S["SharedLodging"][]; legs?: S["SharedLeg"][]; from?: string; to?: string; emptyAction?: ReactNode }) {
   if (!from || !to || to < from) return <Empty>Add trip dates to see your lodging for each day. {emptyAction}</Empty>;
   return (
     <div className="tablewrap">
@@ -148,7 +175,12 @@ export function StayByDay({ stops, lodgings, from, to, emptyAction }: { stops: S
         <tbody>
           {eachDay(from, to).map((d) => (
             <tr key={d}>
-              <th scope="row">{fmtDate(d)}</th>
+              <th scope="row">
+                <span className="day-cell">
+                  {fmtDate(d)}
+                  {legsForDay(legs, d, from, to).map((l) => <LegPill key={l.id} leg={l} />)}
+                </span>
+              </th>
               <td>{stopForDate(stops, d)?.name ?? ""}</td>
               <td>{lodgingForDate(lodgings, d)?.name ?? <span className="muted">—</span>}</td>
             </tr>
@@ -167,7 +199,7 @@ export function ItemLine({ item, actions, onToggle }: { item: S["SharedItem"]; a
   return (
     <div className="item">
       {onToggle && status !== "skipped" ? (
-        <button type="button" className={`icon-btn ${dot}`} aria-label={done ? "Not done" : "Mark done"} title={done ? "Not done" : "Mark done"} aria-pressed={done} onClick={onToggle}>
+        <button type="button" className={`icon-btn ${dot}`} aria-label={done ? "Not done" : "Mark done"} data-tip={done ? "Mark not done" : "Mark done"} aria-pressed={done} onClick={onToggle}>
           <Check size={13} strokeWidth={3} aria-hidden="true" />
         </button>
       ) : (

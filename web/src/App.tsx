@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Link, NavLink, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { LogOut, Map as MapIcon, UserRound } from "lucide-react";
 import { recordPage } from "./rum";
+import { ThemeMenu } from "./theme";
 import { logout, useAuthed } from "./auth/auth";
 import { AuthCallback, InviteAccept, Login, RequireAuth } from "./pages/Auth";
 import { HomeCityPrompt } from "./HomeCity";
@@ -29,11 +30,13 @@ function Layout() {
       <a className="skip" href="#main">Skip to content</a>
       <header className="top">
         <Link to="/" className="brand"><BrandMark /><span className="brand-text">Adventure Sketch</span></Link>
+        {!authed && <ThemeMenu />}
         {authed && (
           <nav aria-label="Main" className="mainnav">
             <NavLink to="/" className={`navlink${onTrips ? " active" : ""}`} end><MapIcon size={17} aria-hidden="true" /><span className="label">Trips</span></NavLink>
             <NavLink to="/profile" className={({ isActive }) => `navlink${isActive ? " active" : ""}`}><UserRound size={17} aria-hidden="true" /><span className="label">Profile</span></NavLink>
-            <button className="icon-btn" onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={17} aria-hidden="true" /></button>
+            <ThemeMenu />
+            <button className="icon-btn" onClick={logout} aria-label="Sign out" data-tip="Sign out"><LogOut size={17} aria-hidden="true" /></button>
           </nav>
         )}
       </header>
@@ -58,7 +61,7 @@ export default function App() {
     <PageViews />
     <Routes>
       {/* Public: no login, no app chrome. */}
-      <Route path="/s/:token" element={<><header className="top"><span className="brand"><BrandMark /><span className="brand-text">Adventure Sketch</span></span></header><main id="main"><Shared /></main></>} />
+      <Route path="/s/:token" element={<><header className="top"><span className="brand"><BrandMark /><span className="brand-text">Adventure Sketch</span></span><ThemeMenu /></header><main id="main"><Shared /></main></>} />
       <Route element={<Layout />}>
         <Route path="/login" element={<Login />} />
         <Route path="/auth/callback" element={<AuthCallback />} />

@@ -4,13 +4,9 @@ import { ArrowLeft, CalendarDays, Compass, Lock, MapPin, Plus, Users } from "luc
 import { api } from "../api/api";
 import { errorMessage } from "../api/client";
 import { fmtShortRange, tripWhen } from "../lib/dates";
-import { Banner, EmptyState, hueOf, Loading, useLoad } from "../ui";
+import { Banner, EmptyState, Loading, useLoad } from "../ui";
 
-/** A trip's cover colours, stable per trip. */
-export const coverStyle = (id: string): React.CSSProperties => {
-  const h = hueOf(id);
-  return { background: `linear-gradient(135deg, hsl(${h} 78% 56%) 0%, hsl(${(h + 48) % 360} 72% 52%) 100%)` };
-};
+import { coverStyle } from "../trip/cover";
 
 export function TripList() {
   const { data, error, loading } = useLoad(api.trips, []);
@@ -37,7 +33,7 @@ export function TripList() {
             const when = tripWhen(t.startDate, t.endDate);
             return (
               <li key={t.id} className="card trip-card">
-                <div className="trip-cover" style={coverStyle(t.id)} aria-hidden="true">
+                <div className="trip-cover" style={coverStyle(t.id, t.coverColors)} aria-hidden="true">
                   <span className="cover-icon"><Compass size={26} strokeWidth={1.5} /></span>
                   {when && <span className="when">{when}</span>}
                 </div>
