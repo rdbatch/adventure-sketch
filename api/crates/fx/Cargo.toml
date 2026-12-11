@@ -20,7 +20,7 @@ thiserror = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 aws-config = { version = "1", default-features = false, features = ["rustls", "behavior-version-latest", "rt-tokio"] }
-aws-sdk-dynamodb = { version = "1", default-features = false, features = ["rustls", "rt-tokio", "behavior-version-latest"] }
+aws-sdk-dynamodb = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
 lambda_runtime = "0.13"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "json"] }
