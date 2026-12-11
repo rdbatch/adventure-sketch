@@ -307,6 +307,30 @@ export class AdventureSketchStack extends Stack {
       }),
     );
 
+    // Background retry of failed research sections: every 30 minutes (the shortest back-off), starts at most a
+    // few jobs whose back-off has passed, through the same per-key lock, search cap and queue as the API.
+    // It only scans and queues; the research Lambda above does the work. No reserved concurrency.
+    const retryFn = new lambda.Function(this, "ResearchRetryFn", {
+      ...commonFn,
+      functionName: `adventure-sketch-${stage}-research-retry`,
+      code: code("research-retry"),
+      memorySize: 256,
+      timeout: Duration.seconds(60),
+      environment: {
+        TABLE_NAME: this.table.tableName,
+        QUEUE_URL: queue.queueUrl,
+        DAILY_SEARCH_CAP: String(props.dailySearchCap ?? 300),
+        RETRY_MAX_PER_RUN: "5",
+        STAGE: stage,
+      },
+    });
+    this.table.grantReadWriteData(retryFn);
+    queue.grantSendMessages(retryFn);
+    new events.Rule(this, "ResearchRetryEvery30Min", {
+      schedule: events.Schedule.rate(Duration.minutes(30)),
+      targets: [new targets.LambdaFunction(retryFn, { retryAttempts: 0 })],
+    });
+
     const fxFn = new lambda.Function(this, "FxRefreshFn", {
       ...commonFn,
       functionName: `adventure-sketch-${stage}-fx-refresh`,
@@ -544,7 +568,7 @@ export class AdventureSketchStack extends Stack {
     if (props.alarmEmail) alarmTopic.addSubscription(new subs.EmailSubscription(props.alarmEmail));
     this.observability = new Observability(this, "Observability", {
       stage, region: this.region, alarmTopic, notify: !!props.alarmEmail,
-      apiFn, researchFn, fxFn, table: this.table, queue, dlq, httpApi: this.httpApi, distribution: this.distribution,
+      apiFn, researchFn, retryFn, fxFn, table: this.table, queue, dlq, httpApi: this.httpApi, distribution: this.distribution,
       userPool: this.userPool, userPoolClientId: this.userPoolClient.userPoolClientId,
       bedrockModelId: modelId, dailyJobCap: props.dailyJobCap ?? 50, dailySearchCap: props.dailySearchCap ?? 300,
     });

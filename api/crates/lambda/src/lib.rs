@@ -7,6 +7,7 @@ pub mod dynamo;
 pub mod obs;
 pub mod origin;
 pub mod pool;
+pub mod retry;
 pub mod wiring;
 
 use adventure_sketch_domain::{countries, ApiError, App, Health, Identity};

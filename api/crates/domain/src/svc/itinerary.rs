@@ -127,10 +127,11 @@ impl App {
     }
 
     async fn stop_research(&self, uid: &str, st: &Stop) {
-        if let (Some(c), Ok((home, _))) = (st.country.as_deref(), self.home_of(uid).await) {
+        let home = self.home_of(uid).await.ok().and_then(|(h, _)| h);
+        if let Some(c) = st.country.as_deref() {
             self.research_hook(home.as_deref(), c).await;
         }
-        self.briefing_hook(st).await;
+        self.briefing_hook(st, home.as_deref()).await;
     }
 
     pub async fn update_stop(

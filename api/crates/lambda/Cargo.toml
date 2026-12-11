@@ -11,6 +11,11 @@ name = "adventure_sketch_lambda"
 name = "api"
 path = "src/main.rs"
 
+# Scheduled retry of failed research sections (every 30 minutes).
+[[bin]]
+name = "research-retry"
+path = "src/bin/research_retry.rs"
+
 [dependencies]
 adventure-sketch-metrics = { path = "../metrics" }
 adventure-sketch-domain.workspace = true
@@ -27,6 +32,7 @@ aws-sdk-sqs = { version = "1", default-features = false, features = ["rustls", "
 chrono.workspace = true
 adventure-sketch-fx = { path = "../fx" }
 adventure-sketch-research = { path = "../research" }
+lambda_runtime = "0.13"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["time"] }

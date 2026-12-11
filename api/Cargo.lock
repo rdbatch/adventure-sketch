@@ -57,6 +57,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "lambda_http",
+ "lambda_runtime",
  "serde",
  "serde_json",
  "tokio",

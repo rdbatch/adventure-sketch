@@ -120,7 +120,7 @@ jobs:
       - name: Unpack Lambdas
         run: |
           mkdir -p api/target && tar -C api/target -xzf lambdas/lambdas.tgz
-          for bin in api research fx-refresh; do
+          for bin in api research research-retry fx-refresh; do
             test -f "api/target/lambda/$bin/bootstrap" || { echo "::error::Build artifact has no $bin/bootstrap"; exit 1; }
           done
       - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0

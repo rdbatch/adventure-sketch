@@ -33,8 +33,14 @@ fn stop_range(st: &Stop) -> (Option<NaiveDate>, Option<NaiveDate>) {
     (a.or(d), d.or(a))
 }
 
-/// Every pooled key of a stop (plugs are static).
-pub fn stop_keys(st: &Stop, city_id: &str, today: NaiveDate) -> Vec<ResearchKey> {
+/// Every pooled key of a stop (plugs are static). `home` is the viewer's home country: money, customs
+/// and laws are keyed by it (shared by everyone with the same home), the rest by place only.
+pub fn stop_keys(
+    st: &Stop,
+    city_id: &str,
+    today: NaiveDate,
+    home: Option<&str>,
+) -> Vec<ResearchKey> {
     let Some(country) = st.country.as_deref() else {
         return vec![];
     };
@@ -48,7 +54,7 @@ pub fn stop_keys(st: &Stop, city_id: &str, today: NaiveDate) -> Vec<ResearchKey>
                 }
             }
             s if s.is_city() => keys.push(ResearchKey::new(s, city_id, None)),
-            s => keys.push(ResearchKey::new(s, country, None)),
+            s => keys.push(ResearchKey::new(s, country, None).with_home(home)),
         }
     }
     keys
@@ -115,9 +121,10 @@ impl App {
     }
 
     /// Hook for stop writes: research the stop's city and country once for everybody.
-    pub async fn briefing_hook(&self, st: &Stop) {
+    /// `home` is the home country of the user who wrote the stop.
+    pub async fn briefing_hook(&self, st: &Stop, home: Option<&str>) {
         if let Some(cid) = stop_city_id(st) {
-            let keys = stop_keys(st, &cid, self.now().date_naive());
+            let keys = stop_keys(st, &cid, self.now().date_naive(), home);
             self.ensure_keys(&keys).await;
         }
     }
@@ -246,8 +253,15 @@ impl App {
         let sections = match (&city, st.country.as_deref(), mode) {
             (_, _, Mode::HeaderOnly) => None,
             (Some(c), Some(country), _) => Some(
-                self.sections_for(&st, &c.city_id, country, today, mode == Mode::Full)
-                    .await,
+                self.sections_for(
+                    &st,
+                    &c.city_id,
+                    country,
+                    today,
+                    home_country.as_deref(),
+                    mode == Mode::Full,
+                )
+                .await,
             ),
             _ => None,
         };
@@ -266,9 +280,10 @@ impl App {
         city_id: &str,
         country: &str,
         today: NaiveDate,
+        home: Option<&str>,
         trigger: bool,
     ) -> BriefingSections {
-        let keys = stop_keys(st, city_id, today);
+        let keys = stop_keys(st, city_id, today, home);
         let res = if trigger {
             self.ensure_keys(&keys).await
         } else {
@@ -576,8 +591,28 @@ mod tests {
         st.departure_date = None;
         assert_eq!(holiday_years(&st, d("2027-05-05")), vec![2027]);
         assert!(months_of(&st).is_empty());
-        let keys = stop_keys(&st, "JP-1850147", d("2027-05-05"));
+        let keys = stop_keys(&st, "JP-1850147", d("2027-05-05"), None);
         assert_eq!(keys.len(), 9); // plugs are static
+                                   // viewers with the same home share keys; money, customs and laws differ by home, the rest do not
+        let us = stop_keys(&st, "JP-1850147", d("2027-05-05"), Some("US"));
+        let uk = stop_keys(&st, "JP-1850147", d("2027-05-05"), Some("GB"));
+        let us2 = stop_keys(&st, "JP-1850147", d("2027-05-05"), Some("US"));
+        assert_eq!(us, us2);
+        let differ: Vec<_> = us
+            .iter()
+            .zip(&uk)
+            .filter(|(a, b)| a != b)
+            .map(|(a, _)| a.section)
+            .collect();
+        assert_eq!(
+            differ,
+            [SectionKey::Money, SectionKey::Customs, SectionKey::Laws]
+        );
+        assert_eq!(
+            keys.iter().filter(|k| k.home.is_some()).count(),
+            0,
+            "no home: neutral variant"
+        );
         assert!(keys
             .iter()
             .any(|k| k.object_key() == "research/country/JP/holidays-2027.json"));

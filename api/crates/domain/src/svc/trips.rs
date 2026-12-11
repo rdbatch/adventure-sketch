@@ -235,7 +235,7 @@ impl App {
             self.research_hook(home.as_deref(), c).await;
         }
         for st in &stops {
-            self.briefing_hook(st).await;
+            self.briefing_hook(st, home.as_deref()).await;
         }
         Ok(meta.to_trip(Role::Owner))
     }

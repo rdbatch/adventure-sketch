@@ -116,7 +116,13 @@ pub struct UnconfiguredSections(pub String);
 
 #[async_trait::async_trait]
 impl SectionResearcher for UnconfiguredSections {
-    async fn run(&self, _: &JobKey, _: Job, _: &str) -> (Result<JobResult, ResearchError>, Usage) {
+    async fn run(
+        &self,
+        _: &JobKey,
+        _: Job,
+        _: &str,
+        _: Option<&str>,
+    ) -> (Result<JobResult, ResearchError>, Usage) {
         (
             Err(ResearchError::NotConfigured(self.0.clone())),
             Usage::default(),
