@@ -27,7 +27,7 @@ export const CATEGORIES: { value: NonNullable<S["Item"]["category"]>; label: str
   { value: "other", label: "Other" },
 ];
 
-export const STATUS_LABEL: Record<string, string> = { idea: "Idea", planned: "Planned", skipped: "Skipped", done: "Done" };
+export const STATUS_LABEL: Record<string, string> = { idea: "Idea", planned: "Planned", booked: "Booked", skipped: "Skipped", done: "Done" };
 
 export const MODES = ["flight", "train", "ferry", "bus", "car", "other"] as const;
 

@@ -94,6 +94,7 @@ pub enum ItemStatus {
     #[default]
     Idea,
     Planned,
+    Booked,
     Skipped,
     Done,
 }

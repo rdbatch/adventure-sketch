@@ -179,6 +179,7 @@ button:focus-visible, .button:focus-visible { outline: none; box-shadow: var(--r
 .badge.skipped { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
 .badge.done { background: var(--success-soft); color: var(--success); border-color: transparent; }
 .badge.planned { background: var(--accent-soft); color: var(--accent-soft-fg); border-color: transparent; }
+.badge.booked { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
 .today-badge { background: var(--today-line); color: #3d2600; border-color: transparent; margin-left: .5rem; }
 .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
 .chip { display: inline-flex; align-items: center; gap: .3rem; padding: .2rem .6rem; border-radius: 999px; background: var(--surface-2); color: var(--fg-2); font-size: .8rem; font-weight: 550; }
