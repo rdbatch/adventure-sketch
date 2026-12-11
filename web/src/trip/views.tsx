@@ -15,10 +15,11 @@ type CityStop = S["SharedStop"];
 export const MODE_ICON: Record<string, LucideIcon> = { flight: Plane, train: TrainFront, ferry: Ship, bus: Bus, car: Car, other: Navigation };
 export const CATEGORY_ICON: Record<string, LucideIcon> = { place: MapPin, activity: Ticket, food_drink: UtensilsCrossed, transit: TramFront, other: Shapes };
 
-/** A small country flag from the API. Hidden if the country has none. */
+/** A small country flag from the API. Falls back to the emoji flag if the image is missing or fails. */
 export function Flag({ country }: { country?: string }) {
   const [bad, setBad] = useState(false);
-  if (!country || bad || !/^[A-Z]{2}$/.test(country)) return null;
+  if (!country || !/^[A-Z]{2}$/.test(country)) return null;
+  if (bad) return <span aria-hidden="true">{String.fromCodePoint(...[...country].map((c) => 0x1f1a5 + c.charCodeAt(0)))} </span>;
   return <img className="flag-sm" src={`${config.apiBase}/meta/flags/${country}.svg`} alt="" width={22} height={15} loading="lazy" onError={() => setBad(true)} />;
 }
 

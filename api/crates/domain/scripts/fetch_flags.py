@@ -12,7 +12,8 @@ public domain or a free licence in ALLOWED. Commons tags every national flag wit
 `insignia` notice (an official symbol whose misuse, for example implying government endorsement,
 may be restricted by national law; it is not a copyright term). Showing a flag to name a country
 is not such a use, so `insignia` is accepted and recorded. Any other restriction (for example
-`trademarked`) makes the file unusable.
+`trademarked`) makes the file unusable. The Commons notices `communist`, `israelflag` and `noresize` on a
+national flag are the same kind of caution (symbol-use laws, a layout hint), so they are accepted too.
 """
 import html
 import json
@@ -27,8 +28,8 @@ UA = "AdventureSketch-flag-vendoring/1.0 (https://github.com/rdbatch/adventure-s
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "flags"
 API = "https://commons.wikimedia.org/w/api.php"
-OK_RESTRICTIONS = {"insignia"}
-ALLOWED = re.compile(r"^(Public domain|PD[- ].*|CC0|CC BY(-SA)? [0-9.]+|CC BY-SA [0-9.]+)$", re.I)
+OK_RESTRICTIONS = {"insignia", "communist", "israelflag", "noresize"}
+ALLOWED = re.compile(r"^(Public domain|PD[- ].*|CC0|OGL-om 1\.0|CC BY(-SA)? [0-9.]+|CC BY-SA [0-9.]+)$", re.I)
 
 # Commons file names that do not follow "Flag of <name>.svg" / "Flag of the <name>.svg".
 OVERRIDES = {
