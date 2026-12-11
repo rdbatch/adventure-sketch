@@ -6,7 +6,9 @@
 //!   cargo run -p adventure-sketch-research --example briefing_live -- "JP-1850147|Tokyo, Japan" "JP|Japan (JP)"
 //! ```
 //! Each argument is `<scope>|<subject>`: a city id runs the city jobs, an ISO2 code the country jobs
-//! (and holidays for `YEAR`, default 2027). `JOBS=weather,dish` limits the jobs. Prints each result as
+//! (and holidays for `YEAR`, default 2027). `JOBS=weather,dish` limits the jobs. `HOME_ISO=US HOME_NAME="the
+//! United States"` runs the origin-dependent jobs (money, customs, laws) for a viewer from that country; unset
+//! runs the neutral variant. Prints each result as
 //! JSON plus searches, fetches and tokens per job.
 use adventure_sketch_research::briefing::{HolidayApi, JobKey};
 use adventure_sketch_research::sections::{self, Job};
@@ -27,6 +29,9 @@ async fn main() {
         .ok()
         .and_then(|y| y.parse().ok())
         .unwrap_or(2027);
+    let home_iso = std::env::var("HOME_ISO").ok();
+    let home_name = std::env::var("HOME_NAME").ok();
+    let home = home_iso.as_deref().zip(home_name.as_deref());
     let mut failed = 0;
     for arg in std::env::args().skip(1) {
         let (scope, subject) = arg.split_once('|').expect("<scope>|<subject>");
@@ -45,9 +50,9 @@ async fn main() {
                     Default::default(),
                 )
             } else {
-                sections::run(&agent, job, subject).await
+                sections::run(&agent, job, subject, home, scope).await
             };
-            let key = JobKey::new(job, scope, Some(year));
+            let key = JobKey::new(job, scope, Some(year)).with_home(home_iso.as_deref());
             match r {
                 Ok(r) => {
                     println!("== {subject} {} OK ({:.0}s, searches={} fetches={} in={} out={}, model={model})", job.name(), t.elapsed().as_secs_f64(), u.searches, u.fetches, u.input_tokens, u.output_tokens);

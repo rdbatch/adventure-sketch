@@ -61,11 +61,11 @@ jobs:
       - run: cargo test --release --workspace
         env:
           DYNAMODB_ENDPOINT: http://localhost:8000
-      - run: cargo build --release --bin api --bin research --bin fx-refresh --bin adventure-sketch-local
+      - run: cargo build --release --bin api --bin research --bin research-retry --bin fx-refresh --bin adventure-sketch-local
       - name: Package as lambda/<bin>/bootstrap and check glibc
         run: |
           uname -m
-          for bin in api research fx-refresh; do
+          for bin in api research research-retry fx-refresh; do
             mkdir -p "target/lambda/$bin"
             cp "target/release/$bin" "target/lambda/$bin/bootstrap"
             arch=$(readelf -h "target/lambda/$bin/bootstrap" | awk '/Machine:/ {print $2}')

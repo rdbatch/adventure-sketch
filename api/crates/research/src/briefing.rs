@@ -32,6 +32,11 @@ pub struct JobKey {
     pub scope: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<i32>,
+    /// ISO2 of the viewer's home country, only for jobs that depend on origin (money, customs and
+    /// laws). `None` is the neutral, home-less variant. Other jobs never carry one, so their result
+    /// is shared by every traveller.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
 }
 
 impl JobKey {
@@ -40,6 +45,23 @@ impl JobKey {
             job: job.name().into(),
             scope: scope.into(),
             year: if job == Job::Holidays { year } else { None },
+            home: None,
+        }
+    }
+    /// Sets the home country; ignored for jobs that do not depend on origin.
+    pub fn with_home(mut self, home: Option<&str>) -> Self {
+        if self.kind().is_some_and(Job::depends_on_origin) {
+            self.home = home.map(str::to_string);
+        }
+        self
+    }
+    /// Section name as stored: origin jobs carry the variant (`laws@US`, `laws@neutral`). The old
+    /// unsuffixed rows and files of these sections are never read again; they are re-researched.
+    fn stored(&self, section: &str) -> String {
+        if self.kind().is_some_and(Job::depends_on_origin) {
+            format!("{section}@{}", self.home.as_deref().unwrap_or("neutral"))
+        } else {
+            section.to_string()
         }
     }
     pub fn kind(&self) -> Option<Job> {
@@ -59,12 +81,18 @@ impl JobKey {
             }
             None => !j.is_city() && cc(&self.scope),
         };
-        scope_ok && (j == Job::Holidays) == self.year.is_some_and(|y| (2000..=2100).contains(&y))
+        let home_ok = match &self.home {
+            None => true,
+            Some(h) => j.depends_on_origin() && cc(h),
+        };
+        scope_ok
+            && home_ok
+            && (j == Job::Holidays) == self.year.is_some_and(|y| (2000..=2100).contains(&y))
     }
     pub fn row_sk(&self, section: &str) -> String {
         match self.year {
             Some(y) => format!("holidays#{y}"),
-            None => section.to_string(),
+            None => self.stored(section),
         }
     }
     pub fn lock_sk(&self) -> String {
@@ -79,7 +107,11 @@ impl JobKey {
         };
         match self.year {
             Some(y) => format!("research/{level}/{}/holidays-{y}.json", self.scope),
-            None => format!("research/{level}/{}/{section}.json", self.scope),
+            None => format!(
+                "research/{level}/{}/{}.json",
+                self.scope,
+                self.stored(section)
+            ),
         }
     }
 }
@@ -115,6 +147,8 @@ pub struct StatusRow {
     pub invalid: bool,
     /// Failures in a row; reset to 0 when the job succeeds.
     pub failures: u32,
+    /// When the first of those failures happened (epoch seconds); cleared on success.
+    pub failing_since: Option<i64>,
 }
 
 pub enum Finish<'a> {
@@ -145,6 +179,8 @@ pub trait StatusStore: Send + Sync {
         f: Finish<'_>,
     ) -> Result<bool, ResearchError>;
     async fn invalidate(&self, scope: &str, sk: &str) -> Result<(), ResearchError>;
+    /// Every row in status `failed`, with its scope. Used by the background retry (a scan; see `retry.rs`).
+    async fn failed_rows(&self) -> Result<Vec<(String, StatusRow)>, ResearchError>;
     async fn searches_today(&self, day: &str) -> Result<u32, ResearchError>;
     async fn add_searches(&self, day: &str, n: u32, now: i64) -> Result<(), ResearchError>;
 }
@@ -167,6 +203,10 @@ pub struct JobMessage {
     pub briefing_job: JobKey,
     /// Display name for the prompt, for example "Tokyo, Japan". From the API's own tables.
     pub subject: String,
+    /// Display name of the home country for the prompt, for example "the United States". Set exactly
+    /// when `briefing_job.home` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_name: Option<String>,
     pub job_id: String,
 }
 
@@ -195,6 +235,7 @@ impl BriefingRequester {
         &self,
         key: &JobKey,
         subject: &str,
+        home_name: Option<&str>,
         now: i64,
     ) -> Result<StartOutcome, ResearchError> {
         let job = key
@@ -223,6 +264,7 @@ impl BriefingRequester {
         let msg = JobMessage {
             briefing_job: key.clone(),
             subject: subject.into(),
+            home_name: key.home.as_ref().and(home_name).map(str::to_string),
             job_id: job_id.clone(),
         };
         let body = serde_json::to_string(&msg).map_err(|e| ResearchError::Store(e.to_string()))?;
@@ -272,6 +314,7 @@ pub trait SectionResearcher: Send + Sync {
         key: &JobKey,
         job: Job,
         subject: &str,
+        home: Option<&str>,
     ) -> (Result<JobResult, ResearchError>, Usage);
     fn model(&self, job: Job) -> String;
 }
@@ -285,11 +328,13 @@ pub struct AgentSections {
 impl SectionResearcher for AgentSections {
     async fn run(
         &self,
-        _key: &JobKey,
+        key: &JobKey,
         job: Job,
         subject: &str,
+        home_name: Option<&str>,
     ) -> (Result<JobResult, ResearchError>, Usage) {
-        sections::run(&self.agent, job, subject).await
+        let home = key.home.as_deref().zip(home_name);
+        sections::run(&self.agent, job, subject, home, &key.scope).await
     }
     fn model(&self, _: Job) -> String {
         self.model.clone()
@@ -427,6 +472,7 @@ impl SectionResearcher for HolidayApi {
         key: &JobKey,
         _: Job,
         _: &str,
+        _: Option<&str>,
     ) -> (Result<JobResult, ResearchError>, Usage) {
         (
             self.year(&key.scope, key.year.unwrap_or(0)).await,
@@ -459,7 +505,9 @@ impl BriefingWorker {
             &*self.holidays
         };
         let t = std::time::Instant::now();
-        let (res, usage) = src.run(key, job, &msg.subject).await;
+        let (res, usage) = src
+            .run(key, job, &msg.subject, msg.home_name.as_deref())
+            .await;
         if usage.searches > 0 {
             self.status
                 .add_searches(&day_of(now), usage.searches, now)
@@ -623,12 +671,14 @@ impl StatusStore for MemoryStatus {
                     r.invalid = false;
                     r.reason = None;
                     r.failures = 0;
+                    r.failing_since = None;
                 }
                 Finish::Failed { reason, at } => {
                     r.status = "failed".into();
                     r.reason = Some(reason.into());
                     r.failed_at = Some(at);
                     r.failures += 1;
+                    r.failing_since.get_or_insert(at);
                 }
             }
         }
@@ -644,6 +694,13 @@ impl StatusStore for MemoryStatus {
             r.invalid = true;
         }
         Ok(())
+    }
+    async fn failed_rows(&self) -> Result<Vec<(String, StatusRow)>, ResearchError> {
+        let m = self.rows.lock().unwrap();
+        Ok(m.iter()
+            .filter(|(_, r)| r.status == "failed")
+            .map(|((s, _), r)| (s.clone(), r.clone()))
+            .collect())
     }
     async fn searches_today(&self, day: &str) -> Result<u32, ResearchError> {
         Ok(*self.searches.lock().unwrap().get(day).unwrap_or(&0))
@@ -679,6 +736,26 @@ fn s_(v: Option<&A>) -> Option<String> {
     v.and_then(|a| a.as_s().ok()).cloned()
 }
 
+fn status_row(i: &HashMap<String, A>) -> StatusRow {
+    StatusRow {
+        sk: s_(i.get("SK")).unwrap_or_default(),
+        status: s_(i.get("status")).unwrap_or_default(),
+        job_id: s_(i.get("jobId")),
+        lock_until: n(i.get("lockUntil")),
+        attempts: n(i.get("attempts")).unwrap_or(0) as u32,
+        failed_at: n(i.get("failedAt")),
+        reason: s_(i.get("reason")),
+        researched_at: n(i.get("researchedAt")),
+        invalid: i
+            .get("invalid")
+            .and_then(|a| a.as_bool().ok())
+            .copied()
+            .unwrap_or(false),
+        failures: n(i.get("failures")).unwrap_or(0) as u32,
+        failing_since: n(i.get("failingSince")),
+    }
+}
+
 #[async_trait::async_trait]
 impl StatusStore for DynamoStatus {
     async fn rows(&self, scope: &str) -> Result<Vec<StatusRow>, ResearchError> {
@@ -692,26 +769,7 @@ impl StatusStore for DynamoStatus {
             .send()
             .await
             .map_err(st_err)?;
-        Ok(out
-            .items()
-            .iter()
-            .map(|i| StatusRow {
-                sk: s_(i.get("SK")).unwrap_or_default(),
-                status: s_(i.get("status")).unwrap_or_default(),
-                job_id: s_(i.get("jobId")),
-                lock_until: n(i.get("lockUntil")),
-                attempts: n(i.get("attempts")).unwrap_or(0) as u32,
-                failed_at: n(i.get("failedAt")),
-                reason: s_(i.get("reason")),
-                researched_at: n(i.get("researchedAt")),
-                invalid: i
-                    .get("invalid")
-                    .and_then(|a| a.as_bool().ok())
-                    .copied()
-                    .unwrap_or(false),
-                failures: n(i.get("failures")).unwrap_or(0) as u32,
-            })
-            .collect())
+        Ok(out.items().iter().map(status_row).collect())
     }
 
     async fn try_lock(
@@ -784,12 +842,12 @@ impl StatusStore for DynamoStatus {
                 .expression_attribute_names("#s", "status");
             u = match f {
                 Finish::Ready { researched_at } => u
-                    .update_expression("SET #s = :st, researchedAt = :t, failures = :z REMOVE lockUntil, invalid, reason")
+                    .update_expression("SET #s = :st, researchedAt = :t, failures = :z REMOVE lockUntil, invalid, reason, failingSince")
                     .expression_attribute_values(":z", A::N("0".into()))
                     .expression_attribute_values(":st", A::S("ready".into()))
                     .expression_attribute_values(":t", A::N(researched_at.to_string())),
                 Finish::Failed { reason, at } => u
-                    .update_expression("SET #s = :st, reason = :r, failedAt = :t REMOVE lockUntil ADD failures :one")
+                    .update_expression("SET #s = :st, reason = :r, failedAt = :t, failingSince = if_not_exists(failingSince, :t) REMOVE lockUntil ADD failures :one")
                     .expression_attribute_values(":one", A::N("1".into()))
                     .expression_attribute_values(":st", A::S("failed".into()))
                     .expression_attribute_values(":r", A::S(reason.chars().take(64).collect()))
@@ -827,6 +885,38 @@ impl StatusStore for DynamoStatus {
             .await
             .map_err(st_err)?;
         Ok(())
+    }
+
+    /// A scan of the whole table with a filter, so it reads every item once. Fine while the table is
+    /// small (shortcut: a few MB, run every 30 minutes); use a sparse index on failed rows when it grows.
+    async fn failed_rows(&self) -> Result<Vec<(String, StatusRow)>, ResearchError> {
+        let mut out = vec![];
+        let mut start = None;
+        loop {
+            let r = self
+                .client
+                .scan()
+                .table_name(&self.table)
+                .filter_expression("begins_with(PK, :p) AND #s = :f")
+                .expression_attribute_names("#s", "status")
+                .expression_attribute_values(":p", A::S("RESEARCH#".into()))
+                .expression_attribute_values(":f", A::S("failed".into()))
+                .set_exclusive_start_key(start)
+                .send()
+                .await
+                .map_err(st_err)?;
+            for i in r.items() {
+                if let Some(scope) =
+                    s_(i.get("PK")).and_then(|p| p.strip_prefix("RESEARCH#").map(String::from))
+                {
+                    out.push((scope, status_row(i)));
+                }
+            }
+            start = r.last_evaluated_key().cloned();
+            if start.is_none() {
+                return Ok(out);
+            }
+        }
     }
 
     async fn searches_today(&self, day: &str) -> Result<u32, ResearchError> {
@@ -1022,6 +1112,7 @@ mod tests {
             _: &JobKey,
             job: Job,
             _: &str,
+            _: Option<&str>,
         ) -> (Result<JobResult, ResearchError>, Usage) {
             *self.0.lock().unwrap() += 1;
             let r = if self.1 {
@@ -1108,9 +1199,112 @@ mod tests {
         assert!(!JobKey {
             job: "crime".into(),
             scope: "JP-../x".into(),
-            year: None
+            year: None,
+            home: None,
         }
         .is_valid());
+    }
+
+    /// Origin-dependent jobs are keyed by (country, home); the rest ignore the home country.
+    #[test]
+    fn home_country_is_part_of_the_key_only_for_origin_jobs() {
+        let us = JobKey::new(Job::CustomsLaws, "JP", None).with_home(Some("US"));
+        let uk = JobKey::new(Job::CustomsLaws, "JP", None).with_home(Some("GB"));
+        let none = JobKey::new(Job::CustomsLaws, "JP", None);
+        assert_eq!(
+            (us.lock_sk(), us.row_sk("laws"), us.object_key("laws")),
+            (
+                "customs@US".into(),
+                "laws@US".into(),
+                "research/country/JP/laws@US.json".into()
+            )
+        );
+        assert_eq!(uk.object_key("laws"), "research/country/JP/laws@GB.json");
+        assert_eq!(
+            none.object_key("customs"),
+            "research/country/JP/customs@neutral.json"
+        );
+        assert_eq!(
+            JobKey::new(Job::Money, "JP", None)
+                .with_home(Some("US"))
+                .object_key("money"),
+            "research/country/JP/money@US.json"
+        );
+        assert!(us.is_valid() && uk.is_valid() && none.is_valid());
+        // place-only jobs never take a home, so a Boston and a London user share one row and one file
+        for j in [Job::GettingAround, Job::Crime, Job::Weather, Job::Dish] {
+            let a = JobKey::new(j, "JP-1850147", None).with_home(Some("US"));
+            assert_eq!(a, JobKey::new(j, "JP-1850147", None));
+        }
+        let h = JobKey::new(Job::Holidays, "JP", Some(2027)).with_home(Some("US"));
+        assert_eq!(h.lock_sk(), "holidays#2027");
+        assert_eq!(h.home, None);
+        // a hand-built home on a place-only job, or a bad code, is refused
+        let mut bad = JobKey::new(Job::Crime, "JP-1850147", None);
+        bad.home = Some("US".into());
+        assert!(!bad.is_valid());
+        let mut bad = JobKey::new(Job::Money, "JP", None);
+        bad.home = Some("us".into());
+        assert!(!bad.is_valid());
+    }
+
+    #[tokio::test]
+    async fn each_home_country_gets_its_own_job_and_the_message_carries_the_home() {
+        let status = Arc::new(MemoryStatus::default());
+        let q = Arc::new(Q(Mutex::new(vec![])));
+        let req = BriefingRequester {
+            status: status.clone(),
+            queue: q.clone(),
+            daily_search_cap: 100,
+        };
+        let key = |h: Option<&str>| JobKey::new(Job::CustomsLaws, "JP", None).with_home(h);
+        let us = Some("the United States");
+        assert_eq!(
+            req.start(&key(Some("US")), "Japan (JP)", us, 1000)
+                .await
+                .unwrap(),
+            StartOutcome::Queued
+        );
+        // same home again: one job in flight. Another home or none: separate jobs.
+        assert_eq!(
+            req.start(&key(Some("US")), "Japan (JP)", us, 1001)
+                .await
+                .unwrap(),
+            StartOutcome::AlreadyRunning
+        );
+        for h in [Some("GB"), None] {
+            assert_eq!(
+                req.start(&key(h), "Japan (JP)", Some("the United Kingdom"), 1002)
+                    .await
+                    .unwrap(),
+                StartOutcome::Queued
+            );
+        }
+        let msgs: Vec<JobMessage> =
+            q.0.lock()
+                .unwrap()
+                .iter()
+                .map(|b| serde_json::from_str(b).unwrap())
+                .collect();
+        assert_eq!(msgs.len(), 3);
+        assert_eq!(
+            (
+                msgs[0].briefing_job.home.as_deref(),
+                msgs[0].home_name.as_deref()
+            ),
+            (Some("US"), us)
+        );
+        // no home: the name is dropped even when the caller passed one
+        assert_eq!(
+            (
+                msgs[2].briefing_job.home.as_deref(),
+                msgs[2].home_name.as_deref()
+            ),
+            (None, None)
+        );
+        // an old message without the field still parses
+        let old = r#"{"briefingJob":{"job":"money","scope":"JP"},"subject":"Japan","jobId":"x"}"#;
+        assert!(serde_json::from_str::<JobMessage>(old).is_ok());
     }
 
     #[tokio::test]
@@ -1125,11 +1319,11 @@ mod tests {
         };
         let k = JobKey::new(Job::GettingAround, "JP-1850147", None);
         assert_eq!(
-            req.start(&k, "Tokyo, Japan", 1000).await.unwrap(),
+            req.start(&k, "Tokyo, Japan", None, 1000).await.unwrap(),
             StartOutcome::Queued
         );
         assert_eq!(
-            req.start(&k, "Tokyo, Japan", 1001).await.unwrap(),
+            req.start(&k, "Tokyo, Japan", None, 1001).await.unwrap(),
             StartOutcome::AlreadyRunning
         );
         let ai = Arc::new(Fake(Mutex::new(0), true));
@@ -1163,11 +1357,11 @@ mod tests {
         // a lock that expired can be taken again (crashed job)
         let k2 = JobKey::new(Job::Dish, "JP-1850147", None);
         assert_eq!(
-            req.start(&k2, "Tokyo", 1000).await.unwrap(),
+            req.start(&k2, "Tokyo", None, 1000).await.unwrap(),
             StartOutcome::Queued
         );
         assert_eq!(
-            req.start(&k2, "Tokyo", 1000 + JOB_LOCK_SECS + 1)
+            req.start(&k2, "Tokyo", None, 1000 + JOB_LOCK_SECS + 1)
                 .await
                 .unwrap(),
             StartOutcome::Queued
@@ -1176,13 +1370,18 @@ mod tests {
         status.add_searches(&day_of(1000), 1, 1000).await.unwrap();
         let k3 = JobKey::new(Job::Crime, "JP-1850147", None);
         assert_eq!(
-            req.start(&k3, "Tokyo", 1000).await.unwrap(),
+            req.start(&k3, "Tokyo", None, 1000).await.unwrap(),
             StartOutcome::Capped
         );
         assert_eq!(
-            req.start(&JobKey::new(Job::Holidays, "JP", Some(2027)), "Japan", 1000)
-                .await
-                .unwrap(),
+            req.start(
+                &JobKey::new(Job::Holidays, "JP", Some(2027)),
+                "Japan",
+                None,
+                1000
+            )
+            .await
+            .unwrap(),
             StartOutcome::Queued
         );
     }
@@ -1197,17 +1396,17 @@ mod tests {
             daily_search_cap: 100,
         };
         let k = JobKey::new(Job::CustomsLaws, "JP", None);
-        req.start(&k, "Japan", 10).await.unwrap();
+        req.start(&k, "Japan", None, 10).await.unwrap();
         status
             .finish(
                 "JP",
-                &["customs".into(), "laws".into()],
+                &[k.row_sk("customs"), k.row_sk("laws")],
                 &status.rows("JP").await.unwrap()[0].job_id.clone().unwrap(),
                 Finish::Ready { researched_at: 5 },
             )
             .await
             .unwrap();
-        req.start(&k, "Japan", 20).await.unwrap();
+        req.start(&k, "Japan", None, 20).await.unwrap();
         let bad = Arc::new(Fake(Mutex::new(0), false));
         let w = BriefingWorker {
             status: status.clone(),

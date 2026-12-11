@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { Code } from "aws-cdk-lib/aws-lambda";
 
-export type LambdaBin = "api" | "research" | "fx-refresh";
+export type LambdaBin = "api" | "research" | "research-retry" | "fx-refresh";
 
 const infraDir = path.resolve(__dirname, "..");
 const stubDir = path.join(infraDir, "stub-asset");

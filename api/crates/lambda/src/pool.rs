@@ -23,19 +23,31 @@ pub struct PoolAdapter {
 fn job_key(k: &ResearchKey) -> Option<(JobKey, &'static str)> {
     let section = k.section.as_str();
     let job = Job::for_section(section)?;
-    Some((JobKey::new(job, &k.scope, k.year), section))
+    Some((
+        JobKey::new(job, &k.scope, k.year).with_home(k.home.as_deref()),
+        section,
+    ))
+}
+
+/// Home country name for the prompt, from the app's own table.
+pub fn home_name(home: Option<&str>) -> Option<String> {
+    countries::get(home?).map(|c| c.name)
 }
 
 /// Display name for the prompt, from the app's own tables (never user text).
 fn subject(k: &ResearchKey) -> String {
+    subject_for_scope(&k.scope)
+}
+
+pub fn subject_for_scope(scope: &str) -> String {
     let country = |cc: &str| {
         countries::get(cc)
             .map(|c| c.name)
             .unwrap_or_else(|| cc.to_string())
     };
-    match cities::by_id(&k.scope) {
+    match cities::by_id(scope) {
         Some(c) => format!("{}, {}", c.name, country(c.country)),
-        None => format!("{} ({})", country(&k.scope), k.scope),
+        None => format!("{} ({})", country(scope), scope),
     }
 }
 
@@ -117,7 +129,12 @@ impl ResearchPool for PoolAdapter {
         let (jk, _) = job_key(key).ok_or("no job for section")?;
         match self
             .requester
-            .start(&jk, &subject(key), Utc::now().timestamp())
+            .start(
+                &jk,
+                &subject(key),
+                home_name(key.home.as_deref()).as_deref(),
+                Utc::now().timestamp(),
+            )
             .await
             .map_err(|e| e.to_string())?
         {
@@ -129,10 +146,28 @@ impl ResearchPool for PoolAdapter {
 
     async fn invalidate(&self, key: &ResearchKey) -> Result<(), String> {
         let (jk, section) = job_key(key).ok_or("no job for section")?;
-        self.status
-            .invalidate(&jk.scope, &jk.row_sk(section))
-            .await
-            .map_err(|e| e.to_string())
+        // Operator action. For a section that depends on home country it clears every variant
+        // (one per home country, plus the neutral one) so a bad result cannot stay served.
+        let sks: Vec<String> = if key.section.depends_on_origin() {
+            let prefix = format!("{section}@");
+            self.status
+                .rows(&jk.scope)
+                .await
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .filter(|r| r.sk.starts_with(&prefix))
+                .map(|r| r.sk)
+                .collect()
+        } else {
+            vec![jk.row_sk(section)]
+        };
+        for sk in sks {
+            self.status
+                .invalidate(&jk.scope, &sk)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 }
 

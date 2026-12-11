@@ -88,7 +88,7 @@ describe("AdventureSketchStack dev", () => {
 
   test("lambdas: arm64 provided.al2023 with the contract env vars", () => {
     const fn = (name: string) => t.findResources("AWS::Lambda::Function", { Properties: { FunctionName: name } });
-    for (const n of ["api", "research", "fx-refresh"]) {
+    for (const n of ["api", "research", "research-retry", "fx-refresh"]) {
       const f = Object.values(fn(`adventure-sketch-dev-${n}`));
       expect(f).toHaveLength(1);
       expect(f[0].Properties).toMatchObject({ Runtime: "provided.al2023", Architectures: ["arm64"], Handler: "bootstrap" });
@@ -98,6 +98,19 @@ describe("AdventureSketchStack dev", () => {
     expect(envOf("api")).toEqual(["DAILY_SEARCH_CAP", "FX_BASE_URL", "ORIGIN_VERIFY_SECRET", "QUEUE_URL", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME", "WEB_BASE_URL"]);
     expect(envOf("research")).toEqual(["AGENTCORE_GATEWAY_URL", "AGENTCORE_REGION", "BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "DAILY_SEARCH_CAP", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME"]);
     expect(envOf("fx-refresh")).toEqual(["FX_BASE_URL", "STAGE", "TABLE_NAME"]);
+    expect(envOf("research-retry")).toEqual(["DAILY_SEARCH_CAP", "QUEUE_URL", "RETRY_MAX_PER_RUN", "STAGE", "TABLE_NAME"]);
+  });
+
+  test("failed research sections are retried every 30 minutes by a Lambda that only queues (no reserved concurrency)", () => {
+    t.hasResourceProperties("AWS::Events::Rule", { ScheduleExpression: "rate(30 minutes)" });
+    const fn: any = Object.values(t.findResources("AWS::Lambda::Function", { Properties: { FunctionName: "adventure-sketch-dev-research-retry" } }))[0];
+    expect(fn.Properties.ReservedConcurrentExecutions).toBeUndefined();
+    const actions = Object.values(t.findResources("AWS::IAM::Policy"))
+      .filter((p: any) => JSON.stringify(p.Properties.Roles).includes("ResearchRetryFn"))
+      .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
+      .flatMap((s: any) => (Array.isArray(s.Action) ? s.Action : [s.Action]));
+    expect(actions).toContain("sqs:SendMessage");
+    expect(actions.some((a: string) => a.startsWith("bedrock") || a.startsWith("s3:"))).toBe(false);
   });
 
   test("queue: DLQ after 3, SQS trigger batch 1, daily FX schedule", () => {

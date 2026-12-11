@@ -62,6 +62,15 @@ describe("observability (dev)", () => {
     expect(JSON.stringify(stale.Properties)).toContain("AdventureSketch/dev");
   });
 
+  test("failed research sections: background retry metrics, alarm after 3 days, retry Lambda errors", () => {
+    const body = dashboardBody(t);
+    for (const m of ["BackgroundRetries", "FailedSections"]) expect(body).toContain(`\\"${m}\\"`);
+    const alarms = Object.values(t.findResources("AWS::CloudWatch::Alarm")) as any[];
+    const old = alarms.find((a) => a.Properties.AlarmName === "AdventureSketch-dev-ResearchSectionFailingDays");
+    expect(old.Properties).toMatchObject({ MetricName: "OldestFailureDays", Threshold: 3, TreatMissingData: "notBreaching", Statistic: "Maximum" });
+    expect(alarms.map((a) => a.Properties.AlarmName)).toContain("AdventureSketch-dev-ResearchRetryErrors");
+  });
+
   test("no alarm actions without an alarm email", () => {
     const alarms = Object.values(build().findResources("AWS::CloudWatch::Alarm")) as any[];
     expect(alarms.length).toBeGreaterThan(10);
@@ -75,11 +84,11 @@ describe("observability (dev)", () => {
   });
 
   test("active X-Ray tracing on api, research and fx-refresh; retention set on every Lambda log group", () => {
-    for (const n of ["api", "research", "fx-refresh"]) {
+    for (const n of ["api", "research", "research-retry", "fx-refresh"]) {
       t.hasResourceProperties("AWS::Lambda::Function", { FunctionName: `adventure-sketch-dev-${n}`, TracingConfig: { Mode: "Active" } });
     }
     const lr = Object.values(t.findResources("Custom::LogRetention")) as any[];
-    expect(lr).toHaveLength(4); // api, research, fx-refresh, pre-signup
+    expect(lr).toHaveLength(5); // api, research, research-retry, fx-refresh, pre-signup
     for (const r of lr) expect(r.Properties.RetentionInDays).toBe(30);
   });
 

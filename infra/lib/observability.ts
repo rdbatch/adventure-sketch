@@ -26,6 +26,7 @@ export interface ObservabilityProps {
   notify: boolean;
   apiFn: lambda.IFunction;
   researchFn: lambda.IFunction;
+  retryFn: lambda.IFunction;
   fxFn: lambda.IFunction;
   table: dynamodb.ITable;
   queue: sqs.IQueue;
@@ -83,7 +84,7 @@ export class Observability extends Construct {
     const rumViews = rum("PageViewCount", "Sum");
     const dlqDepth = p.dlq.metricApproximateNumberOfMessagesVisible({ period: fiveMin, statistic: "Maximum" });
 
-    const fns: [string, lambda.IFunction][] = [["api", p.apiFn], ["research", p.researchFn], ["fx-refresh", p.fxFn]];
+    const fns: [string, lambda.IFunction][] = [["api", p.apiFn], ["research", p.researchFn], ["research-retry", p.retryFn], ["fx-refresh", p.fxFn]];
     const fnMetric = (name: string, stat: string, period = fiveMin) => fns.map(([label, f]) =>
       f.metric(name, { statistic: stat, period, label }));
     const ddbOps = ["GetItem", "PutItem", "UpdateItem", "DeleteItem", "Query", "TransactWriteItems", "TransactGetItems", "BatchWriteItem", "BatchGetItem"];
@@ -148,6 +149,15 @@ export class Observability extends Construct {
       description: "More than 10 briefing research jobs failed in an hour.",
       metric: custom("BriefingJobs", { Outcome: "failed" }, "Sum", { period: hour }),
       threshold: 10, op: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+    });
+    addAlarm("ResearchSectionFailingDays", {
+      description: "A research section has failed on every try for more than 3 days (the background retry keeps trying; no_data gaps are not counted).",
+      metric: custom("OldestFailureDays", undefined, "Maximum", { period: hour }),
+      threshold: 3, op: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+    });
+    addAlarm("ResearchRetryErrors", {
+      description: "The research-retry Lambda failed (scan or queue error).",
+      metric: p.retryFn.metricErrors({ period: hour }), threshold: 1,
     });
     addAlarm("ResearchDurationP90", {
       description: "Research job duration p90 above 180 s over an hour (Lambda timeout is 300 s).",
@@ -265,6 +275,9 @@ export class Observability extends Construct {
       graph("Briefing jobs by job", ["money", "customs_laws", "getting_around", "crime", "weather", "dish", "holidays"].map((j) => custom("BriefingJobs", { Job: j }, "Sum", { label: j })), { stacked: true }),
       graph("Briefing jobs by outcome, requests", [custom("BriefingJobs", { Outcome: "ready" }, "Sum", { label: "ready" }), custom("BriefingJobs", { Outcome: "failed" }, "Sum", { label: "failed" })]
         .concat(["queued", "capped"].map((o) => custom("BriefingRequests", { Outcome: o }, "Sum", { label: `requested ${o}` })))),
+      graph("Background retries by job, failed sections", ["money", "customs_laws", "getting_around", "crime", "weather", "dish", "holidays"]
+        .map((j) => custom("BackgroundRetries", { Job: j }, "Sum", { label: j, period: hour }))
+        .concat([custom("FailedSections", undefined, "Maximum", { label: "failed sections now", period: hour })])),
       graph("Briefing job duration (ms)", [custom("BriefingJobMs", undefined, "p50"), custom("BriefingJobMs", undefined, "p90"), custom("BriefingJobMs", undefined, "Maximum")]),
       graph("Briefing failures by code", ["sources_missing", "sources_not_seen", "bad_enum", "no_content", "no_data", "bad_type", "cut_off", "other", "budget", "not_configured", "model", "store"]
         .map((c) => custom("BriefingFailures", { Code: c }, "Sum", { label: c })), { stacked: true }),

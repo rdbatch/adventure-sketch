@@ -560,3 +560,54 @@ async fn briefing_failures_in_a_row_reset_on_success() {
         .unwrap());
     assert!(s.rows("TW").await.unwrap().iter().all(|r| r.failures == 0));
 }
+
+/// `failingSince` keeps the first failure of a streak, is cleared on success, and `failed_rows` scans
+/// only failed research rows (drives the background retry and its failure-age alarm).
+#[tokio::test]
+async fn briefing_failing_since_and_failed_rows_scan() {
+    use adventure_sketch_research::briefing::{DynamoStatus, Finish, StatusStore};
+    let Some(t) = setup() else { return };
+    let s = DynamoStatus::new(t.store().await.client().clone(), t.table_name());
+    let sks = ["customs@US".to_string(), "laws@US".to_string()];
+    for (id, at) in [("a", 100), ("b", 900)] {
+        assert!(s.try_lock("TW", &sks[0], id, at, at + 50).await.unwrap());
+        s.finish(
+            "TW",
+            &sks,
+            id,
+            Finish::Failed {
+                reason: "model",
+                at,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    // a ready row and a failed row of another scope
+    assert!(s.try_lock("JP", "money@US", "c", 1, 50).await.unwrap());
+    s.finish(
+        "JP",
+        &["money@US".into()],
+        "c",
+        Finish::Ready { researched_at: 2 },
+    )
+    .await
+    .unwrap();
+    let failed = s.failed_rows().await.unwrap();
+    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert!(failed.iter().all(|(scope, r)| scope == "TW"
+        && r.failing_since == Some(100)
+        && r.failed_at == Some(900)
+        && r.failures == 2));
+    assert!(s.try_lock("TW", &sks[0], "d", 1000, 1050).await.unwrap());
+    s.finish("TW", &sks, "d", Finish::Ready { researched_at: 3 })
+        .await
+        .unwrap();
+    assert!(s.failed_rows().await.unwrap().is_empty());
+    assert!(s
+        .rows("TW")
+        .await
+        .unwrap()
+        .iter()
+        .all(|r| r.failing_since.is_none()));
+}

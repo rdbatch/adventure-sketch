@@ -80,6 +80,11 @@ impl SectionKey {
             Self::Transit | Self::Airport | Self::Crime | Self::Weather | Self::Dish
         )
     }
+    /// Text that compares with or advises for the traveller's home country (money, customs, laws).
+    /// These results are keyed by (country, home country); all others by place only.
+    pub fn depends_on_origin(self) -> bool {
+        matches!(self, Self::Money | Self::Customs | Self::Laws)
+    }
     /// Plugs come from a static table and are never stored in the pool.
     pub fn is_pooled(self) -> bool {
         self != Self::Plugs
@@ -101,6 +106,10 @@ pub struct ResearchKey {
     pub scope: String,
     /// Only for holidays.
     pub year: Option<i32>,
+    /// ISO2 of the viewer's home country, only for sections that depend on origin. `None` is the
+    /// neutral variant (viewer has no home country). Never set for the other sections, so those
+    /// results stay shared by every traveller.
+    pub home: Option<String>,
 }
 
 impl ResearchKey {
@@ -113,7 +122,15 @@ impl ResearchKey {
             } else {
                 None
             },
+            home: None,
         }
+    }
+    /// The variant for a viewer's home country; no effect on sections that do not depend on origin.
+    pub fn with_home(mut self, home: Option<&str>) -> Self {
+        if self.section.depends_on_origin() {
+            self.home = home.map(str::to_string);
+        }
+        self
     }
     /// Object key in the research bucket, also the id of the job.
     pub fn object_key(&self) -> String {
@@ -124,6 +141,12 @@ impl ResearchKey {
         };
         match self.year {
             Some(y) => format!("research/{level}/{}/holidays-{y}.json", self.scope),
+            None if self.section.depends_on_origin() => format!(
+                "research/{level}/{}/{}@{}.json",
+                self.scope,
+                self.section.as_str(),
+                self.home.as_deref().unwrap_or("neutral")
+            ),
             None => format!(
                 "research/{level}/{}/{}.json",
                 self.scope,
@@ -433,10 +456,21 @@ mod tests {
         assert_eq!(k.object_key(), "research/city/JP-1850147/weather.json");
         let k = ResearchKey::new(SectionKey::Holidays, "JP", Some(2027));
         assert_eq!(k.object_key(), "research/country/JP/holidays-2027.json");
+        let money = ResearchKey::new(SectionKey::Money, "JP", None);
+        assert_eq!(money.object_key(), "research/country/JP/money@neutral.json");
         assert_eq!(
-            ResearchKey::new(SectionKey::Money, "JP", None).object_key(),
-            "research/country/JP/money.json"
+            money.clone().with_home(Some("US")).object_key(),
+            "research/country/JP/money@US.json"
         );
+        assert_ne!(
+            money.clone().with_home(Some("US")),
+            money.with_home(Some("GB"))
+        );
+        // place-only sections ignore the home country: one shared key
+        let dish = ResearchKey::new(SectionKey::Dish, "JP-1850147", None);
+        assert_eq!(dish.clone().with_home(Some("US")), dish);
+        let hol = ResearchKey::new(SectionKey::Holidays, "JP", Some(2027));
+        assert_eq!(hol.clone().with_home(Some("US")), hol);
         assert!(ResearchKey::parse("weather", "JP", None).is_none());
         assert!(ResearchKey::parse("plugs", "JP", None).is_none());
         assert!(ResearchKey::parse("holidays", "JP", None).is_none());

@@ -38,6 +38,8 @@ Each metric name times each dimension set is one billed custom metric.
 | BriefingJobMs | none | ms | Time of a briefing job |
 | BriefingFailures | Code (`sources_missing`, `sources_not_seen`, `no_content`, `no_data`, `bad_enum`, `bad_type`, `cut_off`, `other`, `budget`, `not_configured`, `model`, `store`) | Count | Failed briefing jobs by reason code (log field `job`) |
 | BriefingRequests | Outcome (`queued`, `capped`) | Count | API started a briefing job, or the daily search cap refused it (log field `job`) |
+| BackgroundRetries | Job (as `BriefingJobs`) | Count | Failed jobs the `research-retry` Lambda queued (every 30 min, back-off respected, at most 5 per run) |
+| FailedSections, OldestFailureDays, BackgroundRetryCapped | none | Count, days, 0/1 | Per retry run: failed jobs now, longest continuous failure in days (`no_data` gaps not counted), 1 when the daily search cap stopped the run |
 | FxRefresh | Result (`updated`, `unchanged`, `error`) | Count | Refresh results |
 | FxRefreshDurationMs, FxSourceLatencyMs | none | ms | Refresh and source HTTP time |
 | FxOnDemandFetches | none | Count | Refresh triggered by a read (rates missing or stale) |
@@ -88,7 +90,9 @@ Names are `AdventureSketch-<stage>-<Name>`. They notify the SNS topic when `ALAR
 | DynamoSystemErrors | DynamoDB 5xx | AWS side; check the Health Dashboard |
 | BedrockThrottles | 3+ throttles in 15 min | Lower research `maxConcurrency` or request a quota increase |
 | AgentCoreSearches | AgentCore searches in a day above `DAILY_SEARCH_CAP` (default 300) | AgentCore spend guard (about 7 USD per 1000 searches). The cap stops new briefing jobs; check for a retry loop |
-| BriefingFailures | more than 10 failed briefing jobs in 1 h | Logs Insights on the research log group: `filter ispresent(BriefingJobs) and reason != "ok" | stats count() by reason`. Failed sections retry after 30 min |
+| BriefingFailures | more than 10 failed briefing jobs in 1 h | Logs Insights on the research log group: `filter ispresent(BriefingJobs) and reason != "ok" | stats count() by reason`. Failed sections retry on the next read after the back-off, or by the `research-retry` Lambda |
+| ResearchSectionFailingDays | `OldestFailureDays` above 3 | A section failed on every try for more than 3 days. Read the failed status rows (`RESEARCH#<scope>`, `reason`, `failingSince`) and the research log; operators can invalidate or refresh the key |
+| ResearchRetryErrors | the `research-retry` Lambda errored | Scan or SQS error. The next run (30 min) tries again |
 
 ## Logs Insights saved queries
 
