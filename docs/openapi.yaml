@@ -1795,6 +1795,7 @@ components:
       enum:
       - idea
       - planned
+      - booked
       - skipped
       - done
       default: idea

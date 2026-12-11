@@ -2064,3 +2064,92 @@ async fn leg_times_accept_a_bare_date_and_reject_other_shapes() {
         );
     }
 }
+
+#[tokio::test]
+async fn items_nest_three_levels_and_take_booked() {
+    let e = env();
+    login(&e, "own", "own@secret.example").await;
+    let t = trip_with(&e, "own", json!({"name": "Nest"})).await;
+    let st = e
+        .app
+        .create_stop("own", &t, &obj(json!({"name": "Kyoto"})))
+        .await
+        .unwrap();
+    let mk = |v: Value| obj(v);
+    let a = e
+        .app
+        .create_item(
+            "own",
+            &t,
+            &st.id,
+            &mk(json!({"title": "a", "category": "food_drink", "status": "booked"})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(a.status, ItemStatus::Booked);
+    let b = e
+        .app
+        .create_item(
+            "own",
+            &t,
+            &st.id,
+            &mk(json!({"title": "b", "parentId": a.id})),
+        )
+        .await
+        .unwrap();
+    let c = e
+        .app
+        .create_item(
+            "own",
+            &t,
+            &st.id,
+            &mk(json!({"title": "c", "parentId": b.id})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(c.parent_id.as_deref(), Some(b.id.as_str()));
+    // an old client that never sends a status still gets idea
+    assert_eq!(b.status, ItemStatus::Idea);
+    // filter by the new status
+    let booked = e
+        .app
+        .list_items("own", &t, &st.id, None, Some("booked"))
+        .await
+        .unwrap();
+    assert_eq!(booked.len(), 1);
+    // a parent cannot move under its own descendant
+    let err = e
+        .app
+        .update_item(
+            "own",
+            &t,
+            &st.id,
+            &a.id,
+            &mk(json!({"version": a.version, "parentId": c.id})),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.status(), 400);
+    // a bad status is rejected
+    assert_eq!(
+        e.app
+            .create_item(
+                "own",
+                &t,
+                &st.id,
+                &mk(json!({"title": "x", "status": "maybe"}))
+            )
+            .await
+            .unwrap_err()
+            .status(),
+        400
+    );
+    // deleting the top item removes all levels
+    e.app.delete_item("own", &t, &st.id, &a.id).await.unwrap();
+    assert!(e
+        .app
+        .list_items("own", &t, &st.id, None, None)
+        .await
+        .unwrap()
+        .is_empty());
+}
