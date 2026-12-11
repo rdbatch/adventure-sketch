@@ -28,7 +28,7 @@ async-trait.workspace = true
 base64.workspace = true
 aws-config.workspace = true
 aws-sdk-dynamodb.workspace = true
-aws-sdk-sqs = { version = "1", default-features = false, features = ["rustls", "rt-tokio", "behavior-version-latest"] }
+aws-sdk-sqs = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
 chrono.workspace = true
 adventure-sketch-fx = { path = "../fx" }
 adventure-sketch-research = { path = "../research" }

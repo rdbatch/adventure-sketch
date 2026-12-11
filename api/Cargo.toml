@@ -26,4 +26,4 @@ base64 = "0.22"
 rand = "0.8"
 hex = "0.4"
 aws-config = { version = "1", features = ["behavior-version-latest"] }
-aws-sdk-dynamodb = "1"
+aws-sdk-dynamodb = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }

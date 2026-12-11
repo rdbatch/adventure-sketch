@@ -12,7 +12,7 @@ import { ItemGroups, ItemLine } from "./views";
 const itemFields: FieldSpec[] = [
   { key: "title", label: "Name", required: true },
   { key: "category", label: "Type", type: "select", options: CATEGORIES.map((c) => ({ value: c.value, label: c.label })) },
-  { key: "status", label: "Status", type: "select", options: ["idea", "planned", "done", "skipped"].map((s) => ({ value: s, label: STATUS_LABEL[s] })) },
+  { key: "status", label: "Status", type: "select", options: ["idea", "planned", "booked", "done", "skipped"].map((s) => ({ value: s, label: STATUS_LABEL[s] })) },
   { key: "address", label: "Address" },
   { key: "url", label: "Link", type: "url" },
   { key: "notes", label: "Notes", type: "textarea" },
@@ -69,7 +69,7 @@ function StopList({ stop }: { stop: Stop }) {
           submitLabel="Add nested item"
           onCancel={() => setMode(undefined)}
           onSubmit={async (v) => {
-            if (await mutate(() => api.createItem(trip.id, stop.id, { ...toBody(v), parentId: i.id } as S["ItemInput"]))) setMode(undefined);
+            if (await mutate(() => api.createItem(trip.id, stop.id, { category: i.category, ...toBody(v), parentId: i.id } as S["ItemInput"]))) setMode(undefined);
           }}
         />
       );
