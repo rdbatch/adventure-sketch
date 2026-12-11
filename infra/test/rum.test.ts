@@ -38,7 +38,9 @@ describe("RUM", () => {
   test("identity pool: guests only, and the guest role may only put RUM events on this monitor", () => {
     t.hasResourceProperties("AWS::Cognito::IdentityPool", { AllowUnauthenticatedIdentities: true });
     const roles = Object.values(t.findResources("AWS::IAM::Role")).filter((r: any) =>
-      JSON.stringify(r.Properties.AssumeRolePolicyDocument).includes("cognito-identity.amazonaws.com"),
+      r.Properties.AssumeRolePolicyDocument.Statement.some(
+        (s: any) => s.Principal?.Federated === "cognito-identity.amazonaws.com",
+      ),
     );
     expect(roles).toHaveLength(1);
     const policies = Object.values(t.findResources("AWS::IAM::Policy")).filter((p: any) =>
