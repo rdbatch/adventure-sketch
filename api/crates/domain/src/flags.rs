@@ -34,3 +34,23 @@ pub fn svg(file: &str) -> Option<&'static str> {
     let code = file.strip_suffix(".svg")?;
     entry(code).map(|e| e.svg)
 }
+
+#[cfg(test)]
+mod tests {
+    /// Every country the app can produce (country table, which also bounds the city data) has a flag.
+    #[test]
+    fn every_country_has_a_flag() {
+        for c in crate::countries::all() {
+            let f =
+                super::get(&c.code).unwrap_or_else(|| panic!("no flag for {} {}", c.code, c.name));
+            assert!(
+                super::svg(&format!("{}.svg", c.code))
+                    .unwrap()
+                    .contains("<svg"),
+                "{}",
+                c.code
+            );
+            assert_eq!(f.path, format!("/meta/flags/{}.svg", c.code));
+        }
+    }
+}

@@ -19,10 +19,13 @@ restriction are not used.
 | KH | Cambodia | [Flag of Cambodia.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Cambodia.svg) | Public domain | insignia | Unknown authorUnknown author |
 | CA | Canada | [Flag of Canada.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Canada.svg) | Public domain | insignia | Created by George F. G. Stanley /  E Pluribus Anthony / User:Mzajac |
 | CL | Chile | [Flag of Chile.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Chile.svg) | Public domain | insignia | See file history below for details. |
+| CN | China | [Flag of the People's Republic of China.svg](https://commons.wikimedia.org/wiki/File:Flag_of_the_People%27s_Republic_of_China.svg) | Public domain | insignia|communist | Zeng Liansong |
 | CO | Colombia | [Flag of Colombia.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Colombia.svg) | Public domain | insignia | See File history below for details. |
 | CR | Costa Rica | [Flag of Costa Rica.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Costa_Rica.svg) | Public domain | insignia | See File history below for details. |
 | HR | Croatia | [Flag of Croatia.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Croatia.svg) | Public domain | insignia | Nightstallion, Elephantus, Neoneo13, Denelson83, Rainman, R-41, Minestrone, Lupo, Zscout370,MaGa (based on Decision of the Parliament) |
+| CU | Cuba | [Flag of Cuba.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Cuba.svg) | Public domain | insignia|communist | Miguel Teurbe Tolón and Narciso López |
 | CY | Cyprus | [Flag of Cyprus.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Cyprus.svg) | Public domain | insignia | İsmet Güney, SVG by User:Vzb83~commonswiki |
+| CZ | Czechia | [Flag of the Czech Republic.svg](https://commons.wikimedia.org/wiki/File:Flag_of_the_Czech_Republic.svg) | Public domain | communist | Jaroslav Kursa |
 | DK | Denmark | [Flag of Denmark.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Denmark.svg) | Public domain | insignia | Madden and others |
 | DO | Dominican Republic | [Flag of the Dominican Republic.svg](https://commons.wikimedia.org/wiki/File:Flag_of_the_Dominican_Republic.svg) | Public domain | insignia | Juan Pablo Duarte |
 | EC | Ecuador | [Flag of Ecuador.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Ecuador.svg) | Public domain | insignia | President of the Republic of Ecuador, first uploaded by Denelson83 as Flag of Ecuador.svg, modifications by Husunqu, Zscout370 |
@@ -50,6 +53,10 @@ SVG code of 6 September 2021 version by Mike Rohsopht |
 | IN | India | [Flag of India.svg](https://commons.wikimedia.org/wiki/File:Flag_of_India.svg) | Public domain | insignia | Government of India |
 | ID | Indonesia | [Flag of Indonesia.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Indonesia.svg) | Public domain | insignia | Jayakatwang |
 | IE | Ireland | [Flag of Ireland.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Ireland.svg) | Public domain | insignia | Éire |
+| IL | Israel | [Flag of Israel.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Israel.svg) | Public domain | israelflag|insignia | Israel Belkind and Fanny Abramovitch (original)
+“The Provisional Council of State Proclamation of the Flag of the State of Israel” of 25 Tishrei 5709 (28 October 1948) provides the official specification for the design of the Israeli flag.
+The color of the Magen David and the stripes of the Israeli flag is not precisely specified by the above legislation.  The color depicted in the current version of the image is typical of flags used in Israel today, although individual flags can and do vary.
+The flag legislation officially specifies dimensions of 220 cm × 160 cm.  However, the sizes of actual flags vary (although the aspect ratio is usually retained). |
 | IT | Italy | [Flag of Italy.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Italy.svg) | Public domain | insignia | See below. |
 | JM | Jamaica | [Flag of Jamaica.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Jamaica.svg) | Public domain | insignia | The SVG code is valid. This vector image was created with Inkscape by SKopp, and then manually edited by Zscout370, Madden and others. |
 | JP | Japan | [Flag of Japan.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Japan.svg) | Public domain | insignia | Various |
@@ -58,6 +65,7 @@ SVG code of 6 September 2021 version by Mike Rohsopht |
 | KE | Kenya | [Flag of Kenya.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Kenya.svg) | Public domain | insignia | User:Pumbaa80 |
 | KR | South Korea | [Flag of South Korea.svg](https://commons.wikimedia.org/wiki/File:Flag_of_South_Korea.svg) | Public domain | insignia | Original: Government of the Republic of Korea Vector:  Great Brightstar and others |
 | KW | Kuwait | [Flag of Kuwait.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Kuwait.svg) | Public domain | insignia | unknown |
+| LA | Laos | [Flag of Laos.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Laos.svg) | Public domain | insignia|communist | SKopp |
 | LV | Latvia | [Flag of Latvia.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Latvia.svg) | Public domain | insignia | Original: Ansis Cīrulis Vector:  SKopp |
 | LB | Lebanon | [Flag of Lebanon.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Lebanon.svg) | Public domain | insignia | Henri Pharaon |
 | LT | Lithuania | [Flag of Lithuania.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Lithuania.svg) | Public domain | insignia | Original: Jonas Basanavičius, Tadas Daugirdas and Antanas Žmuidzinavičius Vector:  SKopp  The SVG code is valid. This  flag was created with a text editor.Previous version had been created with Inkscape (1930 bytes)  f  now 14.15% of previous size Please do not replace the simplified code of this file with a version created with Inkscape or any other graphical vector graphics editor |
@@ -76,6 +84,7 @@ SVG code of 6 September 2021 version by Mike Rohsopht |
 | NI | Nicaragua | [Flag of Nicaragua.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Nicaragua.svg) | Public domain | insignia | C records |
 | NG | Nigeria | [Flag of Nigeria.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Nigeria.svg) | Public domain | insignia | Jon Harald Søby. |
 | NO | Norway | [Flag of Norway.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Norway.svg) | Public domain | insignia | Original: Fredrik Meltzer Vector:  Gutten på Hemsen |
+| OM | Oman | [Flag of Oman.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Oman.svg) | OGL-om 1.0 | insignia | See File history below for details. |
 | PK | Pakistan | [Flag of Pakistan.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Pakistan.svg) | Public domain | insignia | User:Zscout370 |
 | PA | Panama | [Flag of Panama.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Panama.svg) | Public domain | insignia | Zscout370 et al. |
 | PY | Paraguay | [Flag of Paraguay.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Paraguay.svg) | Public domain | insignia | Republica del Paraguay |
@@ -87,6 +96,7 @@ SVG code of 6 September 2021 version by Mike Rohsopht |
 | QA | Qatar | [Flag of Qatar.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Qatar.svg) | Public domain | insignia | See File history below for details. |
 | RO | Romania | [Flag of Romania.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Romania.svg) | Public domain | insignia | AdiJapan |
 | RU | Russia | [Flag of Russia.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Russia.svg) | Public domain | insignia | Peter the Great |
+| SA | Saudi Arabia | [Flag of Saudi Arabia.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Saudi_Arabia.svg) | Public domain | insignia|noresize | The Shura Council |
 | SN | Senegal | [Flag of Senegal.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Senegal.svg) | Public domain | insignia | Original upload by Nightstallion |
 | RS | Serbia | [Flag of Serbia.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Serbia.svg) | Public domain | insignia | See File history below for details. |
 | SG | Singapore | [Flag of Singapore.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Singapore.svg) | Public domain | insignia | Original: Government of Singapore Vector:  Zscout370 |
@@ -115,18 +125,12 @@ User:Zscout370 |
 | GB | United Kingdom | [Flag of the United Kingdom (3-5).svg](https://commons.wikimedia.org/wiki/File:Flag_of_the_United_Kingdom_(3-5).svg) | Public domain | insignia | Original: Acts of Union 1800 Vector:  Yaddah |
 | US | United States | [Flag of the United States.svg](https://commons.wikimedia.org/wiki/File:Flag_of_the_United_States.svg) | Public domain | insignia | Uploaded by Dbenbenn; edited by users such as Zscout370, Jacobolus, Indolences, and Technion. |
 | UY | Uruguay | [Flag of Uruguay.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Uruguay.svg) | Public domain | insignia | See File history below for details. |
-| UZ | Uzbekistan | [Flag of Uzbekistan.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Uzbekistan.svg) | Public domain | insignia | Anlztrk |
+| UZ | Uzbekistan | [Flag of Uzbekistan.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Uzbekistan.svg) | Public domain | insignia | Farhod Yoʻldoshev |
 | VE | Venezuela | [Flag of Venezuela.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Venezuela.svg) | Public domain | insignia | Various, see File history below for details. |
+| VN | Vietnam | [Flag of Vietnam.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Vietnam.svg) | Public domain | communist|insignia | See File history below for details. |
 | ZM | Zambia | [Flag of Zambia.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Zambia.svg) | Public domain | insignia | Gabriel Ellison |
 | ZW | Zimbabwe | [Flag of Zimbabwe.svg](https://commons.wikimedia.org/wiki/File:Flag_of_Zimbabwe.svg) | Public domain | insignia | See File history below for details. |
 
 ## Not used (clients show the emoji flag)
 
-- CN China: usage restriction: insignia|communist (Public domain) (https://commons.wikimedia.org/wiki/File:Flag_of_the_People%27s_Republic_of_China.svg)
-- CU Cuba: usage restriction: insignia|communist (Public domain) (https://commons.wikimedia.org/wiki/File:Flag_of_Cuba.svg)
-- CZ Czechia: usage restriction: communist (Public domain) (https://commons.wikimedia.org/wiki/File:Flag_of_the_Czech_Republic.svg)
-- IL Israel: usage restriction: israelflag|insignia (Public domain) (https://commons.wikimedia.org/wiki/File:Flag_of_Israel.svg)
-- LA Laos: usage restriction: insignia|communist (Public domain) (https://commons.wikimedia.org/wiki/File:Flag_of_Laos.svg)
-- OM Oman: licence not allowed: OGL-om 1.0 (https://commons.wikimedia.org/wiki/File:Flag_of_Oman.svg)
-- SA Saudi Arabia: usage restriction: insignia|noresize (Public domain) (https://commons.wikimedia.org/wiki/File:Flag_of_Saudi_Arabia.svg)
-- VN Vietnam: usage restriction: communist|insignia (Public domain) (https://commons.wikimedia.org/wiki/File:Flag_of_Vietnam.svg)
+None.

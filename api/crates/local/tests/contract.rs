@@ -582,16 +582,6 @@ async fn every_operation_matches_the_contract() {
         200,
     )
     .await;
-    // licence-restricted flags are not served (clients show the emoji)
-    c.call(
-        "GET",
-        "/meta/flags/{file}",
-        &[("file", "CN.svg")],
-        None,
-        None,
-        404,
-    )
-    .await;
     assert_eq!(b2["header"]["flag"]["path"], "/meta/flags/FR.svg");
     c.call(
         "POST",
