@@ -229,6 +229,21 @@ impl App {
                     "parentId must be another item of the same stop",
                 ));
             }
+            // Moving an item under one of its own descendants would make a loop that no list can show.
+            let all = self.items_of(tid, &it.stop_id).await?;
+            let mut cur = Some(p.clone());
+            for _ in 0..=all.len() {
+                let Some(c) = cur else { break };
+                if c == it.id {
+                    return Err(ApiError::bad(
+                        "parentId cannot be one of the item's own nested items",
+                    ));
+                }
+                cur = all
+                    .iter()
+                    .find(|x| x.id == c)
+                    .and_then(|x| x.parent_id.clone());
+            }
         }
         Ok(())
     }

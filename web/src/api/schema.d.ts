@@ -871,7 +871,7 @@ export interface components {
          * @default idea
          * @enum {string}
          */
-        ItemStatus: "idea" | "planned" | "skipped" | "done";
+        ItemStatus: "idea" | "planned" | "booked" | "skipped" | "done";
         /**
          * @default other
          * @enum {string}

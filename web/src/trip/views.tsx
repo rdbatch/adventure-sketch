@@ -223,8 +223,9 @@ export function ItemLine({ item, actions, onToggle }: { item: S["SharedItem"]; a
 
 type Toggle = (i: S["SharedItem"]) => (() => void) | undefined;
 
-function Tree({ items, parent, actions, toggle, depth }: { items: S["SharedItem"][]; parent?: string; actions?: (i: S["SharedItem"]) => ReactNode; toggle?: Toggle; depth: number }) {
-  const kids = items.filter((i) => (i.parentId ?? undefined) === parent).sort((a, b) => (a.rank ?? "").localeCompare(b.rank ?? "") || a.id.localeCompare(b.id));
+/** `roots` are the items to list at the top; with none given, the items whose parent is `parent`. */
+function Tree({ items, roots, parent, actions, toggle, depth }: { items: S["SharedItem"][]; roots?: S["SharedItem"][]; parent?: string; actions?: (i: S["SharedItem"]) => ReactNode; toggle?: Toggle; depth: number }) {
+  const kids = (roots ?? items.filter((i) => (i.parentId ?? undefined) === parent)).sort((a, b) => (a.rank ?? "").localeCompare(b.rank ?? "") || a.id.localeCompare(b.id));
   if (!kids.length || depth > 6) return null;
   return (
     <ul className="tree">
@@ -238,21 +239,22 @@ function Tree({ items, parent, actions, toggle, depth }: { items: S["SharedItem"
   );
 }
 
-/** Items of one city grouped by category, nested by parentId. Skipped items are shown by the caller. */
+/** Items of one city grouped by the category of their top-level item, nested by parentId. Skipped items are shown by the caller. */
 export function ItemGroups({ items, actions, toggle }: { items: S["SharedItem"][]; actions?: (i: S["SharedItem"]) => ReactNode; toggle?: Toggle }) {
+  // Only top-level items pick a category group. A nested item stays under its parent whatever its own category.
+  // An item whose parent is not in this list (skipped or not shared) is top-level.
+  const ids = new Set(items.map((i) => i.id));
+  const top = items.filter((i) => !i.parentId || !ids.has(i.parentId));
   return (
     <>
       {CATEGORIES.map((c) => {
-        const inCat = items.filter((i) => (i.category ?? "other") === c.value);
-        const catIds = new Set(inCat.map((i) => i.id));
-        // A child whose parent is in another list is shown at the top of its own category.
-        const roots = inCat.map((i) => (i.parentId && catIds.has(i.parentId) ? i : { ...i, parentId: undefined }));
+        const inCat = top.filter((i) => (i.category ?? "other") === c.value);
         if (!inCat.length) return null;
         const Icon = CATEGORY_ICON[c.value] ?? Shapes;
         return (
           <section key={c.value} aria-label={c.label}>
             <h5><Icon size={14} aria-hidden="true" />{c.label}</h5>
-            <Tree items={roots} actions={actions} toggle={toggle} depth={0} />
+            <Tree items={items} roots={inCat} actions={actions} toggle={toggle} depth={0} />
           </section>
         );
       })}
