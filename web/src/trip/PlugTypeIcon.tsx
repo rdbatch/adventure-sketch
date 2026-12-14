@@ -70,20 +70,20 @@ const SOCKETS: Record<string, { style: string; holes: ReactNode }> = {
     holes: <><Slot x={22} y={9} h={10} /><Slot x={9} y={30} w={10} h={4.5} /><Slot x={29} y={30} w={10} h={4.5} /></>,
   },
   H: {
-    style: "three flat holes in a V",
-    holes: <><Slot x={22} y={9} h={10} /><Slot x={11} y={26} rotate={40} /><Slot x={33} y={26} rotate={-40} /></>,
+    style: "two round holes above and an earth hole below, in a Y",
+    holes: <><Round cx={16} cy={18} /><Round cx={32} cy={18} /><Round cx={24} cy={33} /></>,
   },
   I: {
     style: "two angled flat slots and an earth slot",
     holes: <><Slot x={12} y={11} rotate={-30} /><Slot x={32} y={11} rotate={30} /><Slot x={22} y={29} h={10} /></>,
   },
   J: {
-    style: "two round holes and an earth hole above them",
-    holes: <><Round cx={15} cy={29} /><Round cx={33} cy={29} /><Round cx={24} cy={15} r={3} /></>,
+    style: "two round holes and a centred earth hole 5 mm above them",
+    holes: <><Round cx={15} cy={29} /><Round cx={33} cy={29} /><Round cx={24} cy={24.3} r={3} /></>,
   },
   K: {
-    style: "two round holes and an earth pin below them",
-    holes: <><Round cx={15} cy={20} /><Round cx={33} cy={20} /><Pin cx={24} cy={32} r={3.4} /></>,
+    style: "two round holes and a D-shaped earth hole below them",
+    holes: <><Round cx={15} cy={20} /><Round cx={33} cy={20} /><path d="M21 26 H27 V35 A3 3 0 0 1 21 35 Z" {...hole} /></>,
   },
   L: {
     style: "three round holes in a row",
@@ -91,15 +91,15 @@ const SOCKETS: Record<string, { style: string; holes: ReactNode }> = {
   },
   M: {
     style: "three large round holes in a wide triangle",
-    holes: <><Round cx={24} cy={12} r={4.2} /><Round cx={10.5} cy={33} r={4.2} /><Round cx={37.5} cy={33} r={4.2} /></>,
+    holes: <><Round cx={24} cy={12} r={5} /><Round cx={10.5} cy={33} r={4} /><Round cx={37.5} cy={33} r={4} /></>,
   },
   N: {
-    style: "three round holes with an earth hole above them",
-    holes: <><Round cx={14} cy={31} /><Round cx={34} cy={31} /><Round cx={24} cy={14} r={3.2} /></>,
+    style: "three round holes with a slightly raised earth hole in the centre",
+    holes: <><Round cx={14} cy={31} /><Round cx={34} cy={31} /><Round cx={24} cy={27.8} r={3.2} /></>,
   },
   O: {
     style: "Thai hybrid socket with two round holes and an earth hole",
-    holes: <><Round cx={14} cy={31} /><Round cx={34} cy={31} /><Round cx={24} cy={14} r={3.2} /><Round cx={24} cy={24} r={1.4} /></>,
+    holes: <><Round cx={14} cy={31} /><Round cx={34} cy={31} /><Round cx={24} cy={18.5} r={3.2} /><Round cx={24} cy={24} r={1.4} /></>,
   },
 };
 
