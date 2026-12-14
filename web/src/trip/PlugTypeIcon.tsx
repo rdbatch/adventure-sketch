@@ -74,8 +74,8 @@ const SOCKETS: Record<string, { style: string; holes: ReactNode }> = {
     holes: <><Round cx={16} cy={18} /><Round cx={32} cy={18} /><Round cx={24} cy={33} /></>,
   },
   I: {
-    style: "two angled flat slots and an earth slot",
-    holes: <><Slot x={12} y={11} rotate={-30} /><Slot x={32} y={11} rotate={30} /><Slot x={22} y={29} h={10} /></>,
+    style: "two flat slots leaning together in an upside-down V, and an earth slot below",
+    holes: <><Slot x={14} y={11} rotate={30} /><Slot x={30} y={11} rotate={-30} /><Slot x={22} y={29} h={10} /></>,
   },
   J: {
     style: "two round holes and a centred earth hole 5 mm above them",
