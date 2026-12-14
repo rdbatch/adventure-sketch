@@ -366,6 +366,11 @@ fieldset legend { padding: 0 .35rem; }
 .leg-times .line::before, .leg-times .line::after { content: ""; height: 2px; width: 1.5rem; background: var(--line-strong); border-radius: 2px; }
 @media (max-width: 520px) { .leg-times { grid-template-columns: 1fr; gap: .4rem; } .leg-times .t:last-child { text-align: left; } .leg-times .line { display: none; } }
 
+/* ---------- plug socket pictograms ---------- */
+.plug-types { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 .75rem; padding: 0; list-style: none; }
+.plug-type { display: grid; justify-items: center; gap: .25rem; min-width: 4.75rem; padding: .45rem .55rem .4rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--fg-2); font-size: .75rem; font-weight: 600; }
+.plug-type svg { width: 2.75rem; height: 2.75rem; }
+
 /* ---------- stay table ---------- */
 .stay { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; font-size: .9rem; }
 .stay th, .stay td { text-align: left; padding: .55rem .8rem; border-bottom: 1px solid var(--line); font-weight: normal; }

@@ -10,6 +10,7 @@ import { fmtDate } from "../lib/dates";
 import { hoursPhrase, stayOffsetText } from "../lib/tz";
 import { Banner, Loading, SafeLink, Text, useLoad } from "../ui";
 import { ACCEPT, Attribution, InfoTip, researchedLabel } from "./Money";
+import { PlugTypeIcon } from "./PlugTypeIcon";
 
 type Header = S["BriefingHeader"];
 type Sections = S["BriefingSections"];
@@ -262,6 +263,16 @@ function PlugsBody({ d }: { d: S["PlugsData"] }) {
   return (
     <>
       <p>Plug {d.plugTypes.length > 1 ? "types" : "type"}: <strong>{d.plugTypes.join(", ")}</strong></p>
+      {d.plugTypes.length > 0 && (
+        <ul className="plug-types">
+          {d.plugTypes.map((t) => (
+            <li key={t} className="plug-type">
+              <PlugTypeIcon type={t} />
+              <span>Type {t}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <p>{d.voltage} V, {d.frequencyHz} Hz</p>
       <Text>{d.notes}</Text>
     </>
