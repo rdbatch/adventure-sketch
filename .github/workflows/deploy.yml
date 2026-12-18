@@ -1,14 +1,5 @@
 name: Deploy
 
-# Deploys only. Nothing is compiled here: the Lambdas and the web build come from the artifacts of a successful
-# Build run on main (artifact names end with the commit sha).
-# Manual only (workflow_dispatch, from main): choose stage dev or prod, and optionally a Build run id or a commit sha
-# (default: the head of main, which needs a successful Build). Nothing deploys by itself after a merge.
-#   gh workflow run Deploy -R rdbatch/adventure-sketch --ref main -f stage=dev
-# The `prod` environment asks for ONE approval per release (see .github/SETTINGS.md).
-# The account id is the secret ACCOUNT_ID of the GitHub environment (dev or prod), read only by the `deploy` job.
-# The environment name must match the OIDC trust (repo:rdbatch/adventure-sketch:environment:<stage>).
-
 on:
   workflow_dispatch:
     inputs:
@@ -35,8 +26,6 @@ concurrency:
 
 jobs:
   resolve:
-    # No AWS access. Picks the Build run whose artifacts are deployed and fails clearly when there is none.
-    # Only from main.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     permissions:
@@ -138,9 +127,6 @@ jobs:
           aws-region: us-east-2
 
       - name: Find the Google secret version
-        # Pins the Cognito Google IdP to the current secret version, so a rotated secret changes the template and the next
-        # deploy updates the IdP. Only the version id is read (ListSecretVersionIds), never the secret value. No secret yet
-        # (first deploy) or no permission yet (deploy role not updated): deploy unpinned and warn.
         run: |
           id=$(aws secretsmanager list-secret-version-ids --region us-east-2 --secret-id "adventure-sketch/$STAGE/google-oauth" \
             --query "Versions[?contains(VersionStages,'AWSCURRENT')].VersionId | [0]" --output text 2>/dev/null) || id=""
@@ -158,7 +144,6 @@ jobs:
           AWS_DEFAULT_REGION: us-east-2
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
           BEDROCK_MODEL_ID: ${{ vars.BEDROCK_MODEL_ID }}
-        # Uses the downloaded Lambda directories as assets. Deploys the main stack, its us-east-1 WAF stack ("Waf") and, when the stage has a domainName, the certificate stack ("Cert").
         run: npx cdk deploy "${STACK}*" -c requireLambdas=true --require-approval never --outputs-file ../outputs.json
 
       - name: Fill stack outputs into the web build
@@ -176,7 +161,6 @@ jobs:
           fill "@@RUM_REGION@@" "$(out RumRegion)"
           fill "@@RUM_SAMPLE_RATE@@" "$(out RumSampleRate)"
           if grep -rF -e "@@COGNITO_" -e "@@RUM_" web-dist; then echo "placeholder left in build"; exit 1; fi
-          # Non-secret URLs for the run summary (the account id inside them is masked by GitHub).
           {
             echo "### $STACK outputs"
             for k in WebUrl ApiUrl DashboardUrl CognitoDomain GoogleRedirectUri SearchGatewayUrl RumAppMonitorName RumAppMonitorId RumIdentityPoolId; do echo "- $k: $(out "$k")"; done

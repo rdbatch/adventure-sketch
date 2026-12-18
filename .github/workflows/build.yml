@@ -1,8 +1,5 @@
 name: Build
 
-# Compiles, tests and packages everything. No AWS credentials, no environment. Deploy (deploy.yml) only deploys the
-# artifacts uploaded here (names end with the commit sha). All jobs run on arm64 runners.
-
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -18,11 +15,6 @@ concurrency:
 
 jobs:
   rust:
-    # The only job that compiles Rust: fmt, clippy, then ONE release-profile pass (tests, incl. the DynamoStore tests
-    # against DynamoDB Local, then the binaries; release dependencies are compiled once and shared). Native arm64 build
-    # inside Amazon Linux 2023, the OS of the provided.al2023 Lambda runtime (glibc 2.34). No cross compile. A native
-    # build on the Ubuntu 24.04 runner (glibc 2.39) would not run on Lambda. Feeds the lambdas-<sha> artifact (Deploy)
-    # and the adventure-sketch-local-<sha> artifact (e2e job); no other job runs cargo.
     runs-on: ubuntu-24.04-arm
     container: public.ecr.aws/amazonlinux/amazonlinux:2023
     defaults:
@@ -50,14 +42,12 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Start DynamoDB Local
-        working-directory: /
         run: |
           mkdir -p /tmp/ddb && cd /tmp/ddb
           curl -sSfL https://d1ni2b6xgvw0s0.cloudfront.net/v2.x/dynamodb_local_latest.tar.gz | tar xz
           nohup java -Djava.library.path=./DynamoDBLocal_lib -jar DynamoDBLocal.jar -inMemory -port 8000 > ddb.log 2>&1 &
           for _ in $(seq 1 30); do curl -s -o /dev/null http://localhost:8000 && exit 0; sleep 1; done
           cat ddb.log; exit 1
-      # DYNAMODB_ENDPOINT switches on the opt-in DynamoStore tests (api/README.md, Test).
       - run: cargo test --release --workspace
         env:
           DYNAMODB_ENDPOINT: http://localhost:8000
@@ -74,7 +64,6 @@ jobs:
             echo "$bin needs glibc <= ${max:-none}"
             test -z "$max" || [ "$(printf '%s\n2.34\n' "$max" | sort -V | tail -1)" = 2.34 ] || { echo "::error::$bin needs glibc $max, Lambda has 2.34"; exit 1; }
           done
-      # tar keeps the executable bit, which upload-artifact would drop.
       - run: tar -C target -czf "$GITHUB_WORKSPACE/lambdas.tgz" lambda
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -113,7 +102,6 @@ jobs:
       - run: npm run lint
       - run: npm test
       - name: Build with placeholders for the stack outputs
-        # Deploy replaces the @@...@@ values with the stack outputs; the stack does not exist yet at build time.
         env:
           VITE_API_BASE_URL: /api
           VITE_AUTH_MODE: cognito
@@ -150,14 +138,10 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      # No Lambda artifacts here: synth uses the stub asset on purpose.
-      # Fake account ids: synth needs no credentials.
       - run: STAGE=dev ACCOUNT_ID=111111111111 npx cdk synth --quiet
       - run: STAGE=prod ACCOUNT_ID=222222222222 npx cdk synth --quiet
 
   e2e:
-    # Playwright against the real local API (in-memory) and the Vite dev server.
-    # Uses the adventure-sketch-local binary built by the rust job (glibc 2.34, runs on this runner); no cargo here.
     needs: rust
     runs-on: ubuntu-24.04-arm
     steps:
@@ -209,7 +193,6 @@ jobs:
         with:
           go-version: stable
           cache: false
-      # Native arm64 build; the Go checksum database verifies the module.
       - run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
       - run: |
           bin="$(go env GOPATH)/bin/actionlint"
