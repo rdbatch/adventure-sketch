@@ -33,6 +33,10 @@ function res(v: any): any {
   if (v && typeof v === "object") {
     if ("Ref" in v) return params[v.Ref] ?? `<${v.Ref}>`;
     if ("Fn::Sub" in v) return String(v["Fn::Sub"]).replace(/\$\{([^}]+)\}/g, (_, k) => params[k] ?? `<${k}>`);
+    if ("Fn::If" in v) {
+      const [condition, yes, no] = v["Fn::If"];
+      return res(condition === "IsProd" && params.Stage === "prod" ? yes : no);
+    }
     if ("Fn::Join" in v) return v["Fn::Join"][1].map(res).join(v["Fn::Join"][0]);
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, res(x)]));
   }
@@ -74,6 +78,14 @@ describe("matches the CDK OidcStack", () => {
     expect(a.Action).toBe(b.Action);
     expect(a.Effect).toBe(b.Effect);
     expect(res(a.Condition)).toEqual(res(b.Condition));
+  });
+
+  test("prod uses the Adventure Sketch role name", () => {
+    const prod = Template.fromStack(
+      new OidcStack(new App(), "P", { stage: "prod", env: { account: ACCT, region: "us-east-2" } }),
+    ).toJSON();
+    const prodRole: any = Object.values(prod.Resources).find((r: any) => r.Type === "AWS::IAM::Role" && r.Properties.RoleName);
+    expect(prodRole.Properties.RoleName).toBe("adventure-sketch-github-deploy-prod");
   });
 
   test("permission statements", () => {

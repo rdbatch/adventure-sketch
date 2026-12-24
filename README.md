@@ -55,7 +55,7 @@ npx cdk bootstrap aws://$ACCOUNT_ID/us-east-1   # the WAF stack lives in us-east
 ```
 
 ### 2. Create the deploy role (CloudFormation, by hand)
-Create the role once per account from `infra/bootstrap/github-deploy-role.yaml`. The exact commands for dev and prod are in [infra/bootstrap/README.md](infra/bootstrap/README.md). It makes role `triplan-github-deploy-dev` (or `-prod`). Only jobs of `rdbatch/adventure-sketch` in the GitHub environment `dev` (or `prod`) can assume it. Do this before the first pipeline run. No role-ARN secret is needed: the workflows build the ARN from the account id and stage.
+Create the role once per account from `infra/bootstrap/github-deploy-role.yaml`. The exact commands for dev and prod are in [infra/bootstrap/README.md](infra/bootstrap/README.md). It makes role `triplan-github-deploy-dev` for dev and `adventure-sketch-github-deploy-prod` for prod. Only jobs of `rdbatch/adventure-sketch` in the GitHub environment `dev` (or `prod`) can assume it. Do this before the first pipeline run. No role-ARN secret is needed: the workflows build the ARN from the account id and stage.
 
 ### 3. GitHub settings
 Create environments `dev` and `prod` and apply this checklist (same as [.github/SETTINGS.md](.github/SETTINGS.md)):
@@ -201,7 +201,7 @@ Permissions policy (inline, attached to the role):
 }
 ```
 
-#### `triplan-github-deploy-prod` (<PROD_ACCOUNT_ID>)
+#### `adventure-sketch-github-deploy-prod` (<PROD_ACCOUNT_ID>)
 
 Trust policy:
 
