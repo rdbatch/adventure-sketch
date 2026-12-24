@@ -1,5 +1,7 @@
 name: Deploy
 
+run-name: Deploy to ${{ inputs.stage }}
+
 on:
   workflow_dispatch:
     inputs:
