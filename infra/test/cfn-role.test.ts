@@ -76,6 +76,14 @@ describe("matches the CDK OidcStack", () => {
     expect(res(a.Condition)).toEqual(res(b.Condition));
   });
 
+  test("prod uses the Adventure Sketch role name", () => {
+    const prod = Template.fromStack(
+      new OidcStack(new App(), "P", { stage: "prod", env: { account: ACCT, region: "us-east-2" } }),
+    ).toJSON();
+    const prodRole: any = Object.values(prod.Resources).find((r: any) => r.Type === "AWS::IAM::Role" && r.Properties.RoleName);
+    expect(prodRole.Properties.RoleName).toBe("adventure-sketch-github-deploy-prod");
+  });
+
   test("permission statements", () => {
     const mine = role.Policies[0].PolicyDocument.Statement;
     expect(norm(mine)).toEqual(norm(cdkPolicy.Properties.PolicyDocument.Statement));

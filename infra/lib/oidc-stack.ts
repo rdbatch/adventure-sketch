@@ -32,7 +32,7 @@ export class OidcStack extends Stack {
         });
 
     this.role = new iam.Role(this, "DeployRole", {
-      roleName: `triplan-github-deploy-${stage}`,
+      roleName: `adventure-sketch-github-deploy-${stage}`,
       maxSessionDuration: Duration.hours(1),
       assumedBy: new iam.WebIdentityPrincipal(provider.openIdConnectProviderArn, {
         StringEquals: {
