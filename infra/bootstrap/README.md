@@ -2,7 +2,7 @@
 
 `github-deploy-role.yaml` creates the IAM role GitHub Actions assumes to deploy Adventure Sketch. It is the hand-run twin of `infra/lib/oidc-stack.ts`. A test (`infra/test/cfn-role.test.ts`) keeps the two in sync. Create it once per account, before the first deploy. The template contains no account ids.
 
-Roles: `triplan-github-deploy-dev` for dev and `adventure-sketch-github-deploy-prod` for prod. Trust: repo `rdbatch/adventure-sketch`, GitHub environment `<Stage>` only.
+Roles: `adventure-sketch-github-deploy-<Stage>`. Trust: repo `rdbatch/adventure-sketch`, GitHub environment `<Stage>` only.
 
 ## Parameters
 
@@ -26,12 +26,14 @@ Use credentials for the dev account.
 ```bash
 aws cloudformation deploy \
   --region us-east-2 \
-  --stack-name triplan-github-deploy-dev \
+  --stack-name adventure-sketch-github-deploy-dev \
   --template-file infra/bootstrap/github-deploy-role.yaml \
   --capabilities CAPABILITY_NAMED_IAM \
   --parameter-overrides Stage=dev \
     OidcProviderArn=arn:aws:iam::<DEV_ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com
 ```
+
+To update the existing dev stack, keep `--stack-name triplan-github-deploy-dev`. CloudFormation changes its role name to `adventure-sketch-github-deploy-dev` in place.
 
 ## Prod (account <PROD_ACCOUNT_ID>)
 
@@ -58,13 +60,13 @@ aws cloudformation create-stack --region us-east-2 --stack-name adventure-sketch
 ## Read the role ARN
 
 ```bash
-aws cloudformation describe-stacks --region us-east-2 --stack-name triplan-github-deploy-dev \
+aws cloudformation describe-stacks --region us-east-2 --stack-name adventure-sketch-github-deploy-dev \
   --query "Stacks[0].Outputs[?OutputKey=='RoleArn'].OutputValue" --output text
 ```
 
 ## GitHub settings
 
-The workflows do not read a role-ARN secret. `deploy.yml` builds the ARN itself: `triplan-github-deploy-dev` for dev and `adventure-sketch-github-deploy-prod` for prod. So `AWS_DEPLOY_ROLE_ARN` is not needed. The role policy lists both `triplan*` and `adventure-sketch*` resource names.
+The workflows do not read a role-ARN secret. `deploy.yml` builds the ARN itself as `arn:aws:iam::<account_id>:role/adventure-sketch-github-deploy-<stage>`. So `AWS_DEPLOY_ROLE_ARN` is not needed. The role policy lists both `triplan*` and `adventure-sketch*` resource names.
 
 - Dev: set the secret `ACCOUNT_ID` of the GitHub environment `dev` to the dev account id (Settings > Environments > dev > Environment secrets).
 - Prod: set `ACCOUNT_ID` of the environment `prod` the same way. Prod runs only after the environment's approval.

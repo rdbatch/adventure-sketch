@@ -55,7 +55,7 @@ npx cdk bootstrap aws://$ACCOUNT_ID/us-east-1   # the WAF stack lives in us-east
 ```
 
 ### 2. Create the deploy role (CloudFormation, by hand)
-Create the role once per account from `infra/bootstrap/github-deploy-role.yaml`. The exact commands for dev and prod are in [infra/bootstrap/README.md](infra/bootstrap/README.md). It makes role `triplan-github-deploy-dev` for dev and `adventure-sketch-github-deploy-prod` for prod. Only jobs of `rdbatch/adventure-sketch` in the GitHub environment `dev` (or `prod`) can assume it. Do this before the first pipeline run. No role-ARN secret is needed: the workflows build the ARN from the account id and stage.
+Create the role once per account from `infra/bootstrap/github-deploy-role.yaml`. The exact commands for dev and prod are in [infra/bootstrap/README.md](infra/bootstrap/README.md). It makes role `adventure-sketch-github-deploy-<stage>`. Only jobs of `rdbatch/adventure-sketch` in the GitHub environment `dev` (or `prod`) can assume it. Do this before the first pipeline run. No role-ARN secret is needed: the workflows build the ARN from the account id and stage.
 
 ### 3. GitHub settings
 Create environments `dev` and `prod` and apply this checklist (same as [.github/SETTINGS.md](.github/SETTINGS.md)):
@@ -104,7 +104,7 @@ Take the URLs from the `AdventureSketchDev` stack outputs (CloudFormation consol
 ### Deploy role policies (reference)
 These are the roles step 2 creates (the CloudFormation template matches `infra/lib/oidc-stack.ts`, checked by a test). The prod role is built with `STAGE=prod ACCOUNT_ID=<PROD_ACCOUNT_ID>`. The blocks are generated from `infra/lib/oidc-stack.ts` (existing OIDC provider case, partition `aws`); a jest test (`infra/test/oidc-docs.test.ts`) fails if they drift from the synth output. If the account has no GitHub OIDC provider yet, the stack creates one and the `Federated` value is that provider's ARN.
 
-#### `triplan-github-deploy-dev` (<DEV_ACCOUNT_ID>)
+#### `adventure-sketch-github-deploy-dev` (<DEV_ACCOUNT_ID>)
 
 Trust policy:
 

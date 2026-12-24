@@ -33,10 +33,6 @@ function res(v: any): any {
   if (v && typeof v === "object") {
     if ("Ref" in v) return params[v.Ref] ?? `<${v.Ref}>`;
     if ("Fn::Sub" in v) return String(v["Fn::Sub"]).replace(/\$\{([^}]+)\}/g, (_, k) => params[k] ?? `<${k}>`);
-    if ("Fn::If" in v) {
-      const [condition, yes, no] = v["Fn::If"];
-      return res(condition === "IsProd" && params.Stage === "prod" ? yes : no);
-    }
     if ("Fn::Join" in v) return v["Fn::Join"][1].map(res).join(v["Fn::Join"][0]);
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, res(x)]));
   }

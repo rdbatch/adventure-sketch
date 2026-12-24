@@ -39,7 +39,6 @@ Parameters:
 Conditions:
   CreateProvider: !Equals [!Ref CreateOidcProvider, "true"]
   HasProviderArn: !Not [!Equals [!Ref OidcProviderArn, ""]]
-  IsProd: !Equals [!Ref Stage, "prod"]
 
 Resources:
   GitHubOidcProvider:
@@ -53,10 +52,7 @@ Resources:
   DeployRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !If
-        - IsProd
-        - !Sub adventure-sketch-github-deploy-${Stage}
-        - !Sub triplan-github-deploy-${Stage}
+      RoleName: !Sub adventure-sketch-github-deploy-${Stage}
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
