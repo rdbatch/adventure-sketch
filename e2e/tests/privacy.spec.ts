@@ -7,7 +7,5 @@ test("the privacy policy is public, linked from sign-in", async ({ browser }) =>
   await page.getByRole("link", { name: "Privacy policy" }).click();
   await expect(page).toHaveURL(/\/privacy$/);
   await expect(page.getByRole("heading", { name: "Adventure Sketch Privacy Policy" })).toBeVisible();
-  await expect(page.getByText("Effective date: December 24, 2026")).toBeVisible();
-  await expect(page.getByRole("link", { name: "ryan@rdbatch.dev" })).toHaveAttribute("href", "mailto:ryan@rdbatch.dev");
   await ctx.close();
 });

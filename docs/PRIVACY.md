@@ -1,8 +1,5 @@
 # Adventure Sketch Privacy Policy
 
-Effective date: December 24, 2026
-Contact: ryan@rdbatch.dev
-
 Adventure Sketch is a trip planner. This page says what data it keeps and why.
 
 ## What we collect
@@ -38,7 +35,7 @@ We keep your data until you delete it. Usage data in CloudWatch is kept for 30 d
 
 - Edit or delete trips and items in the app.
 - Delete your account in the app. This removes your profile, memberships, companions and every trip you own.
-- Ask us by email for a copy of your data or for help deleting it.
+- Ask us for a copy of your data or for help deleting it.
 - Remove Adventure Sketch's access in your Google account settings at any time.
 
 ## Security
@@ -51,7 +48,7 @@ Adventure Sketch is not for children under 13. We do not knowingly collect their
 
 ## Changes
 
-If we change this policy we change the date above. If the change is large we tell you in the app.
+If we change this policy we update this page. If the change is large we tell you in the app.
 
 ## Google API Services
 

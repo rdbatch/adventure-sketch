@@ -44,7 +44,7 @@ const SECTIONS: Section[] = [
       [
         "Edit or delete trips and items in the app.",
         "Delete your account in the app. This removes your profile, memberships, companions and every trip you own.",
-        "Ask us by email for a copy of your data or for help deleting it.",
+        "Ask us for a copy of your data or for help deleting it.",
         "Remove Adventure Sketch's access in your Google account settings at any time.",
       ],
     ],
@@ -59,7 +59,7 @@ const SECTIONS: Section[] = [
   },
   {
     title: "Changes",
-    blocks: ["If we change this policy we change the date above. If the change is large we tell you in the app."],
+    blocks: ["If we change this policy we update this page. If the change is large we tell you in the app."],
   },
 ];
 
@@ -68,10 +68,6 @@ export function Privacy() {
   return (
     <article className="privacy fade-in">
       <h1>Adventure Sketch Privacy Policy</h1>
-      <p className="muted">Effective date: December 24, 2026</p>
-      <p>
-        Contact: <a href="mailto:ryan@rdbatch.dev">ryan@rdbatch.dev</a>
-      </p>
       <p>Adventure Sketch is a trip planner. This page says what data it keeps and why.</p>
       {SECTIONS.map((s) => (
         <section key={s.title}>
