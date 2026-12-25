@@ -8,7 +8,7 @@ export const OTHER = "/(other)";
 const TRIP_TABS = ["summary", "lists", "lodging", "travel", "plan", "money", "sharing"];
 
 /** Page routes (App.tsx). ":x" matches any one segment. `tab` is kept only when it is a known tab name. */
-const PAGE_ROUTES = ["/", "/login", "/auth/callback", "/profile", "/trips/new", "/s/:token", "/invite/:token", "/trips/:tripId"];
+const PAGE_ROUTES = ["/", "/login", "/privacy", "/auth/callback", "/profile", "/trips/new", "/s/:token", "/invite/:token", "/trips/:tripId"];
 
 /** API routes (docs/openapi.yaml), without the /api prefix. */
 const API_ROUTES = [

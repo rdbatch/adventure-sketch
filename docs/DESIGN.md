@@ -33,6 +33,7 @@ EventBridge daily ──> Lambda "fx-refresh" ──> open.er-api.com ──> Dy
 - Web hosting: S3 + CloudFront. `/api/*` is routed to the API on the same domain (see 14).
 - Routing and auth: API Gateway has `ANY /{proxy+}` with the JWT authorizer, plus explicit unauthenticated routes `GET /health`, `GET /meta/countries` and `GET /shared/{proxy+}`. These match `security: []` in openapi (infra tests that the lists agree). The Lambda also rejects a missing claim on every non-public path.
 - `/shared/*` has API Gateway throttling and a per-IP WAF rate rule on the CloudFront distribution. A CloudFront web ACL must live in us-east-1, so the WAF is its own stack (`AdventureSketch<Stage>Waf`, cross-region references) next to the us-east-2 app stack; skip it with `-c waf=false`. No Lambda has reserved concurrency (it would fail in accounts with the default limit of 10). The research queue's event source caps parallel research runs at 2 (`maxConcurrency`) to bound Bedrock spend. Shared responses are `Cache-Control: private, no-store`. Request paths of `/shared/*` are never logged (the token is in the URL). The web `/s/*` page sends `Referrer-Policy: no-referrer`.
+- Privacy policy: the public page `/privacy` (`web/src/pages/Privacy.tsx`, plain text, no login) states what the app collects and why. It is linked from the footer of every page except `/s/<token>`. `docs/PRIVACY.md` is the same text. Change both together, and update the effective date.
 
 ## 3. Entity model
 
