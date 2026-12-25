@@ -52,7 +52,15 @@ export function ThemeMenu() {
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  const Current = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
+  const [deviceDark, setDeviceDark] = useState(() => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!mq) return;
+    const on = (e: MediaQueryListEvent) => setDeviceDark(e.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  const Current = (theme === "auto" ? deviceDark : theme === "dark") ? Moon : Sun;
   const label = `Theme: ${OPTIONS.find((o) => o.value === theme)!.label}`;
   return (
     <div className="menu-wrap" ref={wrap}>
