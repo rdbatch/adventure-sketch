@@ -518,3 +518,9 @@ fieldset legend { padding: 0 .35rem; }
 .custom-colors { gap: .75rem; }
 .color-input { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; font-weight: 550; cursor: pointer; }
 .color-input input[type=color] { width: 2.4rem; height: 2rem; min-height: 0; padding: 2px; border-radius: 8px; cursor: pointer; }
+
+.privacy { max-width: 720px; margin: 0 auto; }
+.privacy h1 { font-size: 1.9rem; margin: .25rem 0 .5rem; }
+.privacy h2 { font-size: 1.2rem; margin: 1.5rem 0 .4rem; }
+.privacy ul { padding-left: 1.25rem; }
+.site-foot { max-width: 980px; margin: 0 auto; padding: 0 1.25rem 2rem; font-size: .85rem; }

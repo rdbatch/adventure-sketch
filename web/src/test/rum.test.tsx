@@ -31,6 +31,7 @@ describe("templates", () => {
     expect(pageTemplate(`/trips/${ID}/summary`)).toBe("/trips/:tripId/summary");
     expect(pageTemplate(`/trips/${ID}`)).toBe("/trips/:tripId");
     expect(pageTemplate("/trips/new")).toBe("/trips/new");
+    expect(pageTemplate("/privacy")).toBe("/privacy");
     expect(pageTemplate("/")).toBe("/");
   });
   test("pages: unknown paths and unknown tabs are never sent as typed", () => {

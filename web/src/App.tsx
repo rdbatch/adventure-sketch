@@ -7,6 +7,7 @@ import { logout, useAuthed } from "./auth/auth";
 import { AuthCallback, InviteAccept, Login, RequireAuth } from "./pages/Auth";
 import { HomeCityPrompt } from "./HomeCity";
 import { BriefingPage } from "./trip/Briefing";
+import { Privacy } from "./pages/Privacy";
 import { Profile } from "./pages/Profile";
 import { Shared } from "./pages/Shared";
 import { TripPage } from "./pages/TripPage";
@@ -44,6 +45,7 @@ function Layout() {
         <HomeCityPrompt />
         <Outlet />
       </main>
+      <footer className="site-foot"><Link to="/privacy">Privacy policy</Link></footer>
     </>
   );
 }
@@ -64,6 +66,7 @@ export default function App() {
       <Route path="/s/:token" element={<><header className="top"><span className="brand"><BrandMark /><span className="brand-text">Adventure Sketch</span></span><ThemeMenu /></header><main id="main"><Shared /></main></>} />
       <Route element={<Layout />}>
         <Route path="/login" element={<Login />} />
+        <Route path="/privacy" element={<Privacy />} />
         <Route path="/auth/callback" element={<AuthCallback />} />
         <Route path="/invite/:token" element={<RequireAuth><InviteAccept /></RequireAuth>} />
         <Route path="/" element={<RequireAuth><TripList /></RequireAuth>} />
