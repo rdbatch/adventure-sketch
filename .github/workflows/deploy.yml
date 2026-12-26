@@ -146,6 +146,7 @@ jobs:
           AWS_DEFAULT_REGION: us-east-2
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
           BEDROCK_MODEL_ID: ${{ vars.BEDROCK_MODEL_ID }}
+          EXTRACT_MODEL_ID: ${{ vars.EXTRACT_MODEL_ID }}
         run: npx cdk deploy "${STACK}*" -c requireLambdas=true --require-approval never --outputs-file ../outputs.json
 
       - name: Fill stack outputs into the web build

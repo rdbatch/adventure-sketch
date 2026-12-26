@@ -16,7 +16,7 @@ Workflows cannot enforce these. Apply them in the repository settings.
 ## Repository
 - Actions > General > Workflow permissions: read-only by default.
 - Branch protection on `main`: require a PR and the Build checks `rust`, `web`, `infra`, `e2e`, `openapi`, `workflows`. No required approvals (one-person team), so the owner can merge their own PRs. Admins are not enforced.
-- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID` (optional).
+- Variables: `ALARM_EMAIL`, `BEDROCK_MODEL_ID`, `EXTRACT_MODEL_ID` (optional).
 - Environment secrets: each of the environments `dev` and `prod` has its own secret `ACCOUNT_ID` (that stage's AWS account id). Only the gated deploy job reads it (for prod, after the approval) and fails early while it is unset. It must stay inside that one job: GitHub drops masked values passed through job outputs. No account id is stored in the repo.
 
 ## Pinned actions

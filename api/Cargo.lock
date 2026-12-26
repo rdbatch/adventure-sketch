@@ -51,6 +51,7 @@ dependencies = [
  "adventure-sketch-research",
  "async-trait",
  "aws-config",
+ "aws-sdk-bedrockruntime",
  "aws-sdk-dynamodb",
  "aws-sdk-sqs",
  "axum",

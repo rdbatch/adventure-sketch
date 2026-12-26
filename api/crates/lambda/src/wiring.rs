@@ -3,6 +3,7 @@
 //! Adapters connect the domain ports (`FxProvider`, `ResearchQueue`, `PaymentInfoStore`) to the `adventure-sketch-fx`
 //! and `adventure-sketch-research` crates. `build_app` is the offline variant (stubs only), used by the contract test.
 use crate::dynamo::DynamoStore;
+use adventure_sketch_domain::extract::{to_json_schema, FormSchema, ImageType};
 use adventure_sketch_domain::models::{FxRate, PaymentInfo};
 use adventure_sketch_domain::ports::*;
 use adventure_sketch_domain::store::{Cond, Row, Store, StoreError};
@@ -15,6 +16,7 @@ use adventure_sketch_research::briefing::{
     start_local, BriefingRequester, BriefingWorker, DirObjects, DynamoStatus, HolidayApi,
     MemoryStatus, ObjectStore, S3Objects, SqsMessages, StatusStore,
 };
+use adventure_sketch_research::extract::BedrockExtractor;
 use adventure_sketch_research::service::{RefreshGate, RequestOutcome, ResearchRequester};
 use adventure_sketch_research::store::{DynamoPaymentStore, MemoryPaymentStore, PaymentStore};
 use adventure_sketch_research::{now_secs, wiring::SqsQueue, ResearchError};
@@ -61,6 +63,7 @@ pub fn build_app(store: Arc<dyn Store>) -> App {
         payments,
         pool,
         clock: Arc::new(SystemClock),
+        extractor: Arc::new(StubExtractor),
         web_base_url: web_base_url(),
     }
 }
@@ -187,6 +190,48 @@ impl PaymentInfoStore for PaymentAdapter {
     }
 }
 
+/// `ImageExtractor` over Bedrock Converse. Emits `ExtractionRequests` by outcome. Neither the image nor the
+/// model output is logged; a failure is reported by its category only.
+pub struct ExtractAdapter(pub BedrockExtractor);
+
+#[async_trait]
+impl ImageExtractor for ExtractAdapter {
+    async fn extract(
+        &self,
+        schema: &FormSchema,
+        image: &[u8],
+        media_type: ImageType,
+    ) -> Result<serde_json::Value, String> {
+        let out = self
+            .0
+            .extract(
+                schema.description,
+                &to_json_schema(schema),
+                image,
+                media_type.media_type(),
+            )
+            .await;
+        Emf::new()
+            .dim("Outcome", if out.is_ok() { "ok" } else { "model_error" })
+            .group(&[&["Outcome"]])
+            .metric("ExtractionRequests", 1.0, Unit::Count)
+            .emit();
+        out.map_err(|e| e.code().to_string())
+    }
+}
+
+/// Model from `EXTRACT_MODEL_ID` (a vision-capable inference profile), default `us.amazon.nova-lite-v1:0`.
+fn bedrock_extractor(conf: &aws_config::SdkConfig) -> ExtractAdapter {
+    let model = std::env::var("EXTRACT_MODEL_ID")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| adventure_sketch_research::extract::DEFAULT_MODEL_ID.to_string());
+    ExtractAdapter(BedrockExtractor::new(
+        aws_sdk_bedrockruntime::Client::new(conf),
+        model,
+    ))
+}
+
 // ---- real wiring ------------------------------------------------------------------------------
 
 fn fx_service(client: Option<(&aws_sdk_dynamodb::Client, &str)>) -> Result<FxService, String> {
@@ -249,6 +294,7 @@ pub async fn lambda_app(table: &str) -> Result<App, String> {
         payments: Arc::new(PaymentAdapter(pay)),
         pool,
         clock: Arc::new(SystemClock),
+        extractor: Arc::new(bedrock_extractor(&conf)),
         web_base_url: web_base_url(),
         store,
     })
@@ -289,12 +335,18 @@ pub async fn local_app(
     store: Arc<dyn Store>,
     ddb: Option<(aws_sdk_dynamodb::Client, String)>,
 ) -> Result<App, String> {
-    let pool: Arc<dyn adventure_sketch_domain::pool::ResearchPool> =
-        if std::env::var("RESEARCH_MODE").is_ok_and(|m| m == "bedrock") {
-            local_pool(&ddb).await
-        } else {
-            Arc::new(adventure_sketch_domain::pool::StubPool::new())
-        };
+    let bedrock = std::env::var("RESEARCH_MODE").is_ok_and(|m| m == "bedrock");
+    let pool: Arc<dyn adventure_sketch_domain::pool::ResearchPool> = if bedrock {
+        local_pool(&ddb).await
+    } else {
+        Arc::new(adventure_sketch_domain::pool::StubPool::new())
+    };
+    let extractor: Arc<dyn ImageExtractor> = if bedrock {
+        let conf = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+        Arc::new(bedrock_extractor(&conf))
+    } else {
+        Arc::new(StubExtractor)
+    };
     let pay: Arc<dyn PaymentStore> = match &ddb {
         Some((c, t)) => Arc::new(DynamoPaymentStore::new(c.clone(), t)),
         None => Arc::new(MemoryPaymentStore::default()),
@@ -316,6 +368,7 @@ pub async fn local_app(
         payments: Arc::new(PaymentAdapter(pay)),
         pool,
         clock: Arc::new(SystemClock),
+        extractor,
         web_base_url: web_base_url(),
         store,
     })

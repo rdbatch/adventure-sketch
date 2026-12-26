@@ -15,6 +15,7 @@ Adventure Sketch is a trip planner. This page says what data it keeps and why.
 - To sign you in and show your trips.
 - To let people you invite see and edit a trip.
 - To write destination briefings. The city and country of a stop are sent to an AI model (Amazon Bedrock) and a web search service. Your name, email and notes are not sent.
+- To fill in a form from a picture when you choose to upload one. The image is sent to an AI model (Amazon Bedrock), read in memory for that request and not stored or used to train models.
 - To find and fix errors.
 
 We do not sell your data. We do not show ads. We do not use your data to train AI models.

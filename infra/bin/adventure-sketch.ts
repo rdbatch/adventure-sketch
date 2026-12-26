@@ -17,6 +17,7 @@ const Stage = stage === "dev" ? "Dev" : "Prod";
 const requireLambdas = app.node.tryGetContext("requireLambdas") === "true";
 const alarmEmail = process.env.ALARM_EMAIL || undefined;
 const bedrockModelId = process.env.BEDROCK_MODEL_ID || undefined;
+const extractModelId = process.env.EXTRACT_MODEL_ID || undefined;
 const googleSecretVersionId = process.env.GOOGLE_SECRET_VERSION_ID || undefined;
 const existingProviderArn = process.env.GITHUB_OIDC_PROVIDER_ARN || undefined;
 
@@ -32,7 +33,7 @@ function adventureSketch(id: string, stage: "dev" | "prod", account: string) {
     ? new CertStack(app, `${id}Cert`, { stage, domainName, env: { account, region: "us-east-1" }, crossRegionReferences: true })
     : undefined;
   return new AdventureSketchStack(app, id, {
-    stage, env: { account, region }, requireLambdas, alarmEmail, bedrockModelId, googleSecretVersionId,
+    stage, env: { account, region }, requireLambdas, alarmEmail, bedrockModelId, extractModelId, googleSecretVersionId,
     webAclArn: waf?.webAclArn, crossRegionReferences: wafEnabled || !!(cert && attachDomain),
     domainName: attachDomain ? domainName : undefined, certificateArn: attachDomain ? cert?.certificateArn : undefined,
   });

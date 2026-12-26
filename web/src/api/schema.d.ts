@@ -675,6 +675,26 @@ export interface paths {
         patch: operations["updateShareLink"];
         trace?: never;
     };
+    "/extractions/{form}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fill a form from one image
+         * @description The body is one raw image (`image/png`, `image/jpeg` or `image/webp`, at most 3.5 MB; `application/octet-stream` is refused). A vision model reads it and fills the fields the server defines for `form`. Only fields that were found and passed the same checks as the matching create endpoint are returned, so `fields` can be empty. The image is held in memory for this request only: it is never stored or logged, and the response is `Cache-Control: no-store`. 400 for a wrong type, a body that is not the declared image type, or an empty body. 413 over 3.5 MB (the route accepts up to 4 MB so the error uses this contract's shape). 429 after 30 extractions per user and day. 503 when the model call fails.
+         */
+        post: operations["extractForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shared/{token}": {
         parameters: {
             query?: never;
@@ -841,8 +861,16 @@ export interface components {
     schemas: {
         Error: {
             /** @enum {string} */
-            code: "bad_request" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "gone" | "payload_too_large" | "rate_limited" | "internal";
+            code: "bad_request" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "gone" | "payload_too_large" | "rate_limited" | "unavailable" | "internal";
             message: string;
+        };
+        ExtractionResult: {
+            /** @description The requested form id */
+            form: string;
+            /** @description Only the fields that were found and valid, keyed like the matching create body (for `lodging`, the Lodging fields except `stopId`) */
+            fields: {
+                [key: string]: string;
+            };
         };
         Health: {
             /** @constant */
@@ -1797,6 +1825,24 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description Body over the size limit */
+        PayloadTooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description An upstream model call failed. Try again later */
+        ServiceUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description Expired or used */
         Gone: {
             headers: {
@@ -1822,6 +1868,8 @@ export interface components {
         ShareToken: string;
         Limit: number;
         Cursor: string;
+        /** @description Which form to fill. Each value has a server-defined field list. */
+        ExtractionFormParam: "lodging";
         BriefingSectionParam: components["schemas"]["BriefingSectionKey"];
         /** @description ISO2 country code for a country section, CityId for a city section */
         ScopeKeyParam: string;
@@ -3284,6 +3332,41 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    extractForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Which form to fill. Each value has a server-defined field list. */
+                form: components["parameters"]["ExtractionFormParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/png": string;
+                "image/jpeg": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtractionResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     getSharedTrip: {

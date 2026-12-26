@@ -27,7 +27,7 @@ make lint
 make down    # stop DynamoDB Local
 ```
 
-Cognito login, Google OAuth, Bedrock and AgentCore web search cannot run locally. Local research uses `RESEARCH_MODE=stub`.
+Cognito login, Google OAuth, Bedrock and AgentCore web search cannot run locally. Local research uses `RESEARCH_MODE=stub`, and image extraction uses a stub extractor that returns canned lodging values (`RESEARCH_MODE=bedrock` calls the real model).
 
 ## Infrastructure
 
@@ -41,7 +41,7 @@ Cognito login, Google OAuth, Bedrock and AgentCore web search cannot run locally
 
 Useful commands (in `infra/`): `npm test`, `npx cdk synth`. Synth works without Lambda builds (a stub asset is used). Deploys use `-c requireLambdas=true`, which fails if any Lambda zip is missing.
 
-Optional environment variables for synth/deploy: `ALARM_EMAIL` (alarm emails + Bedrock budget), `BEDROCK_MODEL_ID` (inference profile, default `us.amazon.ergo-1.0`), `GITHUB_OIDC_PROVIDER_ARN` (reuse an existing provider). Required: `STAGE` (`dev` or `prod`) and `ACCOUNT_ID` (12 digits). The app builds one stage per run.
+Optional environment variables for synth/deploy: `ALARM_EMAIL` (alarm emails + Bedrock budget), `BEDROCK_MODEL_ID` (inference profile, default `us.amazon.ergo-1.0`), `EXTRACT_MODEL_ID` (vision-capable inference profile for image extraction, default `us.amazon.nova-lite-v1:0`), `GITHUB_OIDC_PROVIDER_ARN` (reuse an existing provider). Required: `STAGE` (`dev` or `prod`) and `ACCOUNT_ID` (12 digits). The app builds one stage per run.
 
 ## Deploy runbook (first deploy to dev, us-east-2)
 
@@ -74,7 +74,7 @@ Google Cloud Console > APIs & Services > Credentials > Create OAuth client ID > 
 Keep the client id and secret for step 6. If the consent screen is in "Testing", add your Google accounts as test users.
 
 ### 5. Bedrock
-In the Bedrock console (us-east-2) > Model access, enable Amazon Ergo-1.0 (if access is not already on). The Lambda calls the US cross-region inference profile `us.amazon.ergo-1.0` (default; it routes to us-east-2, no In-Region option). Ergo is an Amazon model billed under Amazon Bedrock, so the Bedrock budget alarm covers it and AWS credits apply. Cost at 1.10 USD in / 3.30 USD out per 1M tokens: about 0.30 USD at the per-job caps (150k in, 40k out), usually far less. To use another profile, set the repository variable `BEDROCK_MODEL_ID` to its id or full ARN (list them with `aws bedrock list-inference-profiles --region us-east-2`). IAM allows only that profile and its foundation model.
+In the Bedrock console (us-east-2) > Model access, enable Amazon Ergo-1.0 (if access is not already on). The Lambda calls the US cross-region inference profile `us.amazon.ergo-1.0` (default; it routes to us-east-2, no In-Region option). Ergo is an Amazon model billed under Amazon Bedrock, so the Bedrock budget alarm covers it and AWS credits apply. Cost at 1.10 USD in / 3.30 USD out per 1M tokens: about 0.30 USD at the per-job caps (150k in, 40k out), usually far less. To use another profile, set the repository variable `BEDROCK_MODEL_ID` to its id or full ARN (list them with `aws bedrock list-inference-profiles --region us-east-2`). IAM allows only that profile and its foundation model. Image extraction (prefilling a form from a picture) needs model access to Amazon Nova Lite too: the API Lambda calls `us.amazon.nova-lite-v1:0` by default, set the repository variable `EXTRACT_MODEL_ID` to use another vision-capable profile. Its IAM statement covers only that profile and its foundation model.
 
 ### 6. First deploy and secrets
 The stack creates one secret with `REPLACE_ME` values, so the first deploy works but Google login does not yet.

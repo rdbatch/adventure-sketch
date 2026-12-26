@@ -44,6 +44,7 @@ pub fn env() -> Env {
         research: research.clone(),
         payments: research.clone(),
         clock: clock.clone(),
+        extractor: Arc::new(StubExtractor),
         web_base_url: Some("https://web.example".into()),
     };
     Env {
@@ -2152,4 +2153,164 @@ async fn items_nest_three_levels_and_take_booked() {
         .await
         .unwrap()
         .is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+// image extraction
+
+const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
+
+struct Fixed(Value);
+#[async_trait::async_trait]
+impl ImageExtractor for Fixed {
+    async fn extract(
+        &self,
+        _: &adventure_sketch_domain::extract::FormSchema,
+        _: &[u8],
+        _: adventure_sketch_domain::extract::ImageType,
+    ) -> Result<Value, String> {
+        Ok(self.0.clone())
+    }
+}
+
+struct Failing;
+#[async_trait::async_trait]
+impl ImageExtractor for Failing {
+    async fn extract(
+        &self,
+        _: &adventure_sketch_domain::extract::FormSchema,
+        _: &[u8],
+        _: adventure_sketch_domain::extract::ImageType,
+    ) -> Result<Value, String> {
+        Err("secret upstream detail".into())
+    }
+}
+
+#[tokio::test]
+async fn extract_rejects_bad_input() {
+    let e = env();
+    let a = &e.app;
+    let png = Some("image/png");
+    let st = |r: ApiResult<std::collections::BTreeMap<String, String>>| r.unwrap_err().status();
+    assert_eq!(st(a.extract_form("u", "nope", PNG, png).await), 404);
+    assert_eq!(st(a.extract_form("u", "lodging", PNG, None).await), 400);
+    assert_eq!(
+        st(
+            a.extract_form("u", "lodging", PNG, Some("application/octet-stream"))
+                .await
+        ),
+        400
+    );
+    assert_eq!(st(a.extract_form("u", "lodging", b"", png).await), 400);
+    // JPEG bytes declared as PNG
+    assert_eq!(
+        st(
+            a.extract_form("u", "lodging", &[0xFF, 0xD8, 0xFF, 0xE0], png)
+                .await
+        ),
+        400
+    );
+    let mut big = PNG.to_vec();
+    big.resize(3_500_001, 0);
+    assert_eq!(st(a.extract_form("u", "lodging", &big, png).await), 413);
+    // a rejected request does not use the daily allowance
+    assert!(e
+        .store
+        .get("EXTRACT#u", "2026-03-10")
+        .await
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
+async fn extract_returns_stub_fields_for_each_image_type() {
+    let e = env();
+    let webp = b"RIFF\x00\x00\x00\x00WEBPVP8 ";
+    for (ct, bytes) in [
+        ("image/png", PNG),
+        ("image/jpeg; charset=x", &[0xFF, 0xD8, 0xFF, 0xE0][..]),
+        ("IMAGE/WEBP", &webp[..]),
+    ] {
+        let r = e
+            .app
+            .extract_form("u", "lodging", bytes, Some(ct))
+            .await
+            .unwrap();
+        assert_eq!(r["name"], "Hotel Sakura");
+        assert_eq!(r["checkInTime"], "15:00");
+    }
+}
+
+#[tokio::test]
+async fn extract_sanitizes_hostile_model_output() {
+    let mut e = env();
+    e.app.extractor = Arc::new(Fixed(json!({
+        "name": "  Hotel\u{0007} X  ",
+        "stopId": "abc",
+        "address": 42,
+        "checkInDate": "2026-13-40",
+        "checkOutDate": ["2026-04-02"],
+        "checkInTime": "25:00",
+        "url": "javascript:alert(1)",
+        "notes": "x".repeat(6000),
+        "confirmation": "AB 12",
+    })));
+    let r = e
+        .app
+        .extract_form("u", "lodging", PNG, Some("image/png"))
+        .await
+        .unwrap();
+    assert_eq!(
+        json!(r),
+        json!({"name": "Hotel  X", "confirmation": "AB 12"})
+    );
+}
+
+#[tokio::test]
+async fn extract_failure_is_503_without_detail() {
+    let mut e = env();
+    e.app.extractor = Arc::new(Failing);
+    let err = e
+        .app
+        .extract_form("u", "lodging", PNG, Some("image/png"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.status(), 503);
+    assert!(!err.public_message().contains("secret"));
+}
+
+#[tokio::test]
+async fn extract_is_capped_per_user_per_day() {
+    let e = env();
+    for _ in 0..30 {
+        e.app
+            .extract_form("u", "lodging", PNG, Some("image/png"))
+            .await
+            .unwrap();
+    }
+    let err = e
+        .app
+        .extract_form("u", "lodging", PNG, Some("image/png"))
+        .await
+        .unwrap_err();
+    assert_eq!(err, ApiError::RateLimited);
+    // another user and the next day are not affected
+    e.app
+        .extract_form("v", "lodging", PNG, Some("image/png"))
+        .await
+        .unwrap();
+    e.clock.set("2026-03-11T00:00:01Z");
+    e.app
+        .extract_form("u", "lodging", PNG, Some("image/png"))
+        .await
+        .unwrap();
+    // the counter row expires by TTL and holds no image data
+    let row = e
+        .store
+        .get("EXTRACT#u", "2026-03-10")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(row.contains_key("ttl"));
+    assert_eq!(row["count"], 30);
 }

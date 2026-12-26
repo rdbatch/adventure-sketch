@@ -18,6 +18,8 @@ tags:
 - name: me
 - name: trips
 - name: itinerary
+- name: extractions
+  description: Fill a form from an image
 - name: members
 - name: sharing
 - name: shared
@@ -1349,6 +1351,55 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
       summary: Revoke share link
+  /extractions/{form}:
+    post:
+      tags:
+      - extractions
+      operationId: extractForm
+      summary: Fill a form from one image
+      description: 'The body is one raw image (`image/png`, `image/jpeg` or `image/webp`, at most 3.5 MB; `application/octet-stream`
+        is refused). A vision model reads it and fills the fields the server defines for `form`. Only fields that were found
+        and passed the same checks as the matching create endpoint are returned, so `fields` can be empty. The image is held
+        in memory for this request only: it is never stored or logged, and the response is `Cache-Control: no-store`. 400
+        for a wrong type, a body that is not the declared image type, or an empty body. 413 over 3.5 MB (the route accepts
+        up to 4 MB so the error uses this contract''s shape). 429 after 30 extractions per user and day. 503 when the model
+        call fails.'
+      parameters:
+      - $ref: '#/components/parameters/ExtractionFormParam'
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExtractionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /shared/{token}:
     parameters:
     - $ref: '#/components/parameters/ShareToken'
@@ -1644,6 +1695,15 @@ components:
       schema:
         type: string
         maxLength: 512
+    ExtractionFormParam:
+      name: form
+      in: path
+      required: true
+      description: Which form to fill. Each value has a server-defined field list.
+      schema:
+        type: string
+        enum:
+        - lodging
     BriefingSectionParam:
       name: section
       in: path
@@ -1703,6 +1763,18 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    PayloadTooLarge:
+      description: Body over the size limit
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServiceUnavailable:
+      description: An upstream model call failed. Try again later
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     Gone:
       description: Expired or used
       content:
@@ -1727,9 +1799,25 @@ components:
           - gone
           - payload_too_large
           - rate_limited
+          - unavailable
           - internal
         message:
           type: string
+    ExtractionResult:
+      type: object
+      required:
+      - form
+      - fields
+      properties:
+        form:
+          type: string
+          description: The requested form id
+        fields:
+          type: object
+          description: Only the fields that were found and valid, keyed like the matching create body (for `lodging`, the Lodging
+            fields except `stopId`)
+          additionalProperties:
+            type: string
     Health:
       type: object
       required:

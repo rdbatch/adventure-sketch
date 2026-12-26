@@ -122,6 +122,13 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/shared/:token/briefing", get(shared_briefing))
         .layer(middleware::from_fn(no_store));
 
+    // Image uploads: a larger body limit on this route only. The route's own layer is the innermost one, so it
+    // replaces the global limit. The responses are never cached.
+    let extract = Router::new()
+        .route("/extractions/:form", post(extract_form))
+        .layer(DefaultBodyLimit::max(4 * 1024 * 1024))
+        .layer(middleware::from_fn(no_store));
+
     Router::new()
         .route("/health", get(|| async { Json(Health::ok()) }))
         .route("/meta/countries", get(list_countries))
@@ -193,10 +200,33 @@ pub fn router(app: Arc<App>) -> Router {
             post(operator_refresh),
         )
         .merge(shared)
+        .merge(extract)
         .fallback(|| async { E(ApiError::NotFound) })
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn(obs::metrics_layer))
         .with_state(app)
+}
+
+/// `POST /extractions/{form}`: the body is the raw image. It is handed to the service as a slice and dropped
+/// with the request. A body over the route limit is a 413 in the contract's error shape.
+async fn extract_form(
+    State(app): State<S>,
+    Auth(id): Auth,
+    Path(form): Path<String>,
+    req: Request,
+) -> R<Json<Value>> {
+    let content_type = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let bytes = Bytes::from_request(req, &app)
+        .await
+        .map_err(|_| E(ApiError::PayloadTooLarge))?;
+    let fields = app
+        .extract_form(&id.sub, &form, &bytes, content_type.as_deref())
+        .await?;
+    Ok(Json(json!({"form": form, "fields": fields})))
 }
 
 /// `/shared/*`: responses must never be cached by shared caches or browsers.
