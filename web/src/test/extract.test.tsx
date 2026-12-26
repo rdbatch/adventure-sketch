@@ -148,6 +148,25 @@ describe("EntityForm with extractForm", () => {
     expect(submitted).toEqual({ name: "My own name", address: "1-2-3 Shinjuku", checkInDate: "2026-04-02", checkOutDate: "2026-04-06" });
   });
 
+  it("keeps text typed while the image is being read", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    server.use(
+      http.post("*/extractions/:form", async () => {
+        await gate;
+        return HttpResponse.json({ form: "lodging", fields: { name: "Hotel Sakura", address: "1-2-3 Shinjuku" } });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<EntityForm fields={fields} extractForm="lodging" onSubmit={() => {}} />);
+    await user.upload(screen.getByLabelText("Fill from screenshot"), png());
+    await user.type(screen.getByLabelText("Name"), "Typed meanwhile");
+    release();
+    expect(await screen.findByText("Filled 1 field. Check them before saving.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Typed meanwhile");
+    expect(screen.getByLabelText("Address")).toHaveValue("1-2-3 Shinjuku");
+  });
+
   it("says so when every field is already filled", async () => {
     mockExtract({ name: "Other" });
     const user = userEvent.setup();

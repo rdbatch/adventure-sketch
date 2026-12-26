@@ -34,17 +34,21 @@ impl App {
         if !kind.matches(bytes) {
             return Err(ApiError::bad("image does not match its Content-Type"));
         }
-        self.count_extraction(user_id).await?;
-        let raw = self
-            .extractor
-            .extract(&schema, bytes, kind)
-            .await
-            .map_err(|_| ApiError::Unavailable)?;
+        self.count_extraction(user_id, 1).await?;
+        let raw = match self.extractor.extract(&schema, bytes, kind).await {
+            Ok(raw) => raw,
+            Err(_) => {
+                // A failed model call is not the user's extraction: give the slot back (best effort).
+                let _ = self.count_extraction(user_id, -1).await;
+                return Err(ApiError::Unavailable);
+            }
+        };
         Ok(sanitize(&schema, &raw))
     }
 
-    /// Counts one extraction in the row `EXTRACT#<user>/<YYYY-MM-DD>` (expires with a TTL), or says the cap is reached.
-    async fn count_extraction(&self, user_id: &str) -> ApiResult<()> {
+    /// Adds `delta` (+1 charge, -1 refund) to the count in the row `EXTRACT#<user>/<YYYY-MM-DD>` (expires with a TTL).
+    /// A charge says the cap is reached when it is; a refund never goes below zero.
+    async fn count_extraction(&self, user_id: &str, delta: i64) -> ApiResult<()> {
         let now = self.now();
         let pk = format!("EXTRACT#{user_id}");
         let sk = now.format("%Y-%m-%d").to_string();
@@ -57,14 +61,17 @@ impl App {
                 ),
                 None => (0, 0),
             };
-            if count >= DAILY_EXTRACTIONS {
+            if delta > 0 && count >= DAILY_EXTRACTIONS {
                 return Err(ApiError::RateLimited);
+            }
+            if delta < 0 && count == 0 {
+                return Ok(());
             }
             let mut row = Row::new();
             for (k, v) in [
                 ("PK", Value::from(pk.clone())),
                 ("SK", sk.clone().into()),
-                ("count", (count + 1).into()),
+                ("count", count.saturating_add_signed(delta).into()),
                 ("version", (version + 1).into()),
                 ("ttl", (now.timestamp() + 2 * 86_400).into()),
             ] {

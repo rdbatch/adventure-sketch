@@ -180,6 +180,9 @@ export function EntityForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
   const [busy, setBusy] = useState(false);
+  // `fill` runs after an await, so it must see what the user typed meanwhile, not the values of the render that started it.
+  const latest = useRef(values);
+  latest.current = values;
   // Extracted values fill only fields the user left empty: anything already typed or picked is kept, unknown keys are
   // ignored, and a date range is filled as a whole only when both of its dates are empty. Returns how many fields changed.
   const fill = (found: Record<string, string>) => {
@@ -188,7 +191,7 @@ export function EntityForm({
     for (const f of fields) {
       if (f.type === "place" || f.type === "city") continue;
       const keys = [f.key, f.key2].filter((k): k is string => !!k);
-      if (keys.some((k) => values[k]) || !keys.some((k) => found[k])) continue;
+      if (keys.some((k) => latest.current[k]) || !keys.some((k) => found[k])) continue;
       for (const k of keys) if (found[k]) patch[k] = found[k];
       n++;
     }

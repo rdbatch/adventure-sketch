@@ -6,6 +6,8 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
 /// Largest accepted image, in bytes. Bedrock Converse accepts at most 3.75 MB per image.
+/// Keep in step with `MAX_UPLOAD` in `web/src/extract/useImageExtraction.ts`, the 4 MiB route limit in
+/// `crates/lambda/src/lib.rs` and the "3.5 MB" text in `docs/openapi.yaml` (the test below checks the last one).
 pub const MAX_IMAGE_BYTES: usize = 3_500_000;
 
 /// Image formats the vision model accepts.
@@ -186,6 +188,13 @@ pub fn to_json_schema(schema: &FormSchema) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn size_limit_matches_the_api_contract_text() {
+        let spec = include_str!("../../../../docs/openapi.yaml");
+        assert_eq!(MAX_IMAGE_BYTES, 3_500_000);
+        assert!(spec.contains("at most 3.5 MB"));
+    }
 
     fn lodging(raw: Value) -> BTreeMap<String, String> {
         sanitize(&form_schema("lodging").unwrap(), &raw)

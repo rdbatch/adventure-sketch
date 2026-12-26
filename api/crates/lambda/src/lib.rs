@@ -122,7 +122,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/shared/:token/briefing", get(shared_briefing))
         .layer(middleware::from_fn(no_store));
 
-    // Image uploads: a larger body limit on this route only. The route's own layer is the innermost one, so it
+    // Image uploads (4 MiB; the service accepts 3.5 MB, see `MAX_IMAGE_BYTES` in the domain crate): a larger body limit on this route only. The route's own layer is the innermost one, so it
     // replaces the global limit. The responses are never cached.
     let extract = Router::new()
         .route("/extractions/:form", post(extract_form))

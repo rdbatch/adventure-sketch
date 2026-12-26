@@ -5,6 +5,7 @@ import { errorMessage } from "../api/client";
 /** Types the server accepts. */
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 /** The server refuses more than 3.5 MB. */
+// Same limit as the server (`MAX_IMAGE_BYTES` in the domain crate, "3.5 MB" in docs/openapi.yaml).
 export const MAX_UPLOAD = 3_500_000;
 /** Files larger than this are never read. */
 export const MAX_INPUT = 25_000_000;

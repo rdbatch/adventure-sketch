@@ -126,9 +126,9 @@ describe("AdventureSketchStack dev", () => {
     expect(statements).toHaveLength(2);
     for (const s of statements) {
       expect(JSON.stringify(s.Resource)).not.toContain('"*"');
-      expect(s.Action).toEqual(["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]);
     }
     const research = statements.find((s: any) => JSON.stringify(s.Resource).includes("ergo"));
+    expect(research.Action).toEqual(["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]);
     expect(JSON.stringify(research.Resource)).toContain("inference-profile/us.amazon.ergo-1.0");
     expect(JSON.stringify(research.Resource)).toContain("foundation-model/amazon.ergo-1.0");
   });
@@ -141,6 +141,7 @@ describe("AdventureSketchStack dev", () => {
       .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
       .filter((s: any) => JSON.stringify(s.Action).includes("bedrock:"));
     expect(statements).toHaveLength(1);
+    expect(statements[0].Action).toBe("bedrock:InvokeModel");
     expect(JSON.stringify(statements[0].Resource)).toContain("inference-profile/us.amazon.nova-lite-v1:0");
     expect(JSON.stringify(statements[0].Resource)).toContain("foundation-model/amazon.nova-lite-v1:0");
     expect(JSON.stringify(statements[0].Resource)).not.toContain("ergo");

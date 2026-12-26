@@ -227,7 +227,17 @@ fn bedrock_extractor(conf: &aws_config::SdkConfig) -> ExtractAdapter {
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| adventure_sketch_research::extract::DEFAULT_MODEL_ID.to_string());
     ExtractAdapter(BedrockExtractor::new(
-        aws_sdk_bedrockruntime::Client::new(conf),
+        // The API function times out at 29 s: stop waiting (and retrying throttled calls) before that, so the
+        // caller gets the clean 503 and the daily slot is refunded.
+        aws_sdk_bedrockruntime::Client::from_conf(
+            aws_sdk_bedrockruntime::config::Builder::from(conf)
+                .timeout_config(
+                    aws_config::timeout::TimeoutConfig::builder()
+                        .operation_timeout(std::time::Duration::from_secs(20))
+                        .build(),
+                )
+                .build(),
+        ),
         model,
     ))
 }

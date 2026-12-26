@@ -62,11 +62,11 @@ export const DEFAULT_EXTRACT_MODEL_ID = "us.amazon.nova-lite-v1:0";
 
 /** Bedrock invoke permission for one model: the inference profile plus the underlying foundation model in every region
  * the profile routes to. A full ARN override is used as is; the foundation id comes from its last path segment. */
-function bedrockInvokeStatement(stack: Stack, modelId: string): iam.PolicyStatement {
+function bedrockInvokeStatement(stack: Stack, modelId: string, actions: string[]): iam.PolicyStatement {
   const profileRef = modelId.startsWith("arn:") ? modelId : `arn:${stack.partition}:bedrock:${stack.region}:${stack.account}:inference-profile/${modelId}`;
   const foundationId = modelId.split("/").pop()!.replace(/^(us|eu|apac|global)\./, "");
   return new iam.PolicyStatement({
-    actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+    actions,
     resources: [profileRef, `arn:${stack.partition}:bedrock:*::foundation-model/${foundationId}`],
   });
 }
@@ -268,7 +268,7 @@ export class AdventureSketchStack extends Stack {
     // The API only reads research files.
     apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["s3:GetObject"], resources: [researchBucket.arnForObjects("research/*")] }));
     // Image extraction: the vision model only.
-    apiFn.addToRolePolicy(bedrockInvokeStatement(this, extractModelId));
+    apiFn.addToRolePolicy(bedrockInvokeStatement(this, extractModelId, ["bedrock:InvokeModel"]));
 
     const researchFn = new lambda.Function(this, "ResearchFn", {
       ...commonFn,
@@ -303,7 +303,7 @@ export class AdventureSketchStack extends Stack {
     );
     // No reserved concurrency (owner decision); maxConcurrency caps parallel research runs (Bedrock cost).
     researchFn.addEventSource(new SqsEventSource(queue, { batchSize: 1, maxConcurrency: 2 }));
-    researchFn.addToRolePolicy(bedrockInvokeStatement(this, modelId));
+    researchFn.addToRolePolicy(bedrockInvokeStatement(this, modelId, ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]));
 
     // Background retry of failed research sections: every 30 minutes (the shortest back-off), starts at most a
     // few jobs whose back-off has passed, through the same per-key lock, search cap and queue as the API.

@@ -2277,6 +2277,14 @@ async fn extract_failure_is_503_without_detail() {
         .unwrap_err();
     assert_eq!(err.status(), 503);
     assert!(!err.public_message().contains("secret"));
+    // the failed call does not use up one of the daily extractions
+    let row = e
+        .store
+        .get("EXTRACT#u", "2026-03-10")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row["count"], 0);
 }
 
 #[tokio::test]
