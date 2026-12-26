@@ -11,11 +11,11 @@ on:
         options: [dev, prod]
         default: dev
       run-id:
-        description: Build run id to deploy (optional; default is the newest successful Build on main for the sha)
+        description: Build run id to deploy (optional; default is the newest successful Build for the sha)
         type: string
         required: false
       sha:
-        description: Commit sha to deploy (optional; default is the head of main)
+        description: Commit sha to deploy from main (optional; default is the head of main). A branch deploy ignores it and uses the head of the branch
         type: string
         required: false
 
@@ -28,7 +28,9 @@ concurrency:
 
 jobs:
   resolve:
-    if: github.ref == 'refs/heads/main'
+    # main, or any branch for stage dev only. Prod is main only. A branch also needs to be allowed by the deployment branch
+    # policy of the GitHub environment `dev`, so the owner opens that per branch.
+    if: github.ref == 'refs/heads/main' || (inputs.stage == 'dev' && startsWith(github.ref, 'refs/heads/'))
     runs-on: ubuntu-24.04-arm
     permissions:
       actions: read
@@ -46,9 +48,31 @@ jobs:
           IN_RUN: ${{ inputs['run-id'] }}
           IN_SHA: ${{ inputs.sha }}
           MAIN_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
         run: |
           set -euo pipefail
           stage=$IN_STAGE
+          if [ "$REF" != refs/heads/main ]; then
+            # A branch deploy: dev only, the head of the branch, from the successful Build of exactly that commit
+            # (the pull request run or a push run). The run must belong to this repository.
+            [ "$stage" = dev ] || { echo "::error::Only main can deploy $stage."; exit 1; }
+            [ -z "$IN_SHA" ] || [ "$IN_SHA" = "$MAIN_SHA" ] || { echo "::error::A branch deploy uses the head of the branch ($MAIN_SHA), not $IN_SHA."; exit 1; }
+            run_id=${IN_RUN:-$(gh api "repos/$REPO/actions/workflows/build.yml/runs?head_sha=$MAIN_SHA&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')}
+            [[ "$run_id" =~ ^[0-9]+$ ]] || { echo "::error::No successful Build run for $MAIN_SHA. Open a pull request, wait for Build to pass, or fix it."; exit 1; }
+            run=$(gh api "repos/$REPO/actions/runs/$run_id" --jq '[.conclusion, .event, .head_repository.full_name, .head_sha, .path] | @tsv')
+            IFS=$'\t' read -r concl ev repo sha path <<<"$run"
+            if [ "$concl" != success ] || [[ "$ev" != push && "$ev" != pull_request ]] || [ "$repo" != "$REPO" ] || [ "$sha" != "$MAIN_SHA" ] || [[ "$path" != .github/workflows/build.yml* ]]; then
+              echo "::error::Build run $run_id is not a successful Build of $MAIN_SHA in this repository (conclusion=$concl event=$ev repo=$repo)."
+              exit 1
+            fi
+            {
+              echo "stage=$stage"
+              echo "sha=$sha"
+              echo "run_id=$run_id"
+            } >> "$GITHUB_OUTPUT"
+            echo "Deploying $stage from branch ${REF#refs/heads/}: Build run $run_id (commit $sha)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ -n "$IN_RUN" ]; then
             [[ "$IN_RUN" =~ ^[0-9]+$ ]] || { echo "::error::run-id must be a number"; exit 1; }
             run_id=$IN_RUN

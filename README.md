@@ -59,7 +59,7 @@ Create the role once per account from `infra/bootstrap/github-deploy-role.yaml`.
 
 ### 3. GitHub settings
 Create environments `dev` and `prod` and apply this checklist (same as [.github/SETTINGS.md](.github/SETTINGS.md)):
-- Environment `dev`: deployment branches = Selected branches, `main` only.
+- Environment `dev`: deployment branches = Selected branches, `main` only. To deploy a pull request to dev before merging, add that branch name under Deployment branches and tags, run `gh workflow run Deploy -R rdbatch/adventure-sketch --ref <branch> -f stage=dev`, and remove the entry afterwards.
 - Environment `prod`: required reviewer = the owner; prevent self-review = **off**; deployment branches = `main` only. A prod release needs one approval.
 - Repository > Actions > General > Workflow permissions: read-only by default.
 - Branch protection on `main`: require a PR and the Build checks.
