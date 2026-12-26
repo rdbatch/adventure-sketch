@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Copy, type LucideIcon } from "lucide-react";
+import type { ExtractionForm } from "./api/api";
 import { errorMessage } from "./api/client";
 import { CityInput } from "./CityInput";
 import { DateRange } from "./DateRange";
+import { ImageFill } from "./extract/ImageFill";
 
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T>();
@@ -135,6 +137,9 @@ export type FieldSpec = {
   /** dateRange: a day whose month the picker opens on, and a day offered as a "Start on" shortcut. */
   initialMonth?: string;
   suggestStart?: string;
+  /** "Fill from screenshot": works out this field's value from the extracted fields when the image has no value for
+   * it (a city picked from the address). Used only while the field is empty. */
+  fromFill?: (found: Record<string, string>) => string | undefined;
 };
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
@@ -170,8 +175,14 @@ export function EntityForm({
   onSubmit,
   onCancel,
   children,
+  extractForm,
+  extractNear,
 }: {
   fields: FieldSpec[];
+  /** Adds "Fill from screenshot" for this server-side form id (see `POST /extractions/{form}`). */
+  extractForm?: ExtractionForm;
+  /** A day the image's dates are expected near (the trip start), so a date shown without a year gets the right one. */
+  extractNear?: string;
   /** Extra controls shown after the fields, before the buttons. */
   children?: ReactNode;
   initial?: object;
@@ -200,6 +211,34 @@ export function EntityForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
   const [busy, setBusy] = useState(false);
+  // While an image is read the fields are locked, so nothing typed meanwhile is lost or mixed with the result.
+  const [reading, setReading] = useState(false);
+  // `fill` runs after an await, so it must see what the user typed meanwhile, not the values of the render that started it.
+  const latest = useRef(values);
+  latest.current = values;
+  // Extracted values fill only fields the user left empty: anything already typed or picked is kept, unknown keys are
+  // ignored, and a date range is filled as a whole only when both of its dates are empty. Returns how many fields changed.
+  const fill = (found: Record<string, string>) => {
+    const patch: Record<string, string> = {};
+    let n = 0;
+    for (const f of fields) {
+      if (f.type === "place" || f.type === "city") continue;
+      if (f.fromFill && !found[f.key]) {
+        const v = latest.current[f.key] ? undefined : f.fromFill(found);
+        if (v) {
+          patch[f.key] = v;
+          n++;
+        }
+        continue;
+      }
+      const keys = [f.key, f.key2].filter((k): k is string => !!k);
+      if (keys.some((k) => latest.current[k]) || !keys.some((k) => found[k])) continue;
+      for (const k of keys) if (found[k]) patch[k] = found[k];
+      n++;
+    }
+    if (n) setValues((p) => ({ ...p, ...patch }));
+    return n;
+  };
   return (
     <form
       className="form"
@@ -213,6 +252,17 @@ export function EntityForm({
         }
       }}
     >
+      {extractForm && <ImageFill form={extractForm} near={extractNear} onFill={fill} onBusy={setReading} />}
+      <fieldset className="form-fields" disabled={reading} aria-busy={reading || undefined}>
+      {reading && (
+        <div className="form-overlay">
+          <span className="form-overlay-pill" role="status">
+            <span className="spinner" aria-hidden="true" />
+            <span className="spinner-dot" aria-hidden="true" />
+            Reading image…
+          </span>
+        </div>
+      )}
       {fields.map((f) => {
         const id = `f-${f.key}`;
         const opts = typeof f.options === "function" ? f.options(values) : f.options;
@@ -276,8 +326,9 @@ export function EntityForm({
         );
       })}
       {children}
+      </fieldset>
       <div className="form-actions">
-        <button type="submit" disabled={busy}>
+        <button type="submit" disabled={busy || reading}>
           {submitLabel}
         </button>
         {onCancel && (

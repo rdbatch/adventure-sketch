@@ -36,6 +36,11 @@ export interface AdventureSketchStackProps extends StackProps {
   requireLambdas?: boolean;
   /** Bedrock inference profile id (or model id) in us-east-2. */
   bedrockModelId?: string;
+  /** Vision-capable Bedrock inference profile id (or ARN) for image extraction in the API Lambda (env EXTRACT_MODEL_ID). */
+  extractModelId?: string;
+  /** Prices of `extractModelId` in USD per million tokens. They drive the $10 daily spend cap on extraction. Default: Nova 2 Lite. */
+  extractInputUsdPerMTok?: number;
+  extractOutputUsdPerMTok?: number;
   /** Email for alarm and budget notifications. Optional. */
   alarmEmail?: string;
   /** Monthly Bedrock budget in USD. */
@@ -56,6 +61,18 @@ export interface AdventureSketchStackProps extends StackProps {
 }
 
 export const DEFAULT_BEDROCK_MODEL_ID = "us.amazon.ergo-1.0";
+export const DEFAULT_EXTRACT_MODEL_ID = "us.amazon.nova-2-lite-v1:0";
+
+/** Bedrock invoke permission for one model: the inference profile plus the underlying foundation model in every region
+ * the profile routes to. A full ARN override is used as is; the foundation id comes from its last path segment. */
+function bedrockInvokeStatement(stack: Stack, modelId: string, actions: string[]): iam.PolicyStatement {
+  const profileRef = modelId.startsWith("arn:") ? modelId : `arn:${stack.partition}:bedrock:${stack.region}:${stack.account}:inference-profile/${modelId}`;
+  const foundationId = modelId.split("/").pop()!.replace(/^(us|eu|apac|global)\./, "");
+  return new iam.PolicyStatement({
+    actions,
+    resources: [profileRef, `arn:${stack.partition}:bedrock:*::foundation-model/${foundationId}`],
+  });
+}
 
 /** SPA fallback: only for the default (S3) behavior. Paths without a file extension go to index.html. */
 const SPA_FUNCTION = `function handler(event) {
@@ -87,6 +104,7 @@ export class AdventureSketchStack extends Stack {
     const isProd = stage === "prod";
     const requireReal = props.requireLambdas ?? false;
     const modelId = props.bedrockModelId ?? DEFAULT_BEDROCK_MODEL_ID;
+    const extractModelId = props.extractModelId ?? DEFAULT_EXTRACT_MODEL_ID;
     Tags.of(this).add("app", "adventure-sketch");
     Tags.of(this).add("stage", stage);
 
@@ -243,6 +261,9 @@ export class AdventureSketchStack extends Stack {
         FX_BASE_URL: "https://open.er-api.com/v6",
         RESEARCH_BUCKET: researchBucket.bucketName,
         DAILY_SEARCH_CAP: String(props.dailySearchCap ?? 300),
+        EXTRACT_MODEL_ID: extractModelId,
+        EXTRACT_INPUT_USD_PER_MTOK: String(props.extractInputUsdPerMTok ?? 0.33),
+        EXTRACT_OUTPUT_USD_PER_MTOK: String(props.extractOutputUsdPerMTok ?? 2.75),
         STAGE: stage,
         ORIGIN_VERIFY_SECRET: originSecret.secretValue.unsafeUnwrap(),
       },
@@ -251,6 +272,8 @@ export class AdventureSketchStack extends Stack {
     queue.grantSendMessages(apiFn);
     // The API only reads research files.
     apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["s3:GetObject"], resources: [researchBucket.arnForObjects("research/*")] }));
+    // Image extraction: the vision model only.
+    apiFn.addToRolePolicy(bedrockInvokeStatement(this, extractModelId, ["bedrock:InvokeModel"]));
 
     const researchFn = new lambda.Function(this, "ResearchFn", {
       ...commonFn,
@@ -285,18 +308,7 @@ export class AdventureSketchStack extends Stack {
     );
     // No reserved concurrency (owner decision); maxConcurrency caps parallel research runs (Bedrock cost).
     researchFn.addEventSource(new SqsEventSource(queue, { batchSize: 1, maxConcurrency: 2 }));
-    // Bedrock: the inference profile plus the underlying foundation model in every region the profile routes to.
-    // A full ARN override is used as is; the foundation id comes from its last path segment.
-    const profileRef = modelId.startsWith("arn:") ? modelId : `arn:${this.partition}:bedrock:${this.region}:${this.account}:inference-profile/${modelId}`;
-    const bedrockResources = [profileRef];
-    const foundationId = modelId.split("/").pop()!.replace(/^(us|eu|apac|global)\./, "");
-    bedrockResources.push(`arn:${this.partition}:bedrock:*::foundation-model/${foundationId}`);
-    researchFn.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-        resources: bedrockResources,
-      }),
-    );
+    researchFn.addToRolePolicy(bedrockInvokeStatement(this, modelId, ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]));
 
     // Background retry of failed research sections: every 30 minutes (the shortest back-off), starts at most a
     // few jobs whose back-off has passed, through the same per-key lock, search cap and queue as the API.

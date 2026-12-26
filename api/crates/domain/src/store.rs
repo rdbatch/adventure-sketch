@@ -63,6 +63,18 @@ pub trait Store: Send + Sync {
     async fn transact(&self, ops: Vec<Op>) -> Result<(), StoreError>;
     /// Non-atomic bulk delete, chunked by the implementation.
     async fn delete_many(&self, keys: Vec<(String, String)>) -> Result<(), StoreError>;
+    /// Atomic counter: adds `delta` to the number attribute `field` of the row `pk`/`sk` (a missing row or attribute
+    /// counts as 0) and sets `ttl` (epoch seconds). With `max`, the add happens only when the new value stays at or
+    /// under it; otherwise `ConditionFailed` and nothing changes. Returns the new value.
+    async fn add(
+        &self,
+        pk: &str,
+        sk: &str,
+        field: &str,
+        delta: i64,
+        max: Option<i64>,
+        ttl: i64,
+    ) -> Result<i64, StoreError>;
     /// Every row. Test support only (no production caller); stores that cannot scan return an error.
     async fn scan_all(&self) -> Result<Vec<Row>, StoreError> {
         Err(StoreError::Other("scan_all not supported".into()))
@@ -122,6 +134,36 @@ fn check(map: &Map2, row: &Row, cond: &Cond) -> Result<(), StoreError> {
 
 #[async_trait]
 impl Store for MemStore {
+    async fn add(
+        &self,
+        p: &str,
+        s_: &str,
+        field: &str,
+        delta: i64,
+        max: Option<i64>,
+        ttl: i64,
+    ) -> Result<i64, StoreError> {
+        let mut m = self.rows.lock().unwrap();
+        let k = (p.to_string(), s_.to_string());
+        let cur = m
+            .get(&k)
+            .and_then(|r| r.get(field))
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let new = cur.saturating_add(delta);
+        if max.is_some_and(|x| new > x) {
+            return Err(StoreError::ConditionFailed);
+        }
+        let row = m.entry(k).or_insert_with(|| {
+            let mut r = Row::new();
+            r.insert("PK".into(), p.into());
+            r.insert("SK".into(), s_.into());
+            r
+        });
+        row.insert(field.into(), new.into());
+        row.insert("ttl".into(), ttl.into());
+        Ok(new)
+    }
     async fn scan_all(&self) -> Result<Vec<Row>, StoreError> {
         Ok(self.dump())
     }

@@ -243,6 +243,17 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
+  // Reads any PNG, JPEG or WebP and returns canned lodging fields, like the local API's stub extractor.
+  http.post("*/extractions/:form", async ({ params, request }) => {
+    if (params.form !== "lodging") return notFound();
+    if (!["image/png", "image/jpeg", "image/webp"].includes(request.headers.get("content-type") ?? "")) return err(400, "bad_request", "Unsupported image type");
+    if ((await request.arrayBuffer()).byteLength === 0) return err(400, "bad_request", "Empty image");
+    return HttpResponse.json({
+      form: "lodging",
+      fields: { name: "Hotel Sakura", address: "1-2-3 Shinjuku, Tokyo", checkInDate: "2026-04-02", checkOutDate: "2026-04-06", checkInTime: "15:00", checkOutTime: "11:00", confirmation: "SK-48213", notes: "Late arrival" },
+    });
+  }),
+
   ...(["lodgings", "legs"] as const).flatMap((kind) => [
     http.post(`*/trips/:tripId/${kind}`, async ({ params, request }) => {
       const t = trip(params.tripId);

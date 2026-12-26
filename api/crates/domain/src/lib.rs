@@ -3,6 +3,7 @@
 pub mod cities;
 pub mod countries;
 pub mod error;
+pub mod extract;
 pub mod facts;
 pub mod flags;
 pub mod models;

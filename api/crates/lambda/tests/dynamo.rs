@@ -611,3 +611,27 @@ async fn briefing_failing_since_and_failed_rows_scan() {
         .iter()
         .all(|r| r.failing_since.is_none()));
 }
+
+#[tokio::test]
+async fn add_is_atomic_and_capped() {
+    let Some(t) = setup() else { return };
+    let add = |d, max| {
+        let t = t.clone();
+        async move { t.add("CNT#x", "2026-01-01", "n", d, max, 99).await }
+    };
+    assert_eq!(add(3, Some(5)).await, Ok(3));
+    assert_eq!(add(2, Some(5)).await, Ok(5));
+    assert_eq!(add(1, Some(5)).await, Err(StoreError::ConditionFailed));
+    assert_eq!(add(-2, None).await, Ok(3));
+    let r = t.get("CNT#x", "2026-01-01").await.unwrap().unwrap();
+    assert_eq!((r["n"].as_i64(), r["ttl"].as_i64()), (Some(3), Some(99)));
+    // many writers at once: every add lands
+    let all: Vec<_> = (0..20).map(|_| tokio::spawn(add(1, None))).collect();
+    for h in all {
+        h.await.unwrap().unwrap();
+    }
+    assert_eq!(
+        t.get("CNT#x", "2026-01-01").await.unwrap().unwrap()["n"],
+        23
+    );
+}

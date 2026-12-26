@@ -31,6 +31,8 @@ pub struct App {
     /// Shared research pool of the destination briefing.
     pub pool: Arc<dyn crate::pool::ResearchPool>,
     pub clock: Arc<dyn Clock>,
+    /// Vision model that fills a form schema from one image.
+    pub extractor: Arc<dyn ImageExtractor>,
     /// Base URL of the web app, used to build share link URLs (`<base>/s/<token>`).
     pub web_base_url: Option<String>,
 }

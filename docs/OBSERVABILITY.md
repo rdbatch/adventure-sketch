@@ -33,6 +33,7 @@ Each metric name times each dimension set is one billed custom metric.
 | FetchFailures | none | Count | Failed page fetches |
 | BedrockThrottles | none | Count | Throttled Converse calls |
 | ResearchRequests | Outcome (`queued`, `already_fresh`, `rate_limited`, `error`) | Count | API asked for research |
+| ExtractionRequests | Outcome (`ok`, `model_error`) | Count | Image extraction calls to the vision model. Calls refused before the model (bad input, daily cap) are not counted. No image or extracted value is logged |
 | ResearchCacheReads | Result (`hit`, `stale`, `miss`, `error`) | Count | API read of the research cache |
 | BriefingJobs | Job (`money`, `customs_laws`, `getting_around`, `crime`, `weather`, `dish`, `holidays`); Outcome (`ready`, `failed`) | Count | Finished briefing jobs. The log line also carries `reason`, `scope`, `searches`, `fetches`, `inputTokens`, `outputTokens` |
 | BriefingJobMs | none | ms | Time of a briefing job |

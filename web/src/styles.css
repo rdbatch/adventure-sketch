@@ -158,6 +158,11 @@ button:focus-visible, .button:focus-visible { outline: none; box-shadow: var(--r
 .icon-btn.danger { color: var(--muted); background: transparent; border-color: transparent; }
 .icon-btn.danger:hover { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
 .icon-btn.on { color: var(--success); }
+.imagefill { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .9rem; padding: .7rem .9rem; border: 1.5px dashed var(--line-strong); border-radius: var(--radius-md); background: var(--surface-2); }
+.imagefill.over { border-color: var(--accent); background: var(--accent-soft); }
+.imagefill:focus-visible, .imagefill:has(.sr-only:focus-visible) { outline: none; box-shadow: var(--ring); border-color: var(--accent); }
+.imagefill .button { cursor: pointer; }
+.imagefill-wrap .banner { margin: .5rem 0 0; }
 .add-btn { width: 100%; justify-content: center; background: transparent; color: var(--accent); border: 1.5px dashed color-mix(in srgb, var(--accent) 40%, var(--line-strong)); box-shadow: none; }
 .add-btn:hover { background: var(--accent-soft); color: var(--accent-soft-fg); border-color: var(--accent); }
 .back { display: inline-flex; align-items: center; gap: .35rem; color: var(--muted); font-weight: 550; font-size: .9rem; margin: 0 0 .5rem; }
@@ -213,6 +218,13 @@ button:focus-visible, .button:focus-visible { outline: none; box-shadow: var(--r
 /* ---------- forms ---------- */
 .form { display: grid; gap: .9rem 1rem; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); max-width: 720px; }
 .form > :not(.field), .form > .field.wide { grid-column: 1 / -1; }
+/* The fields of a form as one grid cell with the form's own columns, so they can be locked and covered together. */
+.form-fields { position: relative; display: grid; gap: inherit; grid-template-columns: inherit; border: 0; padding: 0; margin: 0; min-width: 0; }
+.form-fields > :not(.field), .form-fields > .field.wide { grid-column: 1 / -1; }
+.form-fields:disabled > .field { opacity: .45; }
+.form-overlay { position: absolute; inset: -.25rem; z-index: 2; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-md); background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.form-overlay-pill { display: inline-flex; align-items: center; gap: .6rem; padding: .7rem 1.1rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--fg); font-weight: 600; box-shadow: 0 6px 20px rgb(0 0 0 / .12); }
+.form-overlay .spinner { width: 1.6rem; height: 1.6rem; border-width: 3px; }
 .form.row { display: flex; align-items: flex-end; flex-wrap: wrap; }
 .form.row > .field { flex: 1 1 16rem; }
 .narrow { max-width: 440px; margin: 2rem auto; }

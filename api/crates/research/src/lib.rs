@@ -12,6 +12,7 @@
 //! - [`wiring`]: builds the real researcher from env (used by the Lambda and by local `bedrock` mode).
 pub mod agent;
 pub mod briefing;
+pub mod extract;
 pub mod llm;
 pub mod local;
 pub mod search;

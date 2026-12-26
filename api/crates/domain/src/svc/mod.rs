@@ -2,6 +2,7 @@
 mod app;
 mod briefing;
 mod destinations;
+mod extract;
 mod itinerary;
 mod members;
 mod places;
