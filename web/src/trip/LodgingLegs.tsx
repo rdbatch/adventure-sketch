@@ -10,6 +10,9 @@ import { LegList, LodgingList } from "./views";
 
 const KEEP = ["checkInDate", "checkOutDate", "checkInTime", "checkOutTime", "stopId", "departAt", "arriveAt", "departTz", "arriveTz", "mode"];
 
+const earliest = (...d: (string | undefined)[]) => d.filter((x): x is string => !!x).sort()[0];
+const latest = (...d: (string | undefined)[]) => d.filter((x): x is string => !!x).sort().reverse()[0];
+
 export function Lodging() {
   const { trip, canEdit, mutate } = useTrip();
   const [params] = useSearchParams();
@@ -19,9 +22,11 @@ export function Lodging() {
   const fields: FieldSpec[] = [
     { key: "name", label: "Name", required: true },
     { key: "stopId", label: "City", type: "select", options: stops.map((s) => ({ value: s.id, label: s.name })) },
-    { key: "checkInDate", key2: "checkOutDate", label: "Check in and out", type: "dateRange" },
-    { key: "checkInTime", label: "Check in time", type: "time" },
-    { key: "checkOutTime", label: "Check out time", type: "time" },
+    { key: "checkInDate", key2: "checkOutDate", label: "Check in and out", type: "dateRange",
+      // The trip window, widened to the stay's own days so an older stay outside it can still be edited.
+      min: (v) => (trip.startDate ? earliest(trip.startDate, v.checkInDate, v.checkOutDate) : undefined), max: (v) => (trip.endDate ? latest(trip.endDate, v.checkInDate, v.checkOutDate) : undefined), initialMonth: trip.startDate, suggestStart: trip.startDate },
+    { key: "checkInTime", label: "Check in time", type: "quarterTime" },
+    { key: "checkOutTime", label: "Check out time", type: "quarterTime" },
     { key: "address", label: "Address" },
     { key: "confirmation", label: "Confirmation number" },
     { key: "url", label: "Link", type: "url" },
@@ -104,9 +109,6 @@ function legInitial(l: S["Leg"]) {
 /** A time needs a day: say so instead of dropping it. */
 const legFormError = (v: Record<string, string>) =>
   (v.departTime && !v.departDate) || (v.arriveTime && !v.arriveDate) ? "Pick the travel dates first: a time needs a day." : undefined;
-
-const earliest = (...d: (string | undefined)[]) => d.filter((x): x is string => !!x).sort()[0];
-const latest = (...d: (string | undefined)[]) => d.filter((x): x is string => !!x).sort().reverse()[0];
 
 export function Legs() {
   const { trip, canEdit, mutate } = useTrip();
