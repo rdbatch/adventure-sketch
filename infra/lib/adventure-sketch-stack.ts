@@ -38,6 +38,9 @@ export interface AdventureSketchStackProps extends StackProps {
   bedrockModelId?: string;
   /** Vision-capable Bedrock inference profile id (or ARN) for image extraction in the API Lambda (env EXTRACT_MODEL_ID). */
   extractModelId?: string;
+  /** Prices of `extractModelId` in USD per million tokens. They drive the $10 daily spend cap on extraction. Default: Nova Lite. */
+  extractInputUsdPerMTok?: number;
+  extractOutputUsdPerMTok?: number;
   /** Email for alarm and budget notifications. Optional. */
   alarmEmail?: string;
   /** Monthly Bedrock budget in USD. */
@@ -259,6 +262,8 @@ export class AdventureSketchStack extends Stack {
         RESEARCH_BUCKET: researchBucket.bucketName,
         DAILY_SEARCH_CAP: String(props.dailySearchCap ?? 300),
         EXTRACT_MODEL_ID: extractModelId,
+        EXTRACT_INPUT_USD_PER_MTOK: String(props.extractInputUsdPerMTok ?? 0.06),
+        EXTRACT_OUTPUT_USD_PER_MTOK: String(props.extractOutputUsdPerMTok ?? 0.24),
         STAGE: stage,
         ORIGIN_VERIFY_SECRET: originSecret.secretValue.unsafeUnwrap(),
       },

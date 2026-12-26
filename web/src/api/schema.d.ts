@@ -686,7 +686,7 @@ export interface paths {
         put?: never;
         /**
          * Fill a form from one image
-         * @description The body is one raw image (`image/png`, `image/jpeg` or `image/webp`, at most 3.5 MB; `application/octet-stream` is refused). A vision model reads it and fills the fields the server defines for `form`. Only fields that were found and passed the same checks as the matching create endpoint are returned, so `fields` can be empty. The image is held in memory for this request only: it is never stored or logged, and the response is `Cache-Control: no-store`. 400 for a wrong type, a body that is not the declared image type, or an empty body. 413 over 3.5 MB (the route accepts up to 4 MB so the error uses this contract's shape). 429 after 30 extractions per user and day. 503 when the model call fails.
+         * @description The body is one raw image (`image/png`, `image/jpeg` or `image/webp`, at most 3.5 MB; `application/octet-stream` is refused). A vision model reads it and fills the fields the server defines for `form`. Only fields that were found and passed the same checks as the matching create endpoint are returned, so `fields` can be empty. The image is held in memory for this request only: it is never stored or logged, and the response is `Cache-Control: no-store`. 400 for a wrong type, a body that is not the declared image type, or an empty body. 413 over 3.5 MB (the route accepts up to 4 MB so the error uses this contract's shape). 429 after 30 extractions per user and day. 503 when the model call fails or the model spend of the day for all users has reached the cap ($10 per UTC day).
          */
         post: operations["extractForm"];
         delete?: never;

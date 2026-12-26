@@ -43,6 +43,7 @@ export function Lodging() {
           return editId === l.id ? (
             <EntityForm
               fields={fields}
+              extractForm="lodging"
               initial={cur}
               onCancel={() => setEditId(undefined)}
               onSubmit={async (v) => {

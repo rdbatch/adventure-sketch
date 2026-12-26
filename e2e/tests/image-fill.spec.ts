@@ -17,7 +17,8 @@ test("New lodging: fill from a screenshot, keep typed values, save", async ({ br
   await expect(p.getByText(/Filled \d+ fields\. Check them before saving\./)).toBeVisible();
   await expect(p.getByLabel("Name")).toHaveValue("Hotel Sakura");
   await expect(p.getByLabel("Address")).toHaveValue("1-2-3 Shinjuku, Tokyo");
-  await expect(p.getByLabel("Check in time")).toHaveValue("15:00");
+  await expect(p.getByLabel("Check in time", { exact: true })).toHaveValue("15");
+  await expect(p.getByLabel("Check in time, minutes")).toHaveValue("00");
   await expect(p.getByLabel("Confirmation number")).toHaveValue("MINE-1");
   await shot(p, "13-lodging-image-fill");
 
@@ -25,6 +26,13 @@ test("New lodging: fill from a screenshot, keep typed values, save", async ({ br
   await expect(p.getByText("Hotel Sakura").first()).toBeVisible();
   const saved = (await call(request, eve, "GET", `/trips/${trip.id}`)).body.lodgings;
   expect(saved).toMatchObject([{ name: "Hotel Sakura", checkInDate: "2026-04-02", checkOutDate: "2026-04-06", confirmation: "MINE-1" }]);
+  // the edit form has the button too and fills only what is empty
+  await p.getByRole("button", { name: "Edit" }).first().click();
+  await p.getByLabel("Address").fill("");
+  await p.getByLabel("Name").fill("Mine");
+  await p.getByLabel("Fill from screenshot").setInputFiles({ name: "booking.png", mimeType: "image/png", buffer: PNG_SIGNATURE });
+  await expect(p.getByLabel("Address")).toHaveValue("1-2-3 Shinjuku, Tokyo");
+  await expect(p.getByLabel("Name")).toHaveValue("Mine");
   await p.close();
 });
 

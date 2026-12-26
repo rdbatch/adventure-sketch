@@ -120,7 +120,7 @@ pub fn form_schema(id: &str) -> Option<FormSchema> {
                 f("checkOutDate", "Check-out date as YYYY-MM-DD", FieldKind::Date),
                 f("checkInTime", "Check-in time as HH:MM, 24 hour", FieldKind::Time),
                 f("checkOutTime", "Check-out time as HH:MM, 24 hour", FieldKind::Time),
-                f("confirmation", "Booking or confirmation number", text(100)),
+                f("confirmation", "Booking or confirmation number only (no PIN, password or other codes)", text(100)),
                 f("url", "Web address of the booking or property, http or https", FieldKind::Url),
                 f("notes", "Other useful details such as room type or guest count", text(5000)),
             ],

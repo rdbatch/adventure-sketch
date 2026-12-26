@@ -268,6 +268,12 @@ impl ResearchQueue for NoopResearch {
 // ---------------------------------------------------------------------------------------------
 // Image extraction
 
+/// What one model call returned: the raw JSON and what the call cost, in millionths of a US dollar.
+pub struct Extracted {
+    pub value: Value,
+    pub cost_micros: u64,
+}
+
 /// Fills a form schema from one image with a vision model. The image is only held in memory for the call.
 /// Returns the model's raw JSON, which the caller must run through `extract::sanitize`. The error text is
 /// for the caller's metrics only and never reaches a client.
@@ -278,7 +284,7 @@ pub trait ImageExtractor: Send + Sync {
         schema: &crate::extract::FormSchema,
         image: &[u8],
         media_type: crate::extract::ImageType,
-    ) -> Result<Value, String>;
+    ) -> Result<Extracted, String>;
 }
 
 /// Canned values for local work and tests. Ignores the image.
@@ -291,8 +297,8 @@ impl ImageExtractor for StubExtractor {
         schema: &crate::extract::FormSchema,
         _image: &[u8],
         _media_type: crate::extract::ImageType,
-    ) -> Result<Value, String> {
-        Ok(match schema.id {
+    ) -> Result<Extracted, String> {
+        let value = match schema.id {
             "lodging" => serde_json::json!({
                 "name": "Hotel Sakura",
                 "address": "1-2-3 Shinjuku, Tokyo",
@@ -305,6 +311,10 @@ impl ImageExtractor for StubExtractor {
                 "notes": "Double room, 2 guests",
             }),
             _ => serde_json::json!({}),
+        };
+        Ok(Extracted {
+            value,
+            cost_micros: 0,
         })
     }
 }

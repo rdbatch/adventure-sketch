@@ -95,7 +95,7 @@ describe("AdventureSketchStack dev", () => {
     }
     const envOf = (n: string) =>
       Object.keys(Object.values(fn(`adventure-sketch-dev-${n}`))[0].Properties.Environment.Variables).sort();
-    expect(envOf("api")).toEqual(["DAILY_SEARCH_CAP", "EXTRACT_MODEL_ID", "FX_BASE_URL", "ORIGIN_VERIFY_SECRET", "QUEUE_URL", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME", "WEB_BASE_URL"]);
+    expect(envOf("api")).toEqual(["DAILY_SEARCH_CAP", "EXTRACT_INPUT_USD_PER_MTOK", "EXTRACT_MODEL_ID", "EXTRACT_OUTPUT_USD_PER_MTOK", "FX_BASE_URL", "ORIGIN_VERIFY_SECRET", "QUEUE_URL", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME", "WEB_BASE_URL"]);
     expect(envOf("research")).toEqual(["AGENTCORE_GATEWAY_URL", "AGENTCORE_REGION", "BEDROCK_MODEL_ID", "DAILY_JOB_CAP", "DAILY_SEARCH_CAP", "RESEARCH_BUCKET", "STAGE", "TABLE_NAME"]);
     expect(envOf("fx-refresh")).toEqual(["FX_BASE_URL", "STAGE", "TABLE_NAME"]);
     expect(envOf("research-retry")).toEqual(["DAILY_SEARCH_CAP", "QUEUE_URL", "RETRY_MAX_PER_RUN", "STAGE", "TABLE_NAME"]);
@@ -136,6 +136,8 @@ describe("AdventureSketchStack dev", () => {
   test("image extraction: the API Lambda has the vision model id and may invoke only that model", () => {
     const api: any = Object.values(t.findResources("AWS::Lambda::Function", { Properties: { FunctionName: "adventure-sketch-dev-api" } }))[0];
     expect(api.Properties.Environment.Variables.EXTRACT_MODEL_ID).toBe("us.amazon.nova-lite-v1:0");
+    expect(api.Properties.Environment.Variables.EXTRACT_INPUT_USD_PER_MTOK).toBe("0.06");
+    expect(api.Properties.Environment.Variables.EXTRACT_OUTPUT_USD_PER_MTOK).toBe("0.24");
     const policies = Object.values(t.findResources("AWS::IAM::Policy")).filter((p: any) => JSON.stringify(p.Properties.Roles).includes("ApiFn"));
     const statements = policies
       .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
