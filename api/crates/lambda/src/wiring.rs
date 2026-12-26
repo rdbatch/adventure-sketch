@@ -196,12 +196,16 @@ pub struct ExtractAdapter(pub BedrockExtractor);
 
 #[async_trait]
 impl ImageExtractor for ExtractAdapter {
+    fn max_cost_micros(&self) -> u64 {
+        self.0.max_cost_micros()
+    }
+
     async fn extract(
         &self,
         schema: &FormSchema,
         image: &[u8],
         media_type: ImageType,
-    ) -> Result<Extracted, String> {
+    ) -> Result<Extracted, ExtractFailed> {
         let out = self
             .0
             .extract(
@@ -217,7 +221,10 @@ impl ImageExtractor for ExtractAdapter {
             .metric("ExtractionRequests", 1.0, Unit::Count)
             .emit();
         out.map(|(value, cost_micros)| Extracted { value, cost_micros })
-            .map_err(|e| e.code().to_string())
+            .map_err(|(e, cost_micros)| ExtractFailed {
+                code: e.code().to_string(),
+                cost_micros,
+            })
     }
 }
 

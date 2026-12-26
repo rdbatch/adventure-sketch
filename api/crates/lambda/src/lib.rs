@@ -227,9 +227,14 @@ async fn extract_form(
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
-    let bytes = Bytes::from_request(req, &app)
-        .await
-        .map_err(|_| E(ApiError::PayloadTooLarge))?;
+    let bytes = Bytes::from_request(req, &app).await.map_err(|e| {
+        // Only a body over the route limit is 413; a body that could not be read (a dropped connection) is 400.
+        E(if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            ApiError::PayloadTooLarge
+        } else {
+            ApiError::bad("could not read the image")
+        })
+    })?;
     let fields = app
         .extract_form(
             &id.sub,

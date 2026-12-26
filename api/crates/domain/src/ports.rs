@@ -274,17 +274,29 @@ pub struct Extracted {
     pub cost_micros: u64,
 }
 
+/// A failed model call. `cost_micros` is what it was billed (0 when Bedrock refused it before running the model),
+/// or `None` when that is not known (no reply, such as a timeout). `code` is for metrics only.
+#[derive(Debug)]
+pub struct ExtractFailed {
+    pub code: String,
+    pub cost_micros: Option<u64>,
+}
+
 /// Fills a form schema from one image with a vision model. The image is only held in memory for the call.
 /// Returns the model's raw JSON, which the caller must run through `extract::sanitize`. The error text is
 /// for the caller's metrics only and never reaches a client.
 #[async_trait]
 pub trait ImageExtractor: Send + Sync {
+    /// The most one call can cost, in millionths of a dollar. Reserved against the daily budget before the call.
+    fn max_cost_micros(&self) -> u64 {
+        0
+    }
     async fn extract(
         &self,
         schema: &crate::extract::FormSchema,
         image: &[u8],
         media_type: crate::extract::ImageType,
-    ) -> Result<Extracted, String>;
+    ) -> Result<Extracted, ExtractFailed>;
 }
 
 /// Canned values for local work and tests. Ignores the image.
@@ -297,7 +309,7 @@ impl ImageExtractor for StubExtractor {
         schema: &crate::extract::FormSchema,
         _image: &[u8],
         _media_type: crate::extract::ImageType,
-    ) -> Result<Extracted, String> {
+    ) -> Result<Extracted, ExtractFailed> {
         let value = match schema.id {
             "lodging" => serde_json::json!({
                 "name": "Hotel Sakura",

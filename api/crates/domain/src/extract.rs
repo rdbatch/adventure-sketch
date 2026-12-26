@@ -157,8 +157,9 @@ const DATE_FORMAT: &str = "Write YYYY-MM-DD only when the year is printed in the
 write --MM-DD, then a space and the three-letter English weekday if one is shown (for example --03-01 Mon). \
 Never guess a year.";
 
-/// A date as the model wrote it: `YYYY-MM-DD` or `--MM-DD`, each optionally followed by a weekday. A full date
-/// whose weekday does not match is treated as having no year (the model guessed it). Without a year, the year is
+/// A date as the model wrote it: `YYYY-MM-DD` or `--MM-DD`, each optionally followed by a weekday. A full date is
+/// kept as written; if its weekday does not match, one of the two was misread, so the date is dropped (None)
+/// rather than moved to another year. Without a year, the year is
 /// chosen so the date matches the weekday (when given) and is the first one on or after `floor` when there is a
 /// floor, else the one closest to `near`. Searches 6 years either side. None when nothing fits.
 pub fn resolve_date(v: &str, near: NaiveDate, floor: Option<NaiveDate>) -> Option<NaiveDate> {
@@ -181,10 +182,7 @@ pub fn resolve_date(v: &str, near: NaiveDate, floor: Option<NaiveDate>) -> Optio
         )
     } else {
         let full = validate::parse_date(d)?;
-        if weekday.is_none_or(|w| full.weekday() == w) {
-            return Some(full);
-        }
-        (full.month(), full.day())
+        return weekday.is_none_or(|w| full.weekday() == w).then_some(full);
     };
     let base = floor.unwrap_or(near).year();
     let candidates = (base - 6..=base + 6)
@@ -273,8 +271,8 @@ mod tests {
         assert_eq!(r("--03-01 Mon").as_deref(), Some("2027-03-01"));
         assert_eq!(r("--03-01").as_deref(), Some("2027-03-01"));
         assert_eq!(r("--11-30").as_deref(), Some("2026-11-30"));
-        // a guessed year that contradicts the weekday is replaced; a matching one is kept
-        assert_eq!(r("2023-03-01 Mon").as_deref(), Some("2027-03-01"));
+        // a printed year is never moved: kept when the weekday agrees, dropped when it does not
+        assert_eq!(r("2023-03-01 Mon"), None);
         assert_eq!(r("2023-03-01 Wed").as_deref(), Some("2023-03-01"));
         assert_eq!(r("2023-03-01").as_deref(), Some("2023-03-01"));
         // a floor wins over the near day: the first fitting date on or after it

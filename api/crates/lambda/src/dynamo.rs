@@ -283,6 +283,49 @@ impl DynamoStore {
 
 #[async_trait]
 impl Store for DynamoStore {
+    async fn add(
+        &self,
+        pk: &str,
+        sk: &str,
+        field: &str,
+        delta: i64,
+        max: Option<i64>,
+        ttl: i64,
+    ) -> Result<i64, StoreError> {
+        let mut req = self
+            .client
+            .update_item()
+            .table_name(&self.table)
+            .set_key(Some(key(pk, sk)))
+            .update_expression("ADD #f :d SET #t = :ttl")
+            .expression_attribute_names("#f", field)
+            .expression_attribute_names("#t", "ttl")
+            .expression_attribute_values(":d", AttributeValue::N(delta.to_string()))
+            .expression_attribute_values(":ttl", AttributeValue::N(ttl.to_string()))
+            .return_values(aws_sdk_dynamodb::types::ReturnValue::UpdatedNew);
+        if let Some(x) = max {
+            // DynamoDB cannot add inside a condition: compare the old value with `max - delta` instead.
+            if delta > x {
+                return Err(StoreError::ConditionFailed);
+            }
+            req = req
+                .condition_expression("attribute_not_exists(#f) OR #f <= :lim")
+                .expression_attribute_values(":lim", AttributeValue::N((x - delta).to_string()));
+        }
+        match req.send().await {
+            Ok(out) => Ok(out
+                .attributes()
+                .and_then(|a| a.get(field))
+                .and_then(|v| v.as_n().ok())
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0)),
+            Err(SdkError::ServiceError(e)) if e.err().is_conditional_check_failed_exception() => {
+                Err(StoreError::ConditionFailed)
+            }
+            Err(e) => Err(other(e)),
+        }
+    }
+
     async fn get(&self, pk: &str, sk: &str) -> Result<Option<Row>, StoreError> {
         let out = self
             .client
@@ -521,6 +564,17 @@ impl TempTableStore {
 
 #[async_trait]
 impl Store for TempTableStore {
+    async fn add(
+        &self,
+        pk: &str,
+        sk: &str,
+        field: &str,
+        delta: i64,
+        max: Option<i64>,
+        ttl: i64,
+    ) -> Result<i64, StoreError> {
+        self.store().await.add(pk, sk, field, delta, max, ttl).await
+    }
     async fn get(&self, pk: &str, sk: &str) -> Result<Option<Row>, StoreError> {
         self.store().await.get(pk, sk).await
     }

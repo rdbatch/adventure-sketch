@@ -2160,15 +2160,19 @@ async fn items_nest_three_levels_and_take_booked() {
 
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
 
+/// Answers `value` at a cost of `cost` millionths; reserves `cost` too.
 struct Fixed(Value, u64);
 #[async_trait::async_trait]
 impl ImageExtractor for Fixed {
+    fn max_cost_micros(&self) -> u64 {
+        self.1
+    }
     async fn extract(
         &self,
         _: &adventure_sketch_domain::extract::FormSchema,
         _: &[u8],
         _: adventure_sketch_domain::extract::ImageType,
-    ) -> Result<Extracted, String> {
+    ) -> Result<Extracted, ExtractFailed> {
         Ok(Extracted {
             value: self.0.clone(),
             cost_micros: self.1,
@@ -2176,17 +2180,33 @@ impl ImageExtractor for Fixed {
     }
 }
 
-struct Failing;
+/// Fails with this billed cost (None: unknown) after reserving `.1`.
+struct Failing(Option<u64>, u64);
 #[async_trait::async_trait]
 impl ImageExtractor for Failing {
+    fn max_cost_micros(&self) -> u64 {
+        self.1
+    }
     async fn extract(
         &self,
         _: &adventure_sketch_domain::extract::FormSchema,
         _: &[u8],
         _: adventure_sketch_domain::extract::ImageType,
-    ) -> Result<Extracted, String> {
-        Err("secret upstream detail".into())
+    ) -> Result<Extracted, ExtractFailed> {
+        Err(ExtractFailed {
+            code: "secret upstream detail".into(),
+            cost_micros: self.0,
+        })
     }
+}
+
+async fn day_value(e: &Env, pk: &str, field: &str) -> i64 {
+    e.store
+        .get(pk, "2026-03-10")
+        .await
+        .unwrap()
+        .and_then(|r| r.get(field).and_then(Value::as_i64))
+        .unwrap_or(0)
 }
 
 #[tokio::test]
@@ -2284,7 +2304,7 @@ async fn extract_sanitizes_hostile_model_output() {
 #[tokio::test]
 async fn extract_failure_is_503_without_detail() {
     let mut e = env();
-    e.app.extractor = Arc::new(Failing);
+    e.app.extractor = Arc::new(Failing(Some(0), 6000));
     let err = e
         .app
         .extract_form("u", "lodging", PNG, Some("image/png"), None)
@@ -2292,14 +2312,69 @@ async fn extract_failure_is_503_without_detail() {
         .unwrap_err();
     assert_eq!(err.status(), 503);
     assert!(!err.public_message().contains("secret"));
-    // the failed call does not use up one of the daily extractions
-    let row = e
-        .store
-        .get("EXTRACT#u", "2026-03-10")
+    // a call Bedrock refused costs nothing: the slot and the reservation are given back
+    assert_eq!(day_value(&e, "EXTRACT#u", "count").await, 0);
+    assert_eq!(day_value(&e, "EXTRACTSPEND", "micros").await, 0);
+}
+
+#[tokio::test]
+async fn a_billed_failure_keeps_the_slot_and_counts_its_cost() {
+    let mut e = env();
+    e.app.extractor = Arc::new(Failing(Some(1500), 6000));
+    let err = e
+        .app
+        .extract_form("u", "lodging", PNG, Some("image/png"), None)
+        .await;
+    assert_eq!(err.unwrap_err().status(), 503);
+    assert_eq!(day_value(&e, "EXTRACT#u", "count").await, 1);
+    assert_eq!(day_value(&e, "EXTRACTSPEND", "micros").await, 1500);
+}
+
+#[tokio::test]
+async fn an_unknown_cost_keeps_the_reservation_and_refunds_are_capped() {
+    let mut e = env();
+    e.app.extractor = Arc::new(Failing(None, 6000));
+    for _ in 0..7 {
+        let r = e
+            .app
+            .extract_form("u", "lodging", PNG, Some("image/png"), None)
+            .await;
+        assert_eq!(r.unwrap_err().status(), 503);
+    }
+    // the first 5 failures were given back, the last 2 were not
+    assert_eq!(day_value(&e, "EXTRACT#u", "count").await, 2);
+    assert_eq!(day_value(&e, "EXTRACT#u", "refunds").await, 5);
+    // nobody knows what they cost, so each keeps its full reservation
+    assert_eq!(day_value(&e, "EXTRACTSPEND", "micros").await, 7 * 6000);
+}
+
+#[tokio::test]
+async fn the_reservation_is_corrected_to_the_real_cost() {
+    struct Cheap;
+    #[async_trait::async_trait]
+    impl ImageExtractor for Cheap {
+        fn max_cost_micros(&self) -> u64 {
+            6000
+        }
+        async fn extract(
+            &self,
+            _: &adventure_sketch_domain::extract::FormSchema,
+            _: &[u8],
+            _: adventure_sketch_domain::extract::ImageType,
+        ) -> Result<Extracted, ExtractFailed> {
+            Ok(Extracted {
+                value: json!({"name": "Hotel"}),
+                cost_micros: 1000,
+            })
+        }
+    }
+    let mut e = env();
+    e.app.extractor = Arc::new(Cheap);
+    e.app
+        .extract_form("u", "lodging", PNG, Some("image/png"), None)
         .await
-        .unwrap()
         .unwrap();
-    assert_eq!(row["count"], 0);
+    assert_eq!(day_value(&e, "EXTRACTSPEND", "micros").await, 1000);
 }
 
 #[tokio::test]
@@ -2341,9 +2416,9 @@ async fn extract_is_capped_per_user_per_day() {
 #[tokio::test]
 async fn extract_stops_at_the_daily_spend_cap() {
     let mut e = env();
-    // each call costs $4: the third would pass $10, so it is the last one allowed to start, the fourth is refused
+    // each call reserves and costs $4: two fit under $10, the third would pass it and is refused before the call
     e.app.extractor = Arc::new(Fixed(json!({"name": "Hotel"}), 4_000_000));
-    for _ in 0..3 {
+    for _ in 0..2 {
         e.app
             .extract_form("u", "lodging", PNG, Some("image/png"), None)
             .await
@@ -2356,19 +2431,14 @@ async fn extract_stops_at_the_daily_spend_cap() {
         .unwrap_err();
     assert_eq!(err.status(), 503);
     // the refused request did not use v's daily allowance, and the spend row holds numbers only
-    assert!(e
-        .store
-        .get("EXTRACT#v", "2026-03-10")
-        .await
-        .unwrap()
-        .is_none());
+    assert_eq!(day_value(&e, "EXTRACT#v", "count").await, 0);
     let row = e
         .store
         .get("EXTRACTSPEND", "2026-03-10")
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(row["micros"], 12_000_000);
+    assert_eq!(row["micros"], 8_000_000);
     assert!(row.contains_key("ttl"));
     // the next UTC day starts again
     e.clock.set("2026-03-11T00:00:01Z");

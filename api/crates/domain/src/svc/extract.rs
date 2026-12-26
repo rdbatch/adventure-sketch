@@ -2,9 +2,8 @@
 use super::app::*;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{form_schema, sanitize, ImageType, MAX_IMAGE_BYTES};
-use crate::store::{Cond, Row, StoreError};
+use crate::store::StoreError;
 use crate::validate;
-use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// Extractions per user and UTC day.
@@ -12,6 +11,9 @@ pub const DAILY_EXTRACTIONS: u64 = 30;
 /// Model spend for all users together per UTC day, in millionths of a US dollar ($10). At the cap the API answers 503
 /// until the next UTC day.
 pub const DAILY_BUDGET_MICROS: u64 = 10_000_000;
+
+/// Failed calls given back to a user per UTC day (see `extract_form`).
+pub const DAILY_REFUNDS: u64 = 5;
 
 /// Row `EXTRACTSPEND/<YYYY-MM-DD>`: the day's model spend in millionths of a dollar.
 const SPEND_PK: &str = "EXTRACTSPEND";
@@ -47,99 +49,62 @@ impl App {
         if !kind.matches(bytes) {
             return Err(ApiError::bad("image does not match its Content-Type"));
         }
-        if self.spent_today().await? >= DAILY_BUDGET_MICROS {
-            return Err(ApiError::Unavailable);
-        }
-        self.count_extraction(user_id, 1).await?;
-        let raw = match self.extractor.extract(&schema, bytes, kind).await {
-            Ok(done) => {
-                // Best effort: the answer is worth returning even if the spend row cannot be written.
-                let _ = self.add_spend(done.cost_micros).await;
-                done.value
-            }
-            Err(_) => {
-                // A failed model call is not the user's extraction: give the slot back (best effort).
-                let _ = self.count_extraction(user_id, -1).await;
-                return Err(ApiError::Unavailable);
-            }
+        let day = self.now().format("%Y-%m-%d").to_string();
+        let ttl = self.now().timestamp() + 2 * 86_400;
+        let user_pk = format!("EXTRACT#{user_id}");
+        let add = |pk: &str, field: &str, delta: i64, max: Option<u64>| {
+            let max = max.map(|m| i64::try_from(m).unwrap_or(i64::MAX));
+            let (pk, field, day) = (pk.to_string(), field.to_string(), day.clone());
+            async move { self.store.add(&pk, &day, &field, delta, max, ttl).await }
         };
-        Ok(sanitize(&schema, &raw, near))
-    }
-
-    /// Adds `delta` (+1 charge, -1 refund) to the count in the row `EXTRACT#<user>/<YYYY-MM-DD>` (expires with a TTL).
-    /// A charge says the cap is reached when it is; a refund never goes below zero.
-    async fn count_extraction(&self, user_id: &str, delta: i64) -> ApiResult<()> {
-        let pk = format!("EXTRACT#{user_id}");
-        let cap = (delta > 0).then_some(DAILY_EXTRACTIONS);
-        self.add_to_day_row(&pk, "count", delta, cap).await
-    }
-
-    /// Model spend so far today, all users.
-    async fn spent_today(&self) -> ApiResult<u64> {
-        let sk = self.now().format("%Y-%m-%d").to_string();
-        Ok(self
-            .store
-            .get(SPEND_PK, &sk)
-            .await?
-            .and_then(|r| r.get("micros").and_then(Value::as_u64))
-            .unwrap_or(0))
-    }
-
-    async fn add_spend(&self, micros: u64) -> ApiResult<()> {
-        if micros == 0 {
-            return Ok(());
+        let capped = |r: Result<i64, StoreError>, e: ApiError| match r {
+            Ok(_) => Ok(()),
+            Err(StoreError::ConditionFailed) => Err(e),
+            Err(other) => Err(ApiError::from(other)),
+        };
+        // 1. The user's daily allowance (atomic add, refused at the cap).
+        capped(
+            add(&user_pk, "count", 1, Some(DAILY_EXTRACTIONS)).await,
+            ApiError::RateLimited,
+        )?;
+        // 2. Reserve the most one call can cost against the shared daily budget, so parallel calls cannot all
+        //    start just under the cap. The reservation is corrected to the real cost afterwards.
+        let reserve = i64::try_from(self.extractor.max_cost_micros()).unwrap_or(i64::MAX);
+        if let Err(e) = capped(
+            add(SPEND_PK, "micros", reserve, Some(DAILY_BUDGET_MICROS)).await,
+            ApiError::Unavailable,
+        ) {
+            let _ = add(&user_pk, "count", -1, None).await;
+            return Err(e);
         }
-        let delta = i64::try_from(micros).unwrap_or(i64::MAX);
-        self.add_to_day_row(SPEND_PK, "micros", delta, None).await
-    }
-
-    /// Adds `delta` to `field` in the row `<pk>/<YYYY-MM-DD>` with a version check (expires with a TTL). With a
-    /// `cap`, a charge at or over it fails with `RateLimited`; the value never goes below zero.
-    async fn add_to_day_row(
-        &self,
-        pk: &str,
-        field: &str,
-        delta: i64,
-        cap: Option<u64>,
-    ) -> ApiResult<()> {
-        let now = self.now();
-        let sk = now.format("%Y-%m-%d").to_string();
-        for _ in 0..5 {
-            let cur = self.store.get(pk, &sk).await?;
-            let (count, version) = match &cur {
-                Some(r) => (
-                    r.get(field).and_then(Value::as_u64).unwrap_or(0),
-                    r.get("version").and_then(Value::as_u64).unwrap_or(0),
-                ),
-                None => (0, 0),
-            };
-            if delta > 0 && cap.is_some_and(|c| count >= c) {
-                return Err(ApiError::RateLimited);
-            }
-            if delta < 0 && count == 0 {
-                return Ok(());
-            }
-            let mut row = Row::new();
-            for (k, v) in [
-                ("PK", Value::from(pk)),
-                ("SK", sk.clone().into()),
-                (field, count.saturating_add_signed(delta).into()),
-                ("version", (version + 1).into()),
-                ("ttl", (now.timestamp() + 2 * 86_400).into()),
-            ] {
-                row.insert(k.to_string(), v);
-            }
-            let cond = if cur.is_some() {
-                Cond::Version(version)
-            } else {
-                Cond::NotExists
-            };
-            match self.store.put(row, cond).await {
-                Ok(()) => return Ok(()),
-                Err(StoreError::ConditionFailed) => continue,
-                Err(e) => return Err(e.into()),
+        let outcome = self.extractor.extract(&schema, bytes, kind).await;
+        // 3. Settle the spend. Unknown cost (the call failed before Bedrock reported usage): keep the reservation.
+        let (raw, cost) = match outcome {
+            Ok(done) => (Some(done.value), Some(done.cost_micros)),
+            Err(failed) => (None, failed.cost_micros),
+        };
+        if let Some(c) = cost {
+            let delta = i64::try_from(c).unwrap_or(i64::MAX).saturating_sub(reserve);
+            // Best effort: if this write fails, the reservation stays counted, so the cap only errs high.
+            if delta != 0 {
+                let _ = add(SPEND_PK, "micros", delta, None).await;
             }
         }
-        Err(ApiError::RateLimited)
+        match raw {
+            Some(raw) => Ok(sanitize(&schema, &raw, near)),
+            None => {
+                // 4. A failed call that used no tokens (or whose cost is unknown, such as a timeout) is not the
+                //    user's extraction: give the slot back, at most DAILY_REFUNDS times a day, so failures cannot
+                //    become free retries without end. A billed failure keeps the slot.
+                if cost.is_none_or(|c| c == 0)
+                    && add(&user_pk, "refunds", 1, Some(DAILY_REFUNDS))
+                        .await
+                        .is_ok()
+                {
+                    let _ = add(&user_pk, "count", -1, None).await;
+                }
+                Err(ApiError::Unavailable)
+            }
+        }
     }
 }
