@@ -211,6 +211,8 @@ export function EntityForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
   const [busy, setBusy] = useState(false);
+  // While an image is read the fields are locked, so nothing typed meanwhile is lost or mixed with the result.
+  const [reading, setReading] = useState(false);
   // `fill` runs after an await, so it must see what the user typed meanwhile, not the values of the render that started it.
   const latest = useRef(values);
   latest.current = values;
@@ -250,7 +252,17 @@ export function EntityForm({
         }
       }}
     >
-      {extractForm && <ImageFill form={extractForm} near={extractNear} onFill={fill} />}
+      {extractForm && <ImageFill form={extractForm} near={extractNear} onFill={fill} onBusy={setReading} />}
+      <fieldset className="form-fields" disabled={reading} aria-busy={reading || undefined}>
+      {reading && (
+        <div className="form-overlay">
+          <span className="form-overlay-pill" role="status">
+            <span className="spinner" aria-hidden="true" />
+            <span className="spinner-dot" aria-hidden="true" />
+            Reading image…
+          </span>
+        </div>
+      )}
       {fields.map((f) => {
         const id = `f-${f.key}`;
         const opts = typeof f.options === "function" ? f.options(values) : f.options;
@@ -314,8 +326,9 @@ export function EntityForm({
         );
       })}
       {children}
+      </fieldset>
       <div className="form-actions">
-        <button type="submit" disabled={busy}>
+        <button type="submit" disabled={busy || reading}>
           {submitLabel}
         </button>
         {onCancel && (

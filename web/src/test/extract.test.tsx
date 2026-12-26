@@ -148,7 +148,7 @@ describe("EntityForm with extractForm", () => {
     expect(submitted).toEqual({ name: "My own name", address: "1-2-3 Shinjuku", checkInDate: "2026-04-02", checkOutDate: "2026-04-06" });
   });
 
-  it("keeps text typed while the image is being read", async () => {
+  it("locks the fields and Save under a spinner while the image is read", async () => {
     let release = () => {};
     const gate = new Promise<void>((r) => (release = r));
     server.use(
@@ -160,11 +160,27 @@ describe("EntityForm with extractForm", () => {
     const user = userEvent.setup();
     render(<EntityForm fields={fields} extractForm="lodging" onSubmit={() => {}} />);
     await user.upload(screen.getByLabelText("Fill from screenshot"), png());
+    expect(await screen.findByRole("status")).toHaveTextContent("Reading image…");
+    expect(screen.getByLabelText("Name")).toBeDisabled();
+    expect(screen.getByLabelText("Address")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     await user.type(screen.getByLabelText("Name"), "Typed meanwhile");
+    expect(screen.getByLabelText("Name")).toHaveValue("");
     release();
-    expect(await screen.findByText("Filled 1 field.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Name")).toHaveValue("Typed meanwhile");
-    expect(screen.getByLabelText("Address")).toHaveValue("1-2-3 Shinjuku");
+    expect(await screen.findByText("Filled 2 fields.")).toBeInTheDocument();
+    expect(screen.queryByText("Reading image…")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toBeEnabled();
+    expect(screen.getByLabelText("Name")).toHaveValue("Hotel Sakura");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("unlocks the fields when reading fails", async () => {
+    mockExtract({}, 503);
+    const user = userEvent.setup();
+    render(<EntityForm fields={fields} extractForm="lodging" onSubmit={() => {}} />);
+    await user.upload(screen.getByLabelText("Fill from screenshot"), png());
+    expect(await screen.findByText(/unavailable/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toBeEnabled();
   });
 
   it("says so when every field is already filled", async () => {

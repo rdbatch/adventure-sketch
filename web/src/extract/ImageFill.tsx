@@ -1,4 +1,4 @@
-import { useId, useState, type ClipboardEvent, type DragEvent } from "react";
+import { useEffect, useId, useState, type ClipboardEvent, type DragEvent } from "react";
 import { ImageUp } from "lucide-react";
 import { Banner } from "../ui";
 import { useImageExtraction } from "./useImageExtraction";
@@ -9,8 +9,20 @@ type Form = Parameters<typeof useImageExtraction>[0];
  * Fills a form from a screenshot: choose a file, drop one here, or paste one while this box has focus.
  * `onFill` gets the fields the server read and returns how many it applied (the form decides what to keep).
  */
-export function ImageFill({ form, near, onFill }: { form: Form; near?: string; onFill: (fields: Record<string, string>) => number | void }) {
+export function ImageFill({
+  form,
+  near,
+  onFill,
+  onBusy,
+}: {
+  form: Form;
+  near?: string;
+  onFill: (fields: Record<string, string>) => number | void;
+  /** Told when reading starts and ends, so the form can lock its fields meanwhile. */
+  onBusy?: (busy: boolean) => void;
+}) {
   const { run, busy, error, reset } = useImageExtraction(form, near);
+  useEffect(() => onBusy?.(busy), [busy, onBusy]);
   const [note, setNote] = useState<string>();
   const [over, setOver] = useState(false);
   const id = useId();
@@ -76,7 +88,6 @@ export function ImageFill({ form, near, onFill }: { form: Form; near?: string; o
         </label>
         <small className="muted">Or paste or drop an image here. It is read once and not saved.</small>
       </div>
-      <div aria-live="polite">{busy && <span className="sr-only">Reading image</span>}</div>
       {error && (
         <Banner
           action={

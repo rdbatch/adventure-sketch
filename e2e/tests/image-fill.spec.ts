@@ -13,7 +13,21 @@ test("New lodging: fill from a screenshot, keep typed values, save", async ({ br
   await p.getByRole("button", { name: "Add lodging" }).click();
 
   await p.getByLabel("Confirmation number").fill("MINE-1");
+  // hold the answer back so the locked form can be seen
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await p.route("**/extractions/**", async (route) => {
+    await held;
+    await route.continue();
+  });
   await p.getByLabel("Fill from screenshot").setInputFiles({ name: "booking.png", mimeType: "image/png", buffer: PNG_SIGNATURE });
+  await expect(p.getByText("Reading image…").last()).toBeVisible();
+  await expect(p.getByLabel("Name")).toBeDisabled();
+  await expect(p.getByRole("button", { name: "Add lodging" }).last()).toBeDisabled();
+  await shot(p, "13-lodging-image-reading");
+  release();
+  await expect(p.getByLabel("Name")).toBeEnabled();
+  await p.unroute("**/extractions/**");
   await expect(p.getByText(/^Filled \d+ fields\.$/)).toBeVisible();
   await expect(p.getByLabel("Name")).toHaveValue("Hotel Sakura");
   await expect(p.getByLabel("Address")).toHaveValue("1-2-3 Shinjuku, Tokyo");
