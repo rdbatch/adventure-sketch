@@ -2,8 +2,10 @@ import { useCallback, useRef, useState } from "react";
 import { api, type ExtractionForm } from "../api/api";
 import { errorMessage } from "../api/client";
 
-/** Types the server accepts. */
+/** Types a user may pick. WebP is re-encoded as JPEG before sending. */
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+/** Types the server accepts (both its vision model and its OCR read them). */
+const SENT_TYPES = ["image/png", "image/jpeg"];
 /** The server refuses more than 3.5 MB. */
 // Same limit as the server (`MAX_IMAGE_BYTES` in the domain crate, "3.5 MB" in docs/openapi.yaml).
 export const MAX_UPLOAD = 3_500_000;
@@ -72,12 +74,16 @@ export function useImageExtraction(form: Form, near?: string) {
       setBusy(true);
       try {
         let body: Blob = file;
-        if (file.size > SMALL) {
+        if (file.size > SMALL || !SENT_TYPES.includes(file.type)) {
           try {
             body = await downscale(file);
           } catch {
             body = file; // the browser could not shrink it: send the original if it fits
           }
+        }
+        if (!SENT_TYPES.includes(body.type)) {
+          setError("This browser could not convert that image. Use a PNG or JPEG image.");
+          return undefined;
         }
         if (body.size > MAX_UPLOAD) {
           setError(`That image is too large to send (${mb(body.size)}). Crop it or use a smaller screenshot.`);

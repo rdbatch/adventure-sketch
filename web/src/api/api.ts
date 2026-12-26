@@ -18,7 +18,7 @@ export const api = {
   addedBy: () => call(client.GET("/me/added-by")),
   stopAutoAddBy: (ownerId: string) => call(client.DELETE("/me/added-by/{ownerId}", { params: { path: { ownerId } } })),
 
-  /** Sends one image (png, jpeg or webp) as the raw body. The server returns the form fields it could read. */
+  /** Sends one image (png or jpeg) as the raw body. The server returns the form fields it could read. */
   extract: (form: ExtractionForm, image: Blob, near?: string) =>
     call(
       client.POST("/extractions/{form}", {

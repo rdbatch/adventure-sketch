@@ -147,6 +147,11 @@ describe("AdventureSketchStack dev", () => {
     expect(JSON.stringify(statements[0].Resource)).toContain("inference-profile/us.amazon.nova-2-lite-v1:0");
     expect(JSON.stringify(statements[0].Resource)).toContain("foundation-model/amazon.nova-2-lite-v1:0");
     expect(JSON.stringify(statements[0].Resource)).not.toContain("ergo");
+    // OCR for grounding: only the plain text action, and only on the API function
+    const ocr = policies.flatMap((p: any) => p.Properties.PolicyDocument.Statement).filter((s: any) => JSON.stringify(s.Action).includes("textract:"));
+    expect(ocr).toEqual([expect.objectContaining({ Action: "textract:DetectDocumentText", Resource: "*" })]);
+    const others = Object.values(t.findResources("AWS::IAM::Policy")).filter((p: any) => !JSON.stringify(p.Properties.Roles).includes("ApiFn"));
+    expect(JSON.stringify(others)).not.toContain("textract:");
   });
 
   test("iam: foundation id is the profile id without the geo prefix", () => {

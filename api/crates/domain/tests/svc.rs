@@ -2175,7 +2175,36 @@ impl ImageExtractor for Fixed {
     ) -> Result<Extracted, ExtractFailed> {
         Ok(Extracted {
             value: self.0.clone(),
+            seen: strings(&self.0),
             cost_micros: self.1,
+        })
+    }
+}
+
+/// Every string in a JSON value, one per line: OCR text in which all of the model's values are printed.
+fn strings(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().map(strings).collect::<Vec<_>>().join("\n"),
+        Value::Object(o) => o.values().map(strings).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// Answers `value` for an image whose printed text is `.1`.
+struct Seeing(Value, &'static str);
+#[async_trait::async_trait]
+impl ImageExtractor for Seeing {
+    async fn extract(
+        &self,
+        _: &adventure_sketch_domain::extract::FormSchema,
+        _: &[u8],
+        _: adventure_sketch_domain::extract::ImageType,
+    ) -> Result<Extracted, ExtractFailed> {
+        Ok(Extracted {
+            value: self.0.clone(),
+            seen: self.1.into(),
+            cost_micros: 0,
         })
     }
 }
@@ -2257,11 +2286,9 @@ async fn extract_rejects_bad_input() {
 #[tokio::test]
 async fn extract_returns_stub_fields_for_each_image_type() {
     let e = env();
-    let webp = b"RIFF\x00\x00\x00\x00WEBPVP8 ";
     for (ct, bytes) in [
         ("image/png", PNG),
-        ("image/jpeg; charset=x", &[0xFF, 0xD8, 0xFF, 0xE0][..]),
-        ("IMAGE/WEBP", &webp[..]),
+        ("IMAGE/JPEG; charset=x", &[0xFF, 0xD8, 0xFF, 0xE0][..]),
     ] {
         let r = e
             .app
@@ -2271,6 +2298,41 @@ async fn extract_returns_stub_fields_for_each_image_type() {
         assert_eq!(r["name"], "Hotel Sakura");
         assert_eq!(r["checkInTime"], "15:00");
     }
+    // OCR cannot read WebP, so it is refused before anything is counted
+    let webp = b"RIFF\x00\x00\x00\x00WEBPVP8 ";
+    let r = e
+        .app
+        .extract_form("u", "lodging", webp, Some("image/webp"), None)
+        .await;
+    assert_eq!(r.unwrap_err().status(), 400);
+}
+
+#[tokio::test]
+async fn extract_keeps_only_values_printed_in_the_image() {
+    let mut e = env();
+    e.app.extractor = Arc::new(Seeing(
+        json!({
+            "name": "Hilton Taipei Sinban",
+            "url": "https://www.hilton.com/tw/en/hotels/xyz/",
+            "checkInDate": "--03-01 Mon",
+            "checkOutDate": "--03-06 Sat",
+            "confirmation": "3100000006",
+            "notes": "Breakfast included",
+        }),
+        "Confirmation number: 3100000006\nHilton Taipei Sinban\n1 MAR MON - 6 MAR SAT\nVisit website",
+    ));
+    let r = e
+        .app
+        .extract_form("u", "lodging", PNG, Some("image/png"), Some("2027-02-27"))
+        .await
+        .unwrap();
+    // the invented link and the invented note are gone; what is printed stays
+    let keys: Vec<_> = r.keys().map(String::as_str).collect();
+    assert_eq!(
+        keys,
+        ["checkInDate", "checkOutDate", "confirmation", "name"]
+    );
+    assert_eq!(r["checkInDate"], "2027-03-01");
 }
 
 #[tokio::test]
@@ -2364,6 +2426,7 @@ async fn the_reservation_is_corrected_to_the_real_cost() {
         ) -> Result<Extracted, ExtractFailed> {
             Ok(Extracted {
                 value: json!({"name": "Hotel"}),
+                seen: "Hotel".into(),
                 cost_micros: 1000,
             })
         }

@@ -243,10 +243,10 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
-  // Reads any PNG, JPEG or WebP and returns canned lodging fields, like the local API's stub extractor.
+  // Reads any PNG or JPEG and returns canned lodging fields, like the local API's stub extractor.
   http.post("*/extractions/:form", async ({ params, request }) => {
     if (params.form !== "lodging") return notFound();
-    if (!["image/png", "image/jpeg", "image/webp"].includes(request.headers.get("content-type") ?? "")) return err(400, "bad_request", "Unsupported image type");
+    if (!["image/png", "image/jpeg"].includes(request.headers.get("content-type") ?? "")) return err(400, "bad_request", "Unsupported image type");
     if ((await request.arrayBuffer()).byteLength === 0) return err(400, "bad_request", "Empty image");
     return HttpResponse.json({
       form: "lodging",

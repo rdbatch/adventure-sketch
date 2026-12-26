@@ -29,6 +29,7 @@ aws-sdk-sqs = { version = "1", default-features = false, features = ["default-ht
 aws-credential-types = "1"
 aws-sigv4 = "1"
 aws-sdk-bedrockruntime = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
+aws-sdk-textract = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
 aws-smithy-types = "1"
 lambda_runtime = "0.13"
 aws_lambda_events = { version = "0.15", default-features = false, features = ["sqs"] }

@@ -3,7 +3,7 @@ import { call, loginAs, RUN, shot } from "./helpers";
 
 const eve = `eve-${RUN}`;
 
-// The local API reads any body with a PNG, JPEG or WebP signature and returns fixed lodging values (a stub extractor).
+// The local API reads any body with a PNG or JPEG signature and returns fixed lodging values (a stub extractor).
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 
 test("New lodging: fill from a screenshot, keep typed values, save", async ({ browser, request }) => {

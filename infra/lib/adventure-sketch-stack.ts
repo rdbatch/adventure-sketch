@@ -272,8 +272,9 @@ export class AdventureSketchStack extends Stack {
     queue.grantSendMessages(apiFn);
     // The API only reads research files.
     apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["s3:GetObject"], resources: [researchBucket.arnForObjects("research/*")] }));
-    // Image extraction: the vision model only.
+    // Image extraction: the vision model only, and OCR (Textract has no resource-level permissions for this action).
     apiFn.addToRolePolicy(bedrockInvokeStatement(this, extractModelId, ["bedrock:InvokeModel"]));
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["textract:DetectDocumentText"], resources: ["*"] }));
 
     const researchFn = new lambda.Function(this, "ResearchFn", {
       ...commonFn,
