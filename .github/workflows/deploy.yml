@@ -38,6 +38,7 @@ jobs:
     outputs:
       stage: ${{ steps.pick.outputs.stage }}
       sha: ${{ steps.pick.outputs.sha }}
+      artifact_sha: ${{ steps.pick.outputs.artifact_sha }}
       run_id: ${{ steps.pick.outputs.run_id }}
     steps:
       - id: pick
@@ -65,10 +66,15 @@ jobs:
               echo "::error::Build run $run_id is not a successful Build of $MAIN_SHA in this repository (conclusion=$concl event=$ev repo=$repo)."
               exit 1
             fi
+            # A pull request Build runs on the merge of the branch into main, and its artifacts are named after that
+            # merge commit, not the branch head. Read the name from the run's own artifacts.
+            artifact_sha=$(gh api "repos/$REPO/actions/runs/$run_id/artifacts" --jq '[.artifacts[].name | select(startswith("lambdas-"))][0] // empty | ltrimstr("lambdas-")')
+            [[ "$artifact_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Build run $run_id has no lambdas artifact (artifacts expire after 14 days)."; exit 1; }
             {
               echo "stage=$stage"
               echo "sha=$sha"
               echo "run_id=$run_id"
+              echo "artifact_sha=$artifact_sha"
             } >> "$GITHUB_OUTPUT"
             echo "Deploying $stage from branch ${REF#refs/heads/}: Build run $run_id (commit $sha)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -93,6 +99,7 @@ jobs:
             echo "stage=$stage"
             echo "sha=$sha"
             echo "run_id=$run_id"
+            echo "artifact_sha=$sha"
           } >> "$GITHUB_OUTPUT"
           echo "Deploying $stage from Build run $run_id (commit $sha)" >> "$GITHUB_STEP_SUMMARY"
 
@@ -122,13 +129,13 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: lambdas-${{ needs.resolve.outputs.sha }}
+          name: lambdas-${{ needs.resolve.outputs.artifact_sha }}
           path: lambdas
           run-id: ${{ needs.resolve.outputs.run_id }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: web-dist-${{ needs.resolve.outputs.sha }}
+          name: web-dist-${{ needs.resolve.outputs.artifact_sha }}
           path: web-dist
           run-id: ${{ needs.resolve.outputs.run_id }}
           github-token: ${{ github.token }}
