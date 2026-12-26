@@ -15,8 +15,13 @@ pub enum ApiError {
     Conflict(String),
     #[error("gone")]
     Gone,
+    #[error("payload too large")]
+    PayloadTooLarge,
     #[error("rate limited")]
     RateLimited,
+    /// An upstream model call failed. The message is fixed and never carries upstream detail.
+    #[error("service unavailable")]
+    Unavailable,
     #[error("internal error")]
     Internal(String),
 }
@@ -33,7 +38,9 @@ impl ApiError {
             ApiError::NotFound => 404,
             ApiError::Conflict(_) => 409,
             ApiError::Gone => 410,
+            ApiError::PayloadTooLarge => 413,
             ApiError::RateLimited => 429,
+            ApiError::Unavailable => 503,
             ApiError::Internal(_) => 500,
         }
     }
@@ -46,7 +53,9 @@ impl ApiError {
             ApiError::NotFound => "not_found",
             ApiError::Conflict(_) => "conflict",
             ApiError::Gone => "gone",
+            ApiError::PayloadTooLarge => "payload_too_large",
             ApiError::RateLimited => "rate_limited",
+            ApiError::Unavailable => "unavailable",
             ApiError::Internal(_) => "internal",
         }
     }

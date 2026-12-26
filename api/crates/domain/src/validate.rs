@@ -33,7 +33,7 @@ pub fn parse_date(v: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(v, "%Y-%m-%d").ok()
 }
 
-fn date(field: &str, v: &Option<String>) -> ApiResult<()> {
+pub(crate) fn date(field: &str, v: &Option<String>) -> ApiResult<()> {
     match v {
         Some(x) if parse_date(x).is_none() => {
             Err(ApiError::bad(format!("{field} must be YYYY-MM-DD")))
@@ -42,7 +42,7 @@ fn date(field: &str, v: &Option<String>) -> ApiResult<()> {
     }
 }
 
-fn time(field: &str, v: &Option<String>) -> ApiResult<()> {
+pub(crate) fn time(field: &str, v: &Option<String>) -> ApiResult<()> {
     match v {
         Some(x) if chrono::NaiveTime::parse_from_str(x, "%H:%M").is_err() || x.len() != 5 => {
             Err(ApiError::bad(format!("{field} must be HH:MM")))
@@ -51,7 +51,7 @@ fn time(field: &str, v: &Option<String>) -> ApiResult<()> {
     }
 }
 
-fn url(field: &str, v: &Option<String>) -> ApiResult<()> {
+pub(crate) fn url(field: &str, v: &Option<String>) -> ApiResult<()> {
     len(field, v, 2048)?;
     match v {
         Some(x)

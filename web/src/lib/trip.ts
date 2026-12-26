@@ -51,3 +51,23 @@ export const SECTION_LABEL: Record<S["Section"], string> = {
 
 export const dayEntryOrder = <T extends { time?: string; rank?: string; id: string }>(a: T, b: T) =>
   (a.time ?? "99:99").localeCompare(b.time ?? "99:99") || (a.rank ?? "").localeCompare(b.rank ?? "") || a.id.localeCompare(b.id);
+
+/** Lower case, no accents, every run of other characters as one space, padded: " sao paulo ". */
+const words = (s: string) => ` ${s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+
+/**
+ * The stop whose city name appears as whole words in `text` (an address, say). The name before a comma counts too
+ * ("Taipei" of "Taipei, Taiwan"). Several hits: the one whose dates hold `date`, else the longest name, else none.
+ */
+export function stopForPlace<T extends StopLike & { name: string }>(stops: T[], text: string, date?: string): T | undefined {
+  const t = words(text);
+  const hits = stops
+    .map((s) => ({ s, len: Math.max(...[s.name, s.name.split(",")[0]].map((n) => (words(n).trim() && t.includes(words(n)) ? words(n).length : 0))) }))
+    .filter((h) => h.len > 0);
+  if (hits.length <= 1) return hits[0]?.s;
+  const byDate = date ? stopForDate(hits.map((h) => h.s), date) : undefined;
+  if (byDate) return byDate;
+  const best = Math.max(...hits.map((h) => h.len));
+  const top = hits.filter((h) => h.len === best);
+  return top.length === 1 ? top[0].s : undefined;
+}

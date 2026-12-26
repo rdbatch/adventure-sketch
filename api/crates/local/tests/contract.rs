@@ -65,6 +65,21 @@ impl Contract {
         body: Option<Value>,
         expect: u16,
     ) -> Value {
+        let raw = body.map(|b| ("application/json".to_string(), b.to_string().into_bytes()));
+        self.call_raw(method, template, params, user, raw, expect)
+            .await
+    }
+
+    /// Like `call`, with a body of any content type.
+    async fn call_raw(
+        &self,
+        method: &str,
+        template: &str,
+        params: &[(&str, &str)],
+        user: Option<&str>,
+        body: Option<(String, Vec<u8>)>,
+        expect: u16,
+    ) -> Value {
         let mut path = template.to_string();
         for (k, v) in params {
             path = path.replace(&format!("{{{k}}}"), v);
@@ -82,9 +97,7 @@ impl Contract {
             rb = rb.header("authorization", format!("Bearer {u}"));
         }
         let req = match body {
-            Some(b) => rb
-                .header("content-type", "application/json")
-                .body(Body::from(b.to_string())),
+            Some((ct, b)) => rb.header("content-type", ct).body(Body::from(b)),
             None => rb.body(Body::empty()),
         }
         .unwrap();
@@ -132,6 +145,12 @@ impl Contract {
             }
         } else {
             self.validate(&schema, &json_body, &format!("{method} {tpl} {status}"));
+        }
+        if tpl.starts_with("/extractions/") && status == 200 {
+            assert_eq!(
+                headers.get("cache-control").and_then(|v| v.to_str().ok()),
+                Some("private, no-store")
+            );
         }
         if tpl.starts_with("/shared/") {
             assert_eq!(
@@ -182,6 +201,62 @@ async fn every_operation_matches_the_contract() {
     assert_eq!(cities[0]["name"], "Tokyo");
     assert_eq!(cities[0]["timezone"], "Asia/Tokyo");
     c.call("GET", "/me", &[], None, None, 401).await;
+
+    // image extraction
+    let png = |n: usize| {
+        let mut b = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        b.resize(n, 0);
+        ("image/png".to_string(), b)
+    };
+    let form = [("form", "lodging")];
+    let got = c
+        .call_raw(
+            "POST",
+            "/extractions/{form}",
+            &form,
+            Some(alice),
+            Some(png(64)),
+            200,
+        )
+        .await;
+    assert_eq!(got["form"], "lodging");
+    assert!(got["fields"]["name"].is_string());
+    c.call_raw(
+        "POST",
+        "/extractions/{form}",
+        &form,
+        None,
+        Some(png(64)),
+        401,
+    )
+    .await;
+    c.call_raw(
+        "POST",
+        "/extractions/{form}",
+        &form,
+        Some(alice),
+        Some(("application/octet-stream".into(), png(64).1)),
+        400,
+    )
+    .await;
+    c.call_raw(
+        "POST",
+        "/extractions/{form}",
+        &[("form", "nope")],
+        Some(alice),
+        Some(png(64)),
+        404,
+    )
+    .await;
+    c.call_raw(
+        "POST",
+        "/extractions/{form}",
+        &form,
+        Some(alice),
+        Some(png(3_600_000)),
+        413,
+    )
+    .await;
     c.call("GET", "/trips", &[], Some("Bearer nope"), None, 401)
         .await;
     c.call(

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/api";
 import type { S } from "../api/client";
-import { MODES } from "../lib/trip";
+import { MODES, stopForPlace } from "../lib/trip";
 import { EntityForm, IconButton, placeBody, toBody, type FieldSpec } from "../ui";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useTrip } from "./context";
@@ -21,7 +21,8 @@ export function Lodging() {
   const stops = trip.stops ?? [];
   const fields: FieldSpec[] = [
     { key: "name", label: "Name", required: true },
-    { key: "stopId", label: "City", type: "select", options: stops.map((s) => ({ value: s.id, label: s.name })) },
+    { key: "stopId", label: "City", type: "select", options: stops.map((s) => ({ value: s.id, label: s.name })),
+      fromFill: (found) => stopForPlace(stops, [found.address, found.name].filter(Boolean).join(" "), found.checkInDate)?.id },
     { key: "checkInDate", key2: "checkOutDate", label: "Check in and out", type: "dateRange",
       // The trip window, widened to the stay's own days so an older stay outside it can still be edited.
       min: (v) => (trip.startDate ? earliest(trip.startDate, v.checkInDate, v.checkOutDate) : undefined), max: (v) => (trip.endDate ? latest(trip.endDate, v.checkInDate, v.checkOutDate) : undefined), initialMonth: trip.startDate, suggestStart: trip.startDate },
@@ -43,6 +44,8 @@ export function Lodging() {
           return editId === l.id ? (
             <EntityForm
               fields={fields}
+              extractForm="lodging"
+              extractNear={trip.startDate}
               initial={cur}
               onCancel={() => setEditId(undefined)}
               onSubmit={async (v) => {
@@ -66,6 +69,8 @@ export function Lodging() {
           <h3>New lodging</h3>
           <EntityForm
             fields={fields}
+            extractForm="lodging"
+            extractNear={trip.startDate}
             submitLabel="Add lodging"
             onCancel={() => setAdding(false)}
             onSubmit={async (v) => {
