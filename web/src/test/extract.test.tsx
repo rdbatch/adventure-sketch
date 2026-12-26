@@ -55,6 +55,11 @@ describe("useImageExtraction", () => {
       await result.current.run(png(30_000_000));
     });
     expect(result.current.error).toMatch(/too large/);
+    // WebP is re-encoded as JPEG first; the test browser cannot, so nothing is sent
+    await act(async () => {
+      await result.current.run(new File([new Uint8Array(64)], "a.webp", { type: "image/webp" }));
+    });
+    expect(result.current.error).toMatch(/Use a PNG or JPEG image/);
     expect(seen.calls).toBe(0);
     act(() => result.current.reset());
     expect(result.current.error).toBeUndefined();

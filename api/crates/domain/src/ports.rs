@@ -271,6 +271,8 @@ impl ResearchQueue for NoopResearch {
 /// What one model call returned: the raw JSON and what the call cost, in millionths of a US dollar.
 pub struct Extracted {
     pub value: Value,
+    /// The text printed in the image, as read by OCR. Only values found in it are kept (see `ground`).
+    pub seen: String,
     pub cost_micros: u64,
 }
 
@@ -283,7 +285,8 @@ pub struct ExtractFailed {
 }
 
 /// Fills a form schema from one image with a vision model. The image is only held in memory for the call.
-/// Returns the model's raw JSON, which the caller must run through `extract::sanitize`. The error text is
+/// Returns the model's raw JSON and the image's OCR text, which the caller must run through `ground::ground`
+/// and `extract::sanitize`. The error text is
 /// for the caller's metrics only and never reaches a client.
 #[async_trait]
 pub trait ImageExtractor: Send + Sync {
@@ -324,8 +327,12 @@ impl ImageExtractor for StubExtractor {
             }),
             _ => serde_json::json!({}),
         };
+        // What a booking page with these values would show.
+        let seen = "Hotel Sakura\n1-2-3 Shinjuku, Tokyo\nCheck-in Thu 2 April 2026 from 3:00 PM\n\
+Check-out Mon 6 April 2026 by 11:00 AM\nConfirmation SK-48213\nexample.com/booking/SK-48213\nDouble room, 2 guests";
         Ok(Extracted {
             value,
+            seen: seen.into(),
             cost_micros: 0,
         })
     }

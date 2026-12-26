@@ -16,7 +16,7 @@ use adventure_sketch_research::briefing::{
     start_local, BriefingRequester, BriefingWorker, DirObjects, DynamoStatus, HolidayApi,
     MemoryStatus, ObjectStore, S3Objects, SqsMessages, StatusStore,
 };
-use adventure_sketch_research::extract::BedrockExtractor;
+use adventure_sketch_research::extract::{BedrockExtractor, TextractReader, OCR_COST_MICROS};
 use adventure_sketch_research::service::{RefreshGate, RequestOutcome, ResearchRequester};
 use adventure_sketch_research::store::{DynamoPaymentStore, MemoryPaymentStore, PaymentStore};
 use adventure_sketch_research::{now_secs, wiring::SqsQueue, ResearchError};
@@ -190,14 +190,15 @@ impl PaymentInfoStore for PaymentAdapter {
     }
 }
 
-/// `ImageExtractor` over Bedrock Converse. Emits `ExtractionRequests` by outcome. Neither the image nor the
-/// model output is logged; a failure is reported by its category only.
-pub struct ExtractAdapter(pub BedrockExtractor);
+/// `ImageExtractor` over Textract (the printed text, read first) and Bedrock Converse (the fields, with that text).
+/// Emits `ExtractionRequests` by outcome. Neither the image, the text nor the model output is logged; a failure
+/// is reported by its category only.
+pub struct ExtractAdapter(pub BedrockExtractor, pub TextractReader);
 
 #[async_trait]
 impl ImageExtractor for ExtractAdapter {
     fn max_cost_micros(&self) -> u64 {
-        self.0.max_cost_micros()
+        self.0.max_cost_micros() + OCR_COST_MICROS
     }
 
     async fn extract(
@@ -206,25 +207,47 @@ impl ImageExtractor for ExtractAdapter {
         image: &[u8],
         media_type: ImageType,
     ) -> Result<Extracted, ExtractFailed> {
-        let out = self
+        let metric = |outcome: &str| {
+            Emf::new()
+                .dim("Outcome", outcome)
+                .group(&[&["Outcome"]])
+                .metric("ExtractionRequests", 1.0, Unit::Count)
+                .emit();
+        };
+        // Without the printed text nothing could be checked, so the model is not called.
+        let seen = match self.1.read(image).await {
+            Ok(t) => t,
+            Err((e, cost_micros)) => {
+                metric("ocr_error");
+                return Err(ExtractFailed {
+                    code: e.code().to_string(),
+                    cost_micros,
+                });
+            }
+        };
+        let model = self
             .0
             .extract(
                 schema.description,
                 &to_json_schema(schema),
                 image,
                 media_type.media_type(),
+                &seen,
             )
             .await;
-        Emf::new()
-            .dim("Outcome", if out.is_ok() { "ok" } else { "model_error" })
-            .group(&[&["Outcome"]])
-            .metric("ExtractionRequests", 1.0, Unit::Count)
-            .emit();
-        out.map(|(value, cost_micros)| Extracted { value, cost_micros })
-            .map_err(|(e, cost_micros)| ExtractFailed {
+        metric(if model.is_ok() { "ok" } else { "model_error" });
+        // Both are billed separately: the cost of the whole is the sum, unknown when the model's is unknown.
+        match model {
+            Ok((value, cost)) => Ok(Extracted {
+                value,
+                seen,
+                cost_micros: cost + OCR_COST_MICROS,
+            }),
+            Err((e, cost)) => Err(ExtractFailed {
                 code: e.code().to_string(),
-                cost_micros,
-            })
+                cost_micros: cost.map(|c| c + OCR_COST_MICROS),
+            }),
+        }
     }
 }
 
@@ -243,7 +266,17 @@ fn bedrock_extractor(conf: &aws_config::SdkConfig) -> ExtractAdapter {
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| adventure_sketch_research::extract::DEFAULT_MODEL_ID.to_string());
-    ExtractAdapter(BedrockExtractor::new(
+    // OCR runs before the model call and both fit in the 29 s API timeout.
+    let textract = aws_sdk_textract::Client::from_conf(
+        aws_sdk_textract::config::Builder::from(conf)
+            .timeout_config(
+                aws_config::timeout::TimeoutConfig::builder()
+                    .operation_timeout(std::time::Duration::from_secs(6))
+                    .build(),
+            )
+            .build(),
+    );
+    let bedrock = BedrockExtractor::new(
         // The API function times out at 29 s: stop waiting (and retrying throttled calls) before that, so the
         // caller gets the clean 503 and the daily slot is refunded.
         aws_sdk_bedrockruntime::Client::from_conf(
@@ -264,7 +297,8 @@ fn bedrock_extractor(conf: &aws_config::SdkConfig) -> ExtractAdapter {
             "EXTRACT_OUTPUT_USD_PER_MTOK",
             adventure_sketch_research::extract::DEFAULT_OUTPUT_USD_PER_MTOK,
         ),
-    ))
+    );
+    ExtractAdapter(bedrock, TextractReader::new(textract))
 }
 
 // ---- real wiring ------------------------------------------------------------------------------

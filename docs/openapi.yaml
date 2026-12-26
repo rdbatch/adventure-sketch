@@ -1357,9 +1357,10 @@ paths:
       - extractions
       operationId: extractForm
       summary: Fill a form from one image
-      description: 'The body is one raw image (`image/png`, `image/jpeg` or `image/webp`, at most 3.5 MB; `application/octet-stream`
-        is refused). A vision model reads it and fills the fields the server defines for `form`. Only fields that were found
-        and passed the same checks as the matching create endpoint are returned, so `fields` can be empty. The image is held
+      description: 'The body is one raw image (`image/png` or `image/jpeg`, at most 3.5 MB; `application/octet-stream`
+        is refused). A vision model reads it and fills the fields the server defines for `form`. Only fields whose value is
+        printed in the image (checked against OCR of the image) and that pass the same checks as the matching create
+        endpoint are returned, so `fields` can be empty. The image is held
         in memory for this request only: it is never stored or logged, and the response is `Cache-Control: no-store`. 400
         for a wrong type, a body that is not the declared image type, or an empty body. 413 over 3.5 MB (the route accepts
         up to 4 MB so the error uses this contract''s shape). 429 after 30 extractions per user and day. 503 when the model
@@ -1382,10 +1383,6 @@ paths:
               type: string
               format: binary
           image/jpeg:
-            schema:
-              type: string
-              format: binary
-          image/webp:
             schema:
               type: string
               format: binary

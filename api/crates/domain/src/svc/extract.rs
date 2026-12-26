@@ -2,6 +2,7 @@
 use super::app::*;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{form_schema, sanitize, ImageType, MAX_IMAGE_BYTES};
+use crate::ground::{ground, Seen};
 use crate::store::StoreError;
 use crate::validate;
 use std::collections::BTreeMap;
@@ -37,9 +38,7 @@ impl App {
         };
         let kind = content_type
             .and_then(ImageType::from_content_type)
-            .ok_or_else(|| {
-                ApiError::bad("Content-Type must be image/png, image/jpeg or image/webp")
-            })?;
+            .ok_or_else(|| ApiError::bad("Content-Type must be image/png or image/jpeg"))?;
         if bytes.is_empty() {
             return Err(ApiError::bad("image is empty"));
         }
@@ -80,7 +79,11 @@ impl App {
         let outcome = self.extractor.extract(&schema, bytes, kind).await;
         // 3. Settle the spend. Unknown cost (the call failed before Bedrock reported usage): keep the reservation.
         let (raw, cost) = match outcome {
-            Ok(done) => (Some(done.value), Some(done.cost_micros)),
+            // Only values printed in the image are kept: the model may add what it believes, OCR cannot.
+            Ok(done) => (
+                Some(ground(&schema, &done.value, &Seen::new(&done.seen))),
+                Some(done.cost_micros),
+            ),
             Err(failed) => (None, failed.cost_micros),
         };
         if let Some(c) = cost {

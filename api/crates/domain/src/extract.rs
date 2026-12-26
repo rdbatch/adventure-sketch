@@ -11,12 +11,11 @@ use std::collections::BTreeMap;
 /// `crates/lambda/src/lib.rs` and the "3.5 MB" text in `docs/openapi.yaml` (the test below checks the last one).
 pub const MAX_IMAGE_BYTES: usize = 3_500_000;
 
-/// Image formats the vision model accepts.
+/// Image formats both the vision model and OCR (Textract) accept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageType {
     Png,
     Jpeg,
-    Webp,
 }
 
 impl ImageType {
@@ -32,7 +31,6 @@ impl ImageType {
         {
             "image/png" => Some(Self::Png),
             "image/jpeg" => Some(Self::Jpeg),
-            "image/webp" => Some(Self::Webp),
             _ => None,
         }
     }
@@ -41,7 +39,6 @@ impl ImageType {
         match self {
             Self::Png => "image/png",
             Self::Jpeg => "image/jpeg",
-            Self::Webp => "image/webp",
         }
     }
 
@@ -50,7 +47,6 @@ impl ImageType {
         match self {
             Self::Png => b.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
             Self::Jpeg => b.starts_with(&[0xFF, 0xD8, 0xFF]),
-            Self::Webp => b.len() >= 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP",
         }
     }
 }
@@ -405,7 +401,7 @@ mod tests {
             None
         );
         assert!(ImageType::Jpeg.matches(&[0xFF, 0xD8, 0xFF]));
-        assert!(!ImageType::Webp.matches(b"RIFF\0\0\0\0WAVE"));
+        assert_eq!(ImageType::from_content_type("image/webp"), None);
         assert!(!ImageType::Png.matches(b""));
     }
 }
