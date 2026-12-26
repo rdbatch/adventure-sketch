@@ -123,7 +123,7 @@ export type Option = { value: string; label: string };
 export type FieldSpec = {
   key: string;
   label: string;
-  type?: "text" | "city" | "place" | "dateRange" | "date" | "time" | "datetime-local" | "textarea" | "select" | "number" | "url";
+  type?: "text" | "city" | "place" | "dateRange" | "date" | "time" | "quarterTime" | "datetime-local" | "textarea" | "select" | "number" | "url";
   options?: Option[] | ((values: Record<string, string>) => Option[]);
   required?: boolean;
   hint?: string;
@@ -136,6 +136,31 @@ export type FieldSpec = {
   initialMonth?: string;
   suggestStart?: string;
 };
+
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
+const QUARTERS = ["00", "15", "30", "45"];
+
+/** A time of day as two selects: any hour, minutes in quarter hours. Picking an hour sets :00. Value is "HH:MM" or "". */
+export function QuarterTime({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (v: string) => void }) {
+  const [h = "", m = ""] = /^\d{2}:\d{2}/.test(value) ? value.slice(0, 5).split(":") : [];
+  // Older data may hold other minutes: keep that one choice so it is not silently changed.
+  const mins = m && !QUARTERS.includes(m) ? [...QUARTERS, m].sort() : QUARTERS;
+  return (
+    <span className="row">
+      <select id={id} value={h} onChange={(e) => onChange(e.target.value ? `${e.target.value}:${m || "00"}` : "")}>
+        <option value="">--</option>
+        {HOURS.map((x) => (
+          <option key={x} value={x}>{x}</option>
+        ))}
+      </select>
+      <select aria-label={`${label}, minutes`} value={h ? m || "00" : "00"} disabled={!h} onChange={(e) => onChange(`${h}:${e.target.value}`)}>
+        {mins.map((x) => (
+          <option key={x} value={x}>{`:${x}`}</option>
+        ))}
+      </select>
+    </span>
+  );
+}
 
 /** A small form driven by a field list. Empty fields are returned as "" so callers decide how to clear. */
 export function EntityForm({
@@ -223,6 +248,8 @@ export function EntityForm({
                 suggestStart={f.suggestStart}
                 onChange={(a, b) => setValues((p) => ({ ...p, [f.key]: a, [f.key2!]: b }))}
               />
+            ) : f.type === "quarterTime" ? (
+              <QuarterTime id={id} label={f.label} value={values[f.key]} onChange={set} />
             ) : f.type === "textarea" ? (
               <textarea id={id} value={values[f.key]} rows={3} maxLength={5000} onChange={(e) => set(e.target.value)} />
             ) : f.type === "select" ? (
