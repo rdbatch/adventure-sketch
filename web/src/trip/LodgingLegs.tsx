@@ -61,6 +61,7 @@ export function Lodging() {
           <h3>New lodging</h3>
           <EntityForm
             fields={fields}
+            extractForm="lodging"
             submitLabel="Add lodging"
             onCancel={() => setAdding(false)}
             onSubmit={async (v) => {

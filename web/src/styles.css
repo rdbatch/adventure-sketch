@@ -158,6 +158,11 @@ button:focus-visible, .button:focus-visible { outline: none; box-shadow: var(--r
 .icon-btn.danger { color: var(--muted); background: transparent; border-color: transparent; }
 .icon-btn.danger:hover { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
 .icon-btn.on { color: var(--success); }
+.imagefill { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .9rem; padding: .7rem .9rem; border: 1.5px dashed var(--line-strong); border-radius: var(--radius-md); background: var(--surface-2); }
+.imagefill.over { border-color: var(--accent); background: var(--accent-soft); }
+.imagefill:focus-visible, .imagefill:has(.sr-only:focus-visible) { outline: none; box-shadow: var(--ring); border-color: var(--accent); }
+.imagefill .button { cursor: pointer; }
+.imagefill-wrap .banner { margin: .5rem 0 0; }
 .add-btn { width: 100%; justify-content: center; background: transparent; color: var(--accent); border: 1.5px dashed color-mix(in srgb, var(--accent) 40%, var(--line-strong)); box-shadow: none; }
 .add-btn:hover { background: var(--accent-soft); color: var(--accent-soft-fg); border-color: var(--accent); }
 .back { display: inline-flex; align-items: center; gap: .35rem; color: var(--muted); font-weight: 550; font-size: .9rem; margin: 0 0 .5rem; }

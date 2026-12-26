@@ -44,6 +44,24 @@ describe("create trip", () => {
   });
 });
 
+describe("lodging from a screenshot", () => {
+  it("fills the New lodging form from an image, keeps typed values and creates the lodging", async () => {
+    const t = seedTrip();
+    const user = userEvent.setup();
+    open(`/trips/${t.meta.id}/lodging`);
+    await user.click(await screen.findByRole("button", { name: "Add lodging" }));
+    await user.type(screen.getByLabelText("Confirmation number"), "MINE-1");
+    const shot = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], "booking.png", { type: "image/png" });
+    await user.upload(screen.getByLabelText("Fill from screenshot"), shot);
+    expect(await screen.findByText(/Filled \d+ fields\. Check them before saving\./)).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Hotel Sakura");
+    expect(screen.getByLabelText("Confirmation number")).toHaveValue("MINE-1");
+    await user.click(screen.getAllByRole("button", { name: "Add lodging" }).at(-1)!);
+    expect(await screen.findAllByText("Hotel Sakura")).not.toHaveLength(0);
+    expect(t.lodgings).toMatchObject([{ name: "Hotel Sakura", address: "1-2-3 Shinjuku, Tokyo", checkInDate: "2026-04-02", checkOutDate: "2026-04-06", checkInTime: "15:00", checkOutTime: "11:00", confirmation: "MINE-1" }]);
+  });
+});
+
 describe("lists", () => {
   it("adds an item to a city, nests one, and skips one with a reason", async () => {
     const t = seedTrip();

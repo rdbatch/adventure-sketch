@@ -1,4 +1,7 @@
 import { call, client, type S } from "./client";
+import type { components } from "./schema";
+
+export type ExtractionForm = components["parameters"]["ExtractionFormParam"];
 
 // One thin function per operation. Types come from the generated schema.
 const t = (tripId: string) => ({ path: { tripId } });
@@ -14,6 +17,18 @@ export const api = {
   removeCompanion: (companionId: string) => call(client.DELETE("/me/companions/{companionId}", { params: { path: { companionId } } })),
   addedBy: () => call(client.GET("/me/added-by")),
   stopAutoAddBy: (ownerId: string) => call(client.DELETE("/me/added-by/{ownerId}", { params: { path: { ownerId } } })),
+
+  /** Sends one image (png, jpeg or webp) as the raw body. The server returns the form fields it could read. */
+  extract: (form: ExtractionForm, image: Blob) =>
+    call(
+      client.POST("/extractions/{form}", {
+        params: { path: { form } },
+        // The generated type for a binary body is `string`; the blob goes out unchanged with its own content type.
+        body: image as unknown as string,
+        bodySerializer: (b) => b as BodyInit,
+        headers: { "Content-Type": image.type },
+      }),
+    ),
 
   trips: () => call(client.GET("/trips", { params: { query: { limit: 100 } } })),
   createTrip: (body: S["TripCreate"]) => call(client.POST("/trips", { body })),

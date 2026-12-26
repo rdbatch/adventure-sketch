@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Copy, type LucideIcon } from "lucide-react";
+import type { ExtractionForm } from "./api/api";
 import { errorMessage } from "./api/client";
 import { CityInput } from "./CityInput";
 import { DateRange } from "./DateRange";
+import { ImageFill } from "./extract/ImageFill";
 
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T>();
@@ -145,8 +147,11 @@ export function EntityForm({
   onSubmit,
   onCancel,
   children,
+  extractForm,
 }: {
   fields: FieldSpec[];
+  /** Adds "Fill from screenshot" for this server-side form id (see `POST /extractions/{form}`). */
+  extractForm?: ExtractionForm;
   /** Extra controls shown after the fields, before the buttons. */
   children?: ReactNode;
   initial?: object;
@@ -175,6 +180,21 @@ export function EntityForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
   const [busy, setBusy] = useState(false);
+  // Extracted values fill only fields the user left empty: anything already typed or picked is kept, unknown keys are
+  // ignored, and a date range is filled as a whole only when both of its dates are empty. Returns how many fields changed.
+  const fill = (found: Record<string, string>) => {
+    const patch: Record<string, string> = {};
+    let n = 0;
+    for (const f of fields) {
+      if (f.type === "place" || f.type === "city") continue;
+      const keys = [f.key, f.key2].filter((k): k is string => !!k);
+      if (keys.some((k) => values[k]) || !keys.some((k) => found[k])) continue;
+      for (const k of keys) if (found[k]) patch[k] = found[k];
+      n++;
+    }
+    if (n) setValues((p) => ({ ...p, ...patch }));
+    return n;
+  };
   return (
     <form
       className="form"
@@ -188,6 +208,7 @@ export function EntityForm({
         }
       }}
     >
+      {extractForm && <ImageFill form={extractForm} onFill={fill} />}
       {fields.map((f) => {
         const id = `f-${f.key}`;
         const opts = typeof f.options === "function" ? f.options(values) : f.options;
