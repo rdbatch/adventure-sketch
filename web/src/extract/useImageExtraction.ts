@@ -47,7 +47,7 @@ async function downscale(file: Blob): Promise<Blob> {
  * Reads form fields from one image through the API. The file is checked, shrunk if needed and sent;
  * nothing of it is kept after the call (no state, no storage). `run` resolves to the fields, or undefined after an error.
  */
-export function useImageExtraction(form: Form) {
+export function useImageExtraction(form: Form, near?: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const working = useRef(false);
@@ -83,7 +83,7 @@ export function useImageExtraction(form: Form) {
           setError(`That image is too large to send (${mb(body.size)}). Crop it or use a smaller screenshot.`);
           return undefined;
         }
-        return (await api.extract(form, body)).fields;
+        return (await api.extract(form, body, near)).fields;
       } catch (e) {
         setError(errorMessage(e));
         return undefined;
@@ -92,7 +92,7 @@ export function useImageExtraction(form: Form) {
         setBusy(false);
       }
     },
-    [form],
+    [form, near],
   );
 
   const reset = useCallback(() => setError(undefined), []);

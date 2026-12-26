@@ -3336,7 +3336,10 @@ export interface operations {
     };
     extractForm: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A day the form's dates are expected near, such as the trip start. A date shown without a year gets the year that matches its weekday (when shown) and lies closest to this day. Default today (UTC). */
+                near?: string;
+            };
             header?: never;
             path: {
                 /** @description Which form to fill. Each value has a server-defined field list. */

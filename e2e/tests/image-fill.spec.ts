@@ -14,7 +14,7 @@ test("New lodging: fill from a screenshot, keep typed values, save", async ({ br
 
   await p.getByLabel("Confirmation number").fill("MINE-1");
   await p.getByLabel("Fill from screenshot").setInputFiles({ name: "booking.png", mimeType: "image/png", buffer: PNG_SIGNATURE });
-  await expect(p.getByText(/Filled \d+ fields\. Check them before saving\./)).toBeVisible();
+  await expect(p.getByText(/^Filled \d+ fields\.$/)).toBeVisible();
   await expect(p.getByLabel("Name")).toHaveValue("Hotel Sakura");
   await expect(p.getByLabel("Address")).toHaveValue("1-2-3 Shinjuku, Tokyo");
   await expect(p.getByLabel("Check in time", { exact: true })).toHaveValue("15");

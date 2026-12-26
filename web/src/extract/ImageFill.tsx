@@ -9,8 +9,8 @@ type Form = Parameters<typeof useImageExtraction>[0];
  * Fills a form from a screenshot: choose a file, drop one here, or paste one while this box has focus.
  * `onFill` gets the fields the server read and returns how many it applied (the form decides what to keep).
  */
-export function ImageFill({ form, onFill }: { form: Form; onFill: (fields: Record<string, string>) => number | void }) {
-  const { run, busy, error, reset } = useImageExtraction(form);
+export function ImageFill({ form, near, onFill }: { form: Form; near?: string; onFill: (fields: Record<string, string>) => number | void }) {
+  const { run, busy, error, reset } = useImageExtraction(form, near);
   const [note, setNote] = useState<string>();
   const [over, setOver] = useState(false);
   const id = useId();
@@ -26,7 +26,7 @@ export function ImageFill({ form, onFill }: { form: Form; onFill: (fields: Recor
       !found
         ? "No details found in that image."
         : n
-          ? `Filled ${n} ${n === 1 ? "field" : "fields"}. Check them before saving.`
+          ? `Filled ${n} ${n === 1 ? "field" : "fields"}.`
           : "Nothing new to fill. Fields you already filled were kept.",
     );
   };

@@ -1366,6 +1366,14 @@ paths:
         call fails or the model spend of the day for all users has reached the cap ($10 per UTC day).'
       parameters:
       - $ref: '#/components/parameters/ExtractionFormParam'
+      - name: near
+        in: query
+        required: false
+        description: A day the form's dates are expected near, such as the trip start. A date shown without a year
+          gets the year that matches its weekday (when shown) and lies closest to this day. Default today (UTC).
+        schema:
+          type: string
+          format: date
       requestBody:
         required: true
         content:

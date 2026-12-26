@@ -3,6 +3,7 @@ use super::app::*;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{form_schema, sanitize, ImageType, MAX_IMAGE_BYTES};
 use crate::store::{Cond, Row, StoreError};
+use crate::validate;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -24,8 +25,14 @@ impl App {
         form: &str,
         bytes: &[u8],
         content_type: Option<&str>,
+        near: Option<&str>,
     ) -> ApiResult<BTreeMap<String, String>> {
         let schema = form_schema(form).ok_or(ApiError::NotFound)?;
+        let near = match near {
+            Some(v) => validate::parse_date(v)
+                .ok_or_else(|| ApiError::bad("near must be a date (YYYY-MM-DD)"))?,
+            None => self.now().date_naive(),
+        };
         let kind = content_type
             .and_then(ImageType::from_content_type)
             .ok_or_else(|| {
@@ -56,7 +63,7 @@ impl App {
                 return Err(ApiError::Unavailable);
             }
         };
-        Ok(sanitize(&schema, &raw))
+        Ok(sanitize(&schema, &raw, near))
     }
 
     /// Adds `delta` (+1 charge, -1 refund) to the count in the row `EXTRACT#<user>/<YYYY-MM-DD>` (expires with a TTL).

@@ -2195,27 +2195,36 @@ async fn extract_rejects_bad_input() {
     let a = &e.app;
     let png = Some("image/png");
     let st = |r: ApiResult<std::collections::BTreeMap<String, String>>| r.unwrap_err().status();
-    assert_eq!(st(a.extract_form("u", "nope", PNG, png).await), 404);
-    assert_eq!(st(a.extract_form("u", "lodging", PNG, None).await), 400);
+    assert_eq!(st(a.extract_form("u", "nope", PNG, png, None).await), 404);
+    assert_eq!(
+        st(a.extract_form("u", "lodging", PNG, None, None).await),
+        400
+    );
     assert_eq!(
         st(
-            a.extract_form("u", "lodging", PNG, Some("application/octet-stream"))
+            a.extract_form("u", "lodging", PNG, Some("application/octet-stream"), None)
                 .await
         ),
         400
     );
-    assert_eq!(st(a.extract_form("u", "lodging", b"", png).await), 400);
+    assert_eq!(
+        st(a.extract_form("u", "lodging", b"", png, None).await),
+        400
+    );
     // JPEG bytes declared as PNG
     assert_eq!(
         st(
-            a.extract_form("u", "lodging", &[0xFF, 0xD8, 0xFF, 0xE0], png)
+            a.extract_form("u", "lodging", &[0xFF, 0xD8, 0xFF, 0xE0], png, None)
                 .await
         ),
         400
     );
     let mut big = PNG.to_vec();
     big.resize(3_500_001, 0);
-    assert_eq!(st(a.extract_form("u", "lodging", &big, png).await), 413);
+    assert_eq!(
+        st(a.extract_form("u", "lodging", &big, png, None).await),
+        413
+    );
     // a rejected request does not use the daily allowance
     assert!(e
         .store
@@ -2236,7 +2245,7 @@ async fn extract_returns_stub_fields_for_each_image_type() {
     ] {
         let r = e
             .app
-            .extract_form("u", "lodging", bytes, Some(ct))
+            .extract_form("u", "lodging", bytes, Some(ct), None)
             .await
             .unwrap();
         assert_eq!(r["name"], "Hotel Sakura");
@@ -2263,7 +2272,7 @@ async fn extract_sanitizes_hostile_model_output() {
     ));
     let r = e
         .app
-        .extract_form("u", "lodging", PNG, Some("image/png"))
+        .extract_form("u", "lodging", PNG, Some("image/png"), None)
         .await
         .unwrap();
     assert_eq!(
@@ -2278,7 +2287,7 @@ async fn extract_failure_is_503_without_detail() {
     e.app.extractor = Arc::new(Failing);
     let err = e
         .app
-        .extract_form("u", "lodging", PNG, Some("image/png"))
+        .extract_form("u", "lodging", PNG, Some("image/png"), None)
         .await
         .unwrap_err();
     assert_eq!(err.status(), 503);
@@ -2298,24 +2307,24 @@ async fn extract_is_capped_per_user_per_day() {
     let e = env();
     for _ in 0..30 {
         e.app
-            .extract_form("u", "lodging", PNG, Some("image/png"))
+            .extract_form("u", "lodging", PNG, Some("image/png"), None)
             .await
             .unwrap();
     }
     let err = e
         .app
-        .extract_form("u", "lodging", PNG, Some("image/png"))
+        .extract_form("u", "lodging", PNG, Some("image/png"), None)
         .await
         .unwrap_err();
     assert_eq!(err, ApiError::RateLimited);
     // another user and the next day are not affected
     e.app
-        .extract_form("v", "lodging", PNG, Some("image/png"))
+        .extract_form("v", "lodging", PNG, Some("image/png"), None)
         .await
         .unwrap();
     e.clock.set("2026-03-11T00:00:01Z");
     e.app
-        .extract_form("u", "lodging", PNG, Some("image/png"))
+        .extract_form("u", "lodging", PNG, Some("image/png"), None)
         .await
         .unwrap();
     // the counter row expires by TTL and holds no image data
@@ -2336,13 +2345,13 @@ async fn extract_stops_at_the_daily_spend_cap() {
     e.app.extractor = Arc::new(Fixed(json!({"name": "Hotel"}), 4_000_000));
     for _ in 0..3 {
         e.app
-            .extract_form("u", "lodging", PNG, Some("image/png"))
+            .extract_form("u", "lodging", PNG, Some("image/png"), None)
             .await
             .unwrap();
     }
     let err = e
         .app
-        .extract_form("v", "lodging", PNG, Some("image/png"))
+        .extract_form("v", "lodging", PNG, Some("image/png"), None)
         .await
         .unwrap_err();
     assert_eq!(err.status(), 503);
@@ -2364,7 +2373,32 @@ async fn extract_stops_at_the_daily_spend_cap() {
     // the next UTC day starts again
     e.clock.set("2026-03-11T00:00:01Z");
     e.app
-        .extract_form("v", "lodging", PNG, Some("image/png"))
+        .extract_form("v", "lodging", PNG, Some("image/png"), None)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn extract_places_dates_without_a_year_near_the_hint() {
+    let mut e = env();
+    e.app.extractor = Arc::new(Fixed(
+        json!({"checkInDate": "--03-01", "checkOutDate": "--03-06"}),
+        0,
+    ));
+    let r = |near| {
+        let a = &e.app;
+        async move {
+            a.extract_form("u", "lodging", PNG, Some("image/png"), near)
+                .await
+        }
+    };
+    // today is 2026-03-10 in this env: 1 March is closest in 2026
+    assert_eq!(r(None).await.unwrap()["checkInDate"], "2026-03-01");
+    // a trip starting in February 2027 puts it in 2027
+    let m = r(Some("2027-02-27")).await.unwrap();
+    assert_eq!(
+        (m["checkInDate"].as_str(), m["checkOutDate"].as_str()),
+        ("2027-03-01", "2027-03-06")
+    );
+    assert_eq!(r(Some("March")).await.unwrap_err().status(), 400);
 }

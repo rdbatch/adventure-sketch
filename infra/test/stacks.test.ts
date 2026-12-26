@@ -135,17 +135,17 @@ describe("AdventureSketchStack dev", () => {
 
   test("image extraction: the API Lambda has the vision model id and may invoke only that model", () => {
     const api: any = Object.values(t.findResources("AWS::Lambda::Function", { Properties: { FunctionName: "adventure-sketch-dev-api" } }))[0];
-    expect(api.Properties.Environment.Variables.EXTRACT_MODEL_ID).toBe("us.amazon.nova-lite-v1:0");
-    expect(api.Properties.Environment.Variables.EXTRACT_INPUT_USD_PER_MTOK).toBe("0.06");
-    expect(api.Properties.Environment.Variables.EXTRACT_OUTPUT_USD_PER_MTOK).toBe("0.24");
+    expect(api.Properties.Environment.Variables.EXTRACT_MODEL_ID).toBe("us.amazon.nova-2-lite-v1:0");
+    expect(api.Properties.Environment.Variables.EXTRACT_INPUT_USD_PER_MTOK).toBe("0.33");
+    expect(api.Properties.Environment.Variables.EXTRACT_OUTPUT_USD_PER_MTOK).toBe("2.75");
     const policies = Object.values(t.findResources("AWS::IAM::Policy")).filter((p: any) => JSON.stringify(p.Properties.Roles).includes("ApiFn"));
     const statements = policies
       .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
       .filter((s: any) => JSON.stringify(s.Action).includes("bedrock:"));
     expect(statements).toHaveLength(1);
     expect(statements[0].Action).toBe("bedrock:InvokeModel");
-    expect(JSON.stringify(statements[0].Resource)).toContain("inference-profile/us.amazon.nova-lite-v1:0");
-    expect(JSON.stringify(statements[0].Resource)).toContain("foundation-model/amazon.nova-lite-v1:0");
+    expect(JSON.stringify(statements[0].Resource)).toContain("inference-profile/us.amazon.nova-2-lite-v1:0");
+    expect(JSON.stringify(statements[0].Resource)).toContain("foundation-model/amazon.nova-2-lite-v1:0");
     expect(JSON.stringify(statements[0].Resource)).not.toContain("ergo");
   });
 

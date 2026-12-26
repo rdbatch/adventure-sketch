@@ -45,20 +45,30 @@ describe("create trip", () => {
 });
 
 describe("lodging from a screenshot", () => {
-  it("fills the New lodging form from an image, keeps typed values and creates the lodging", async () => {
+  it("fills the New lodging form from an image, picks the city from the address, keeps typed values and creates the lodging", async () => {
     const t = seedTrip();
+    t.stops.push({ id: "stop_tokyo", version: 1, name: "Tokyo", country: "JP" });
+    let near: string | null = "unset";
+    server.use(
+      http.post("*/extractions/:form", ({ request }) => {
+        near = new URL(request.url).searchParams.get("near");
+        return undefined; // fall through to the default mock
+      }),
+    );
     const user = userEvent.setup();
     open(`/trips/${t.meta.id}/lodging`);
     await user.click(await screen.findByRole("button", { name: "Add lodging" }));
     await user.type(screen.getByLabelText("Confirmation number"), "MINE-1");
     const shot = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], "booking.png", { type: "image/png" });
     await user.upload(screen.getByLabelText("Fill from screenshot"), shot);
-    expect(await screen.findByText(/Filled \d+ fields\. Check them before saving\./)).toBeInTheDocument();
+    expect(await screen.findByText(/^Filled \d+ fields\.$/)).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("Hotel Sakura");
+    expect(screen.getByLabelText("City")).toHaveValue("stop_tokyo");
     expect(screen.getByLabelText("Confirmation number")).toHaveValue("MINE-1");
+    expect(near).toBe(t.meta.startDate ?? null);
     await user.click(screen.getAllByRole("button", { name: "Add lodging" }).at(-1)!);
     expect(await screen.findAllByText("Hotel Sakura")).not.toHaveLength(0);
-    expect(t.lodgings).toMatchObject([{ name: "Hotel Sakura", address: "1-2-3 Shinjuku, Tokyo", checkInDate: "2026-04-02", checkOutDate: "2026-04-06", checkInTime: "15:00", checkOutTime: "11:00", confirmation: "MINE-1" }]);
+    expect(t.lodgings).toMatchObject([{ name: "Hotel Sakura", stopId: "stop_tokyo", address: "1-2-3 Shinjuku, Tokyo", checkInDate: "2026-04-02", checkOutDate: "2026-04-06", checkInTime: "15:00", checkOutTime: "11:00", confirmation: "MINE-1" }]);
   });
 });
 

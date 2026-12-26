@@ -229,7 +229,7 @@ fn price_env(name: &str, default: f64) -> f64 {
         .unwrap_or(default)
 }
 
-/// Model from `EXTRACT_MODEL_ID` (a vision-capable inference profile), default `us.amazon.nova-lite-v1:0`.
+/// Model from `EXTRACT_MODEL_ID` (a vision-capable inference profile), default `us.amazon.nova-2-lite-v1:0`.
 /// `EXTRACT_INPUT_USD_PER_MTOK` and `EXTRACT_OUTPUT_USD_PER_MTOK` are that model's prices; they drive the daily spend cap.
 fn bedrock_extractor(conf: &aws_config::SdkConfig) -> ExtractAdapter {
     let model = std::env::var("EXTRACT_MODEL_ID")

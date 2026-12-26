@@ -91,7 +91,7 @@ describe("ImageFill", () => {
     let got: Record<string, string> = {};
     render(<ImageFill form="lodging" onFill={(f) => ((got = f), 2)} />);
     await user.upload(screen.getByLabelText("Fill from screenshot"), png());
-    expect(await screen.findByText("Filled 2 fields. Check them before saving.")).toBeInTheDocument();
+    expect(await screen.findByText("Filled 2 fields.")).toBeInTheDocument();
     expect(got).toEqual({ name: "Hotel Sakura", notes: "n" });
 
     await user.upload(screen.getByLabelText("Fill from screenshot"), new File(["x"], "a.txt", { type: "text/plain" }));
@@ -141,7 +141,7 @@ describe("EntityForm with extractForm", () => {
     render(<EntityForm fields={fields} extractForm="lodging" onSubmit={(v) => void (submitted = v)} />);
     await user.type(screen.getByLabelText("Name"), "My own name");
     await user.upload(screen.getByLabelText("Fill from screenshot"), png());
-    expect(await screen.findByText("Filled 2 fields. Check them before saving.")).toBeInTheDocument();
+    expect(await screen.findByText("Filled 2 fields.")).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("My own name");
     expect(screen.getByLabelText("Address")).toHaveValue("1-2-3 Shinjuku");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -162,7 +162,7 @@ describe("EntityForm with extractForm", () => {
     await user.upload(screen.getByLabelText("Fill from screenshot"), png());
     await user.type(screen.getByLabelText("Name"), "Typed meanwhile");
     release();
-    expect(await screen.findByText("Filled 1 field. Check them before saving.")).toBeInTheDocument();
+    expect(await screen.findByText("Filled 1 field.")).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("Typed meanwhile");
     expect(screen.getByLabelText("Address")).toHaveValue("1-2-3 Shinjuku");
   });

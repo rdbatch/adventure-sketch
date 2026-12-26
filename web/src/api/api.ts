@@ -19,10 +19,10 @@ export const api = {
   stopAutoAddBy: (ownerId: string) => call(client.DELETE("/me/added-by/{ownerId}", { params: { path: { ownerId } } })),
 
   /** Sends one image (png, jpeg or webp) as the raw body. The server returns the form fields it could read. */
-  extract: (form: ExtractionForm, image: Blob) =>
+  extract: (form: ExtractionForm, image: Blob, near?: string) =>
     call(
       client.POST("/extractions/{form}", {
-        params: { path: { form } },
+        params: { path: { form }, query: near ? { near } : {} },
         // The generated type for a binary body is `string`; the blob goes out unchanged with its own content type.
         body: image as unknown as string,
         bodySerializer: (b) => b as BodyInit,

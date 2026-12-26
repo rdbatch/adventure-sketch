@@ -207,12 +207,19 @@ pub fn router(app: Arc<App>) -> Router {
         .with_state(app)
 }
 
+#[derive(Deserialize)]
+struct ExtractQuery {
+    /// A day the form's dates are expected near (the trip start): dates without a year are placed closest to it.
+    near: Option<String>,
+}
+
 /// `POST /extractions/{form}`: the body is the raw image. It is handed to the service as a slice and dropped
 /// with the request. A body over the route limit is a 413 in the contract's error shape.
 async fn extract_form(
     State(app): State<S>,
     Auth(id): Auth,
     Path(form): Path<String>,
+    Query(q): Query<ExtractQuery>,
     req: Request,
 ) -> R<Json<Value>> {
     let content_type = req
@@ -224,7 +231,13 @@ async fn extract_form(
         .await
         .map_err(|_| E(ApiError::PayloadTooLarge))?;
     let fields = app
-        .extract_form(&id.sub, &form, &bytes, content_type.as_deref())
+        .extract_form(
+            &id.sub,
+            &form,
+            &bytes,
+            content_type.as_deref(),
+            q.near.as_deref(),
+        )
         .await?;
     Ok(Json(json!({"form": form, "fields": fields})))
 }
