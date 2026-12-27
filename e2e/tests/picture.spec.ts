@@ -7,6 +7,14 @@ const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><r
 test("a user uploads a profile picture, sees it on a trip, and removes it", async ({ browser, request }) => {
   const user = `pic${RUN}`;
   const page = await loginAs(browser, user);
+  // The deployed page carries a Content Security Policy for images; hold the app to the same one here.
+  await page.route("**/*", async (route) => {
+    if (route.request().resourceType() !== "document") return route.continue();
+    const res = await route.fetch();
+    await route.fulfill({ response: res, headers: { ...res.headers(), "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' ws:" } });
+  });
+  const violations: string[] = [];
+  page.on("console", (m) => { if (m.text().includes("Content Security Policy")) violations.push(m.text()); });
   await call(request, user, "POST", "/trips", { name: "Picture trip" });
   await page.goto("/profile");
   const head = page.locator(".profile-head");
@@ -30,5 +38,6 @@ test("a user uploads a profile picture, sees it on a trip, and removes it", asyn
   await expect(page.getByText("Picture removed.")).toBeVisible();
   await expect(head.locator(".avatar img")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Upload picture" })).toBeVisible();
+  expect(violations).toEqual([]);
   await page.context().close();
 });
