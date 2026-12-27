@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { api, type ExtractionForm } from "../api/api";
 import { errorMessage } from "../api/client";
+import { dataUrl } from "../lib/image";
 
 /** Types a user may pick. WebP is re-encoded as JPEG before sending. */
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -21,28 +22,24 @@ const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`;
 
 /** Draws the image at most MAX_SIDE px on its longest side and encodes it as JPEG. Rejects when the browser cannot decode or encode it. */
 async function downscale(file: Blob): Promise<Blob> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.max(1, Math.round(img.naturalWidth * k));
-    const h = Math.max(1, Math.round(img.naturalHeight * k));
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("no canvas");
-    ctx.fillStyle = "#fff"; // JPEG has no transparency
-    ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(img, 0, 0, w, h);
-    const out = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
-    if (!out) throw new Error("no encode");
-    return out;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  // A data: URL, not a blob: one: the page policy allows data: images only.
+  const img = new Image();
+  img.src = await dataUrl(file);
+  await img.decode();
+  const k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.max(1, Math.round(img.naturalWidth * k));
+  const h = Math.max(1, Math.round(img.naturalHeight * k));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("no canvas");
+  ctx.fillStyle = "#fff"; // JPEG has no transparency
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  const out = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
+  if (!out) throw new Error("no encode");
+  return out;
 }
 
 /**
