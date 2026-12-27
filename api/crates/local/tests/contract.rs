@@ -293,6 +293,33 @@ async fn every_operation_matches_the_contract() {
         400,
     )
     .await;
+    let jpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==";
+    let pic = c
+        .call(
+            "PUT",
+            "/me/picture",
+            &[],
+            Some(alice),
+            Some(json!({"image": jpeg})),
+            200,
+        )
+        .await;
+    assert_eq!(pic["pictureUrl"], jpeg);
+    assert_eq!(pic["pictureCustom"], true);
+    c.call(
+        "PUT",
+        "/me/picture",
+        &[],
+        Some(alice),
+        Some(json!({"image": "data:image/png;base64,AAAA"})),
+        400,
+    )
+    .await;
+    let pic = c
+        .call("DELETE", "/me/picture", &[], Some(alice), None, 200)
+        .await;
+    assert_eq!(pic["pictureCustom"], false);
+    assert!(pic.get("pictureUrl").is_none());
     let comp = c
         .call(
             "POST",

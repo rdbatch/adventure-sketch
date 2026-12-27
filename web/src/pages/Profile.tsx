@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api/api";
 import { errorMessage } from "../api/client";
 import { logout } from "../auth/auth";
 import { countryOptions, useCountries } from "../lib/countries";
 import { HomeCityPicker } from "../HomeCity";
+import { MAX_PICTURE_INPUT, squareJpeg } from "../lib/picture";
 import { Avatar, Banner, Empty, EntityForm, IconButton, Loading, SectionHead, useLoad } from "../ui";
-import { LogOut, TriangleAlert, UserRound, Users, X } from "lucide-react";
+import { Camera, LogOut, TriangleAlert, UserRound, Users, X } from "lucide-react";
 
 export function Profile() {
   const countries = useCountries();
@@ -15,6 +16,14 @@ export function Profile() {
   const [msg, setMsg] = useState<{ kind: "error" | "info"; text: string }>();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [email, setEmail] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const pick = async (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return setMsg({ kind: "error", text: "Pick an image file." });
+    if (file.size > MAX_PICTURE_INPUT) return setMsg({ kind: "error", text: "That file is too large." });
+    await run(async () => api.setPicture(await squareJpeg(file)), me.reload, "Picture saved.");
+  };
 
   const run = async (fn: () => Promise<unknown>, after: () => Promise<unknown> | void, ok?: string) => {
     try {
@@ -32,10 +41,15 @@ export function Profile() {
   return (
     <div className="stack">
       <div className="profile-head">
-        <Avatar name={u.displayName || u.email || u.id} size="lg" />
+        <Avatar name={u.displayName || u.email || u.id} size="lg" src={u.pictureUrl} />
         <div>
           <h2>Profile</h2>
           <p className="muted">{u.email}</p>
+          <div className="pic-actions">
+            <input ref={fileInput} type="file" accept="image/*" hidden aria-label="Profile picture file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void pick(f); }} />
+            <button type="button" className="secondary small" onClick={() => fileInput.current?.click()}><Camera size={15} aria-hidden="true" /> {u.pictureCustom ? "Change picture" : "Upload picture"}</button>
+            {u.pictureCustom && <button type="button" className="secondary small" onClick={() => void run(api.deletePicture, me.reload, "Picture removed.")}>Remove picture</button>}
+          </div>
         </div>
       </div>
       {msg && <Banner kind={msg.kind}>{msg.text}</Banner>}
@@ -102,7 +116,7 @@ export function Profile() {
           <ul className="cards">
             {addedBy.data.map((a) => (
               <li key={a.ownerId} className="person">
-                <Avatar name={a.displayName || a.ownerId} />
+                <Avatar name={a.displayName || a.ownerId} src={a.pictureUrl} />
                 <span className="who">{a.displayName || a.ownerId}</span>
                 <button className="secondary small" onClick={() => void run(() => api.stopAutoAddBy(a.ownerId), addedBy.reload, "You will not be added to their new trips.")}>
                   Stop adding me

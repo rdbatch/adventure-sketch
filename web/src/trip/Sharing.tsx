@@ -24,7 +24,7 @@ function Members() {
       <ul className="cards">
         {members.map((m) => (
           <li key={m.id} className="person">
-            <Avatar name={m.displayName || m.email || m.id} />
+            <Avatar name={m.displayName || m.email || m.id} src={m.pictureUrl} />
             <span className="who">
               <strong>{m.displayName || m.email || m.id}</strong>
               {m.email && m.displayName ? <span className="muted"> {m.email}</span> : null}

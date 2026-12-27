@@ -76,11 +76,14 @@ export function hueOf(s: string) {
   return HUES[h % HUES.length];
 }
 
-export function Avatar({ name, size }: { name: string; size?: "lg" }) {
+/** A round picture of a person. Shows their initials when there is no picture or it fails to load. */
+export function Avatar({ name, size, src }: { name: string; size?: "lg"; src?: string }) {
+  const [broken, setBroken] = useState(false);
   const letters = name.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?";
+  const shown = src && !broken;
   return (
     <span className={`avatar${size ? ` ${size}` : ""}`} style={{ "--a": `hsl(${hueOf(name)} 62% 52%)` } as React.CSSProperties} aria-hidden="true">
-      {letters}
+      {shown ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : letters}
     </span>
   );
 }

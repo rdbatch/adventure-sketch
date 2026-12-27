@@ -29,7 +29,8 @@ function Hero({ trip }: { trip: Detail }) {
   const stops = sortStops(trip.stops ?? []);
   const n = nights(trip.startDate, trip.endDate);
   const when = tripWhen(trip.startDate, trip.endDate);
-  const people = (trip.members ?? []).map((m) => m.displayName || m.email || m.id);
+  const members = (trip.members ?? []).map((m) => ({ name: m.displayName || m.email || m.id, src: m.pictureUrl }));
+  const people = members.map((m) => m.name);
   return (
     <header className="hero" style={coverStyle(trip.id, trip.coverColors)}>
       <Link className="back" to="/"><ArrowLeft size={16} aria-hidden="true" />All trips</Link>
@@ -44,7 +45,7 @@ function Hero({ trip }: { trip: Detail }) {
         </div>
         {people.length > 0 && (
           <div className="avatars" title={people.join(", ")} aria-label={`${people.length} ${people.length === 1 ? "person" : "people"} on this trip`} role="img">
-            {people.slice(0, 5).map((p, i) => <Avatar key={i} name={p} />)}
+            {members.slice(0, 5).map((p, i) => <Avatar key={i} name={p.name} src={p.src} />)}
           </div>
         )}
       </div>

@@ -11,6 +11,8 @@ export const api = {
   searchCities: (q: string, limit = 8) => call(client.GET("/meta/cities", { params: { query: { q, limit } } })),
   me: () => call(client.GET("/me")),
   updateMe: (body: S["UserUpdate"]) => call(client.PUT("/me", { body })),
+  setPicture: (image: string) => call(client.PUT("/me/picture", { body: { image } })),
+  deletePicture: () => call(client.DELETE("/me/picture")),
   deleteMe: () => call(client.DELETE("/me")),
   companions: () => call(client.GET("/me/companions")),
   addCompanion: (email: string) => call(client.POST("/me/companions", { body: { email } })),

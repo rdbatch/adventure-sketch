@@ -22,6 +22,9 @@ impl App {
         for r in &b.member_rows {
             let uid = s(r, "userId").unwrap_or("").to_string();
             let u = self.get_user(&uid).await?;
+            let picture_url = u
+                .clone()
+                .and_then(|u| super::app::with_picture(u).picture_url);
             out.push(Member {
                 id: uid.clone(),
                 status: "active".into(),
@@ -31,6 +34,7 @@ impl App {
                     .map(|u| u.email.clone())
                     .filter(|e| !e.is_empty()),
                 display_name: u.and_then(|u| u.display_name),
+                picture_url,
                 role: parse_role(s(r, "role").unwrap_or("viewer")),
                 joined_at: s(r, "joinedAt").map(String::from),
                 trip_id: None,
@@ -315,6 +319,7 @@ fn pending_view(r: &Row) -> Member {
         user_id: None,
         email: s(r, "email").map(String::from),
         display_name: None,
+        picture_url: None,
         role: parse_role(s(r, "role").unwrap_or("viewer")),
         joined_at: None,
         trip_id: None,

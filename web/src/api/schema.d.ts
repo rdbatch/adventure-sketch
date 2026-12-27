@@ -103,6 +103,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload my profile picture
+         * @description Web crops the image to a square and sends a JPEG of at most 100 KB (256 by 256 pixels). It replaces the Google photo for every viewer.
+         */
+        put: operations["setMyPicture"];
+        post?: never;
+        /** Remove my uploaded picture (the Google photo shows again, if there is one) */
+        delete: operations["deleteMyPicture"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/companions": {
         parameters: {
             query?: never;
@@ -932,6 +953,10 @@ export interface components {
             /** Format: email */
             email: string;
             displayName?: string;
+            /** @description Profile picture. An uploaded `data:image/jpeg;base64,` URL, else the https photo URL of the Google account. Absent when there is neither. */
+            readonly pictureUrl?: string;
+            /** @description True when `pictureUrl` is an upload (it can be removed with `DELETE /me/picture`). */
+            readonly pictureCustom?: boolean;
             homeCountry?: components["schemas"]["Country"];
             homeCurrency?: components["schemas"]["Currency"];
             homeCityId?: components["schemas"]["CityId"];
@@ -1352,6 +1377,8 @@ export interface components {
         AddedBy: {
             ownerId: string;
             displayName?: string;
+            /** @description Profile picture. An uploaded `data:image/jpeg;base64,` URL, else the https photo URL of the Google account. Absent when there is neither. */
+            readonly pictureUrl?: string;
         };
         Member: {
             /** @description userId when active, `pend_<ulid>` when pending; use it in paths */
@@ -1362,6 +1389,8 @@ export interface components {
             /** Format: email */
             email?: string;
             displayName?: string;
+            /** @description Profile picture. An uploaded `data:image/jpeg;base64,` URL, else the https photo URL of the Google account. Absent when there is neither. */
+            readonly pictureUrl?: string;
             role: components["schemas"]["Role"];
             /** Format: date-time */
             joinedAt?: string;
@@ -2034,6 +2063,58 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    setMyPicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description `data:image/jpeg;base64,` followed by the JPEG bytes */
+                    image: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    deleteMyPicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
             };
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["TooManyRequests"];
