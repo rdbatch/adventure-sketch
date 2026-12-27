@@ -19,6 +19,8 @@ pub struct Identity {
     pub email: Option<String>,
     pub email_verified: bool,
     pub name: Option<String>,
+    /// `picture` claim (Google account photo URL).
+    pub picture: Option<String>,
     /// Member of the Cognito group `operators` (operator endpoints only).
     pub operator: bool,
 }
@@ -219,6 +221,7 @@ impl App {
             id: id.sub.clone(),
             email,
             display_name: id.name.clone().map(|n| n.chars().take(100).collect()),
+            google_picture: google_picture(id),
             ..Default::default()
         };
         let mut row = row_of(&user, &user_pk(&id.sub), "PROFILE");
@@ -293,7 +296,48 @@ impl App {
     pub async fn get_me(&self, id: &Identity) -> ApiResult<User> {
         let u = self.ensure_user(id).await?;
         self.resolve_pending(id).await?;
-        Ok(with_home_city(u))
+        let u = self.sync_google_picture(id, u).await?;
+        Ok(with_home_city(with_picture(u)))
+    }
+
+    /// Keeps the stored Google photo URL equal to the sign-in claim. A missing claim keeps the stored value.
+    async fn sync_google_picture(&self, id: &Identity, mut u: User) -> ApiResult<User> {
+        let Some(g) = google_picture(id).filter(|g| u.google_picture.as_ref() != Some(g)) else {
+            return Ok(u);
+        };
+        if let Some(mut row) = self.store.get(&user_pk(&id.sub), "PROFILE").await? {
+            row.insert("googlePicture".into(), Value::String(g.clone()));
+            self.store.put(row, Cond::None).await?;
+        }
+        u.google_picture = Some(g);
+        Ok(u)
+    }
+
+    /// Stores an uploaded picture (`data:image/jpeg;base64,...`, a JPEG of at most 100 KB).
+    pub async fn set_picture(&self, id: &Identity, image: &str) -> ApiResult<User> {
+        validate::picture(image)?;
+        self.set_picture_data(id, Some(image.to_string())).await
+    }
+
+    /// Removes the uploaded picture. The Google photo, when there is one, shows again.
+    pub async fn clear_picture(&self, id: &Identity) -> ApiResult<User> {
+        self.set_picture_data(id, None).await
+    }
+
+    async fn set_picture_data(&self, id: &Identity, data: Option<String>) -> ApiResult<User> {
+        self.ensure_user(id).await?;
+        let mut row = self
+            .store
+            .get(&user_pk(&id.sub), "PROFILE")
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        match data {
+            Some(d) => row.insert("pictureData".into(), Value::String(d)),
+            None => row.remove("pictureData"),
+        };
+        self.store.put(row.clone(), Cond::None).await?;
+        let u: User = from_row(&row)?;
+        Ok(with_home_city(with_picture(u)))
     }
 
     pub async fn update_me(&self, id: &Identity, body: &Map<String, Value>) -> ApiResult<User> {
@@ -334,7 +378,7 @@ impl App {
             out.insert("createdAt".into(), c.clone());
         }
         self.store.put(out, Cond::None).await?;
-        Ok(with_home_city(u))
+        Ok(with_home_city(with_picture(u)))
     }
 
     /// Home country and currency of a user (currency falls back to the country default).
@@ -495,10 +539,11 @@ impl App {
             {
                 continue;
             }
-            let display_name = self.get_user(&owner).await?.and_then(|u| u.display_name);
+            let u = self.get_user(&owner).await?;
             out.push(AddedBy {
                 owner_id: owner,
-                display_name,
+                display_name: u.as_ref().and_then(|u| u.display_name.clone()),
+                picture_url: u.and_then(|u| with_picture(u).picture_url),
             });
         }
         Ok(out)
@@ -600,6 +645,21 @@ impl App {
 }
 
 /// Adds the read-only `homeCity` and `needsHomeCity` to a profile for output.
+/// The https photo URL of the Google account, when the claim is a plausible one.
+fn google_picture(id: &Identity) -> Option<String> {
+    id.picture
+        .clone()
+        .filter(|p| p.starts_with("https://") && p.len() <= 500 && !p.contains(char::is_whitespace))
+}
+
+/// Fills the output picture fields and drops the stored ones.
+pub(crate) fn with_picture(mut u: User) -> User {
+    u.picture_custom = Some(u.picture_data.is_some());
+    u.picture_url = u.picture_data.take().or_else(|| u.google_picture.clone());
+    u.google_picture = None;
+    u
+}
+
 fn with_home_city(mut u: User) -> User {
     let c = u.home_city_id.as_deref().and_then(crate::cities::by_id);
     u.needs_home_city = Some(c.is_none());

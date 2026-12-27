@@ -12,6 +12,7 @@ pub fn identity_from_claims(c: &HashMap<String, String>) -> Option<Identity> {
         email: c.get("email").filter(|e| !e.is_empty()).cloned(),
         email_verified: c.get("email_verified").is_some_and(|v| v == "true"),
         name: c.get("name").filter(|n| !n.is_empty()).cloned(),
+        picture: c.get("picture").filter(|n| !n.is_empty()).cloned(),
         operator: c
             .get("cognito:groups")
             .is_some_and(|g| in_group(g, "operators")),

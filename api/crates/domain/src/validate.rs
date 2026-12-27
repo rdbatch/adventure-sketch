@@ -256,6 +256,24 @@ pub fn display_name(v: &Option<String>) -> ApiResult<()> {
     len("displayName", v, 100)
 }
 
+/// A profile picture: `data:image/jpeg;base64,` followed by a JPEG of at most 100 KB.
+pub fn picture(v: &str) -> ApiResult<()> {
+    use base64::Engine;
+    let b64 = v
+        .strip_prefix("data:image/jpeg;base64,")
+        .ok_or_else(|| ApiError::bad("image must be a data:image/jpeg;base64 URL"))?;
+    if b64.len() > 140_000 {
+        return Err(ApiError::bad("image is larger than 100 KB"));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|_| ApiError::bad("image is not valid base64"))?;
+    if bytes.len() > 100 * 1024 || !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Err(ApiError::bad("image must be a JPEG of at most 100 KB"));
+    }
+    Ok(())
+}
+
 /// Lower-cases and checks an email address (shape only).
 pub fn email(v: &str) -> ApiResult<String> {
     let e = v.trim().to_lowercase();

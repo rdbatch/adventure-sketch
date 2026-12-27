@@ -4,9 +4,9 @@ Adventure Sketch is a trip planner. This page says what data it keeps and why.
 
 ## What we collect
 
-**From Google sign-in.** When you sign in with Google we get your Google account id, your email address and your name. We ask for no other Google data. We do not read your Gmail, Drive, Calendar or contacts.
+**From Google sign-in.** When you sign in with Google we get your Google account id, your email address, your name and your profile photo. We ask for no other Google data. We do not read your Gmail, Drive, Calendar or contacts.
 
-**What you add.** Trips, cities, dates, lists, lodging, travel legs, day plans, notes, your home country and home city, and the email addresses of travel companions you add.
+**What you add.** Trips, cities, dates, lists, lodging, travel legs, day plans, notes, your home country and home city, a profile picture if you upload one (it replaces your Google photo and is shown to people on your trips), and the email addresses of travel companions you add.
 
 **Usage data.** We use Amazon CloudWatch RUM to measure errors and page speed. It records page names (not full links), error messages, load times, the browser family and your country. It sets one first-party cookie, `cwr_s`, with a random session id. It does not record your name, email, trip content or share links. If your browser sends Do Not Track or Global Privacy Control, we do not start it.
 

@@ -16,6 +16,7 @@ pub fn id(sub: &str, email: &str, verified: bool) -> Identity {
         email: Some(email.into()),
         email_verified: verified,
         name: Some(sub.to_uppercase()),
+        picture: None,
         operator: false,
     }
 }
@@ -2534,4 +2535,58 @@ async fn extract_places_dates_without_a_year_near_the_hint() {
         ("2027-03-01", "2027-03-06")
     );
     assert_eq!(r(Some("March")).await.unwrap_err().status(), 400);
+}
+
+const JPEG: &str = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAAAAAAAD/2Q==";
+
+#[tokio::test]
+async fn picture_is_the_upload_else_the_google_photo() {
+    let e = env();
+    let mut i = id("pic", "pic@x.com", true);
+    i.picture = Some("https://lh3.example.com/a.jpg".into());
+    let me = e.app.get_me(&i).await.unwrap();
+    assert_eq!(me.picture_url.as_deref(), i.picture.as_deref());
+    assert_eq!(me.picture_custom, Some(false));
+    assert!(me.google_picture.is_none() && me.picture_data.is_none());
+
+    let up = e.app.set_picture(&i, JPEG).await.unwrap();
+    assert_eq!(up.picture_url.as_deref(), Some(JPEG));
+    assert_eq!(up.picture_custom, Some(true));
+    // a profile edit keeps the upload, and a changed Google photo does not replace it
+    let mut obj = Map::new();
+    obj.insert("displayName".into(), json!("Pic"));
+    let kept = e.app.update_me(&i, &obj).await.unwrap();
+    assert_eq!(kept.picture_url.as_deref(), Some(JPEG));
+    i.picture = Some("https://lh3.example.com/b.jpg".into());
+    assert_eq!(
+        e.app.get_me(&i).await.unwrap().picture_url.as_deref(),
+        Some(JPEG)
+    );
+
+    let cleared = e.app.clear_picture(&i).await.unwrap();
+    assert_eq!(cleared.picture_custom, Some(false));
+    assert_eq!(
+        cleared.picture_url.as_deref(),
+        Some("https://lh3.example.com/b.jpg")
+    );
+
+    // a non-https claim is ignored
+    let mut j = id("pic2", "pic2@x.com", true);
+    j.picture = Some("http://insecure.example.com/a.jpg".into());
+    assert!(e.app.get_me(&j).await.unwrap().picture_url.is_none());
+}
+
+#[tokio::test]
+async fn picture_upload_is_checked() {
+    let e = env();
+    let i = login(&e, "pic3", "pic3@x.com").await;
+    for bad in [
+        "",
+        "data:image/png;base64,/9j/4AAQ",
+        "data:image/jpeg;base64,!!!!",
+        "data:image/jpeg;base64,aGVsbG8=",
+        &format!("data:image/jpeg;base64,{}", "A".repeat(140_004)),
+    ] {
+        assert!(e.app.set_picture(&i, bad).await.is_err(), "{bad:.40}");
+    }
 }

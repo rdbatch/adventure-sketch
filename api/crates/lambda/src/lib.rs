@@ -135,6 +135,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/meta/cities", get(list_cities))
         .route("/meta/flags/:file", get(get_flag))
         .route("/me", get(get_me).put(update_me).delete(delete_me))
+        .route("/me/picture", put(put_picture).delete(delete_picture))
         .route("/me/companions", get(list_companions).post(add_companion))
         .route("/me/companions/:cid", delete(remove_companion))
         .route("/me/added-by", get(list_added_by))
@@ -302,6 +303,13 @@ async fn get_me(State(a): State<S>, Auth(id): Auth) -> R<Json<Value>> {
 }
 async fn update_me(State(a): State<S>, Auth(id): Auth, Body(b): Body) -> R<Json<Value>> {
     Ok(Json(json!(a.update_me(&id, &b).await?)))
+}
+async fn put_picture(State(a): State<S>, Auth(id): Auth, Body(b): Body) -> R<Json<Value>> {
+    let image = b.get("image").and_then(Value::as_str).unwrap_or("");
+    Ok(Json(json!(a.set_picture(&id, image).await?)))
+}
+async fn delete_picture(State(a): State<S>, Auth(id): Auth) -> R<Json<Value>> {
+    Ok(Json(json!(a.clear_picture(&id).await?)))
 }
 async fn delete_me(State(a): State<S>, Auth(id): Auth) -> R<StatusCode> {
     a.delete_me(&id).await?;

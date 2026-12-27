@@ -132,6 +132,14 @@ opt! {
         #[serde(default, skip_serializing_if = "Option::is_none")] pub home_city: Option<HomeCity>,
         /// Read only: set on output. Never stored.
         #[serde(default, skip_serializing_if = "Option::is_none")] pub needs_home_city: Option<bool>,
+        /// Stored only: the uploaded picture as a `data:image/jpeg;base64,` URL. Output carries `picture_url`.
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub picture_data: Option<String>,
+        /// Stored only: the https picture URL of the Google account, from the sign-in claims.
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub google_picture: Option<String>,
+        /// Read only: the uploaded picture, else the Google picture. Never stored.
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub picture_url: Option<String>,
+        /// Read only: true when `picture_url` is an upload. Never stored.
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub picture_custom: Option<bool>,
     }
     pub struct HomeCity {
         pub city_id: String,
@@ -259,6 +267,7 @@ opt! {
         #[serde(default, skip_serializing_if = "Option::is_none")] pub user_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub email: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub display_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub picture_url: Option<String>,
         pub role: Role,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub joined_at: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub trip_id: Option<String>,
@@ -286,6 +295,7 @@ opt! {
     pub struct AddedBy {
         pub owner_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")] pub display_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] pub picture_url: Option<String>,
     }
     pub struct Invite {
         pub id: String,
